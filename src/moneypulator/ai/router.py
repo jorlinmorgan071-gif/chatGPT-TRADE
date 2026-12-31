@@ -196,7 +196,16 @@ class AIRouter:
                     "routing_eligible": model.free_tier,
                     # Five-state governance (Mission 06):
                     "configured": True,
-                    "verified_free": model.free_tier and model.verified_at is not None,
+                    # Recent evidence REQUIRED: a free-tier entry whose
+                    # live verification is older than the stale window is
+                    # flagged stale and does NOT count as verified-free
+                    # (Mission 07: verified-free is backed by RECENT
+                    # evidence, never inferred from roster membership).
+                    "verified_free": (
+                        model.free_tier
+                        and model.verified_at is not None
+                        and not stale
+                    ),
                     "reachable": governance_state == "reachable",
                     "degraded": governance_state == "degraded",
                     "unavailable": governance_state == "unavailable",

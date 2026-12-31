@@ -340,6 +340,61 @@ class TestStaleRoster:
             assert field in view, f"operator visibility missing: {field}"
 
 
+class TestNoPaidFallbackAnyPath:
+    """Mission 07: no paid fallback exists in EVERY routing path - with
+    a paid model present, negotiation, completion and probing all
+    refuse it structurally."""
+
+    PAID = _descriptor(
+        "paid-model", frozenset({ModelCapability.REASONING}), 1
+    ).model_copy(update={"free_tier": False, "priority": 1})
+
+    def _paid_router(self, *extra) -> AIRouter:
+        models = [self.PAID, *extra]
+        roster = type("StubRoster", (), {"models": list(models)})
+        return AIRouter(
+            roster, {"zai_cli": StubGovernanceProvider()}
+        )  # type: ignore[arg-type]
+
+    def test_paid_only_roster_fails_every_path_honestly(self):
+        router = self._paid_router()
+        # negotiation: typed capability-unavailable with local fallback
+        negotiation = router.negotiate(TaskKind.PLANNER)
+        assert negotiation.satisfied is False
+        assert negotiation.fallback == (
+            "local_extraction_and_deterministic_tools_only"
+        )
+        assert negotiation.candidate_model_ids == []
+        # completion: honest ai_unconfigured, never the paid model
+        with pytest.raises(AIUnavailableError) as excinfo:
+            router.complete(_request())
+        assert excinfo.value.code == AIErrorCode.AI_UNCONFIGURED
+        # probe: paid models are not probeable
+        outcome = router.probe_providers(force=True)
+        assert outcome["zai_cli"]["status"] == "skipped"
+        # roster view: structurally not routing-eligible
+        view = router.list_models()[0]
+        assert view["routing_eligible"] is False
+        assert view["free_tier"] is False
+
+    def test_mixed_roster_never_selects_the_paid_model(self):
+        free = _descriptor(
+            "free-model", frozenset({ModelCapability.REASONING}), 50
+        )
+        router = self._paid_router(free)  # paid has BETTER priority
+        for _ in range(3):
+            result, decision = router.complete(_request())
+            assert result.model_id == "free-model", (
+                "the paid model must never be selected, even with a "
+                "better priority value"
+            )
+            assert all(
+                a.model_id != "paid-model" for a in decision.attempts
+            )
+        negotiation = router.negotiate(TaskKind.PLANNER)
+        assert negotiation.candidate_model_ids == ["free-model"]
+
+
 class TestFiveStateGovernance:
     """Mission 06: the roster must distinguish configured, reachable,
     verified-free, degraded and unavailable - explicitly."""
@@ -396,6 +451,27 @@ class TestFiveStateGovernance:
         assert view["provider_status"] == "unavailable"
         assert view["unavailable"] is True
         assert view["governance_state"] == "unavailable"
+
+    def test_stale_verification_is_not_verified_free(self):
+        """Mission 07: verified-free requires RECENT evidence - a model
+        whose live verification is older than the stale window is
+        flagged stale and does NOT count as verified-free."""
+        import datetime
+
+        ancient = _REASONING.model_copy(
+            update={
+                "verified_at": datetime.datetime.now(datetime.UTC)
+                - datetime.timedelta(days=400),
+            }
+        )
+        router = _router(StubGovernanceProvider(), ancient)
+        view = router.list_models()[0]
+        assert view["stale"] is True
+        assert view["verified_free"] is False, (
+            "stale evidence must not back verified-free"
+        )
+        assert view["configured"] is True  # still in the roster
+        assert view["reachable"] is True    # reachability is separate
 
     def test_unverified_model_is_configured_but_not_verified_free(self):
         router = _router(StubGovernanceProvider(), _REASONING)  # no verified_at

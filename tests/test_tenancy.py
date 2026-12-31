@@ -324,6 +324,215 @@ class TestNestedPermissionPropagation:
 
 
 # --------------------------------------------------------------------------- #
+# Nested file access through agent turns (Mission 07)
+# --------------------------------------------------------------------------- #
+
+
+class TestNestedFileAccessThroughAgents:
+    def test_agent_turn_cannot_read_a_foreign_file(
+        self, client, alice, bob
+    ):
+        """A user references ANOTHER user's file_id in an agent turn:
+        the document_research specialist's nested file.document.extract
+        call enforces ownership through the registry (404), the
+        attempt is visible, and the turn answers honestly instead of
+        fabricating document content."""
+        import json as _json
+
+        from tests.test_agent_runtime import install_runtime
+
+        upload = client.post(
+            "/api/v1/files", headers=auth(alice),
+            files={"file": ("secret.txt", b"alice private trading notes")},
+        )
+        assert upload.status_code == 201
+        foreign_file_id = upload.json()["file_id"]
+
+        # The scripted model dutifully tries to extract the referenced
+        # (foreign) file through its allowlisted tool.
+        install_runtime(client.app, [
+            _json.dumps({
+                "roles": ["document_research"],
+                "reasoning": "document referenced",
+            }),
+            'TOOL_CALL: {"tool": "file.document.extract", '
+            f'"input": {{"file_id": "{foreign_file_id}"}}}}',
+            "FINAL: the document could not be accessed.",
+            "The specialist could not access that document.",
+        ])
+        conversation_id = client.post(
+            "/api/v1/conversations", headers=auth(bob),
+            json={"title": "foreign-file"},
+        ).json()["id"]
+        response = client.post(
+            f"/api/v1/ai/conversations/{conversation_id}/agent-turn",
+            headers=auth(bob),
+            json={"message": f"analyze document {foreign_file_id}"},
+        )
+        assert response.status_code == 201, response.text
+        specialist = response.json()["specialists"][0]
+        calls = {c["tool"]: c for c in specialist["tool_calls"]}
+        assert "file.document.extract" in calls
+        assert calls["file.document.extract"]["status"] == "failed", (
+            "the nested call on a foreign file must fail"
+        )
+        assert calls["file.document.extract"]["error"]["code"] == "not_found"
+        # The turn surfaced the failure honestly - no fabricated content.
+        assert "could not" in response.json()["response"].lower()
+
+    def test_nested_file_denial_is_attributed_to_the_caller(
+        self, client, alice, bob, session_factory
+    ):
+        """The nested extraction on a foreign file fails with 404 and
+        leaves a durable tool_executions row naming the CALLING user
+        with the exact error - attribution survives the nested path."""
+        upload = client.post(
+            "/api/v1/files", headers=auth(alice),
+            files={"file": ("a.txt", b"x")},
+        )
+        foreign_file_id = upload.json()["file_id"]
+        from moneypulator.events.bus import EventBus
+        from moneypulator.tools.types import ToolContext
+
+        registry = client.app.state.tools
+        with session_factory() as db:
+            ctx = ToolContext(
+                user_id=bob["user_id"],
+                permissions=frozenset(
+                    {"tools:invoke", "files:read", "memory:read",
+                     "memory:write"}
+                ),
+                trace_id="trc_nested_tenancy",
+                db=db,
+                bus=EventBus(),
+                settings=client.app.state.settings,
+            )
+            with pytest.raises(Exception) as excinfo:
+                registry.invoke(
+                    "file.document.extract",
+                    {"file_id": foreign_file_id}, ctx,
+                )
+            assert excinfo.value.code == "not_found"
+            db.commit()
+            from moneypulator.db.models import ToolExecution
+            attempts = list(db.scalars(select(ToolExecution).where(
+                ToolExecution.tool_name == "file.document.extract",
+                ToolExecution.principal_user_id == bob["user_id"],
+            )))
+            assert attempts, "the nested denial must be durably recorded"
+            assert attempts[-1].status == "failed"
+            assert "not found" in attempts[-1].error["reason"]
+
+
+# --------------------------------------------------------------------------- #
+# Mission ownership (Mission 07)
+# --------------------------------------------------------------------------- #
+
+
+class TestMissionOwnership:
+    def test_missions_are_owner_scoped(self, client, alice, bob):
+        created = client.post(
+            "/api/v1/missions", headers=auth(alice),
+            json={"workflow": "research_question",
+                  "input": {"question": "q", "expressions": ["1+1"]}},
+        )
+        assert created.status_code == 200, created.text
+        mission_id = created.json()["mission_id"]
+
+        assert client.get(
+            f"/api/v1/missions/{mission_id}", headers=auth(alice)
+        ).status_code == 200
+        # Foreign access: 404, indistinguishable from a missing mission.
+        assert client.get(
+            f"/api/v1/missions/{mission_id}", headers=auth(bob)
+        ).status_code == 404
+        # And the listing never shows alice's mission to bob.
+        bob_ids = {m["mission_id"] for m in client.get(
+            "/api/v1/missions", headers=auth(bob)
+        ).json()["items"]}
+        assert mission_id not in bob_ids
+
+
+# --------------------------------------------------------------------------- #
+# 401/403/404 semantics + audit attribution (Mission 07)
+# --------------------------------------------------------------------------- #
+
+
+class TestAuthSemantics:
+    def test_401_without_token_on_every_surface(self, client):
+        for method, path in (
+            ("get", "/api/v1/memories"),
+            ("get", "/api/v1/ai/models"),
+            ("post", "/api/v1/tools/math.evaluate/invoke"),
+            ("get", "/api/v1/mission-jobs"),
+            ("get", "/api/v1/missions"),
+            ("get", "/api/v1/files"),
+        ):
+            kwargs = {"json": {"input": {}}} if method == "post" else {}
+            response = getattr(client, method)(path, **kwargs)
+            assert response.status_code == 401, (
+                f"{method.upper()} {path} returned {response.status_code}, "
+                "expected 401 unauthenticated"
+            )
+            assert response.json()["error"]["code"] == "unauthenticated"
+
+    def test_403_for_missing_tool_permission_with_audit(
+        self, client, session_factory
+    ):
+        """A real principal lacking tools:invoke gets 403 forbidden and
+        an independent audit row (service keys start with no scopes)."""
+        from moneypulator.events.ambient import bind_session
+
+        sec = client.app.state.security
+        with client.app.state.session_factory() as db:
+            with bind_session(db):
+                user = sec.create_user(db, username="svc-no-tools")
+                _key, token = sec.create_api_key(
+                    db, user_id=user.id, label="svc", scopes=[]
+                )
+            db.commit()
+        response = client.post(
+            "/api/v1/tools/math.evaluate/invoke",
+            headers={"Authorization": f"Bearer {token}"},
+            json={"input": {"expression": "1+1"}},
+        )
+        assert response.status_code == 403
+        assert response.json()["error"]["code"] == "forbidden"
+        # The route-level permission dependency denies BEFORE the
+        # registry is reached, recording an api.authorize denial row
+        # attributed to the caller (the registry-level tool:* denial
+        # for direct/nested contexts is covered by the M06 suite).
+        with session_factory() as db:
+            denials = list(db.scalars(select(AuditEvent).where(
+                AuditEvent.action == "api.authorize",
+                AuditEvent.result == "denied",
+                AuditEvent.actor_user_id == user.id,
+                AuditEvent.reason == "missing permissions",
+            )))
+            assert denials, "the 403 must leave an attributed audit row"
+            assert denials[-1].resource == "/api/v1/tools/math.evaluate/invoke"
+
+    def test_404_for_foreign_resources_without_existence_leak(
+        self, client, alice, bob
+    ):
+        """Foreign REAL ids and FAKE ids answer identically - the 404
+        never confirms existence."""
+        conv = client.post(
+            "/api/v1/conversations", headers=auth(alice),
+            json={"title": "x"},
+        ).json()["id"]
+        for path in (
+            f"/api/v1/conversations/{conv}",
+            "/api/v1/conversations/conv_doesnotexist",
+            "/api/v1/mission-jobs/job_doesnotexist",
+            "/api/v1/memories/mem_doesnotexist",
+        ):
+            response = client.get(path, headers=auth(bob))
+            assert response.status_code == 404, path
+            assert response.json()["error"]["code"] == "not_found"
+
+
+# --------------------------------------------------------------------------- #
 # Combined isolation sweep (files/conversations/memories/AI provenance)
 # --------------------------------------------------------------------------- #
 
