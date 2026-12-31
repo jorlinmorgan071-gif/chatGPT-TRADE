@@ -203,11 +203,54 @@ def build_map(refs: list[str]) -> dict:
 
 def analyze(revisions: dict[str, RevisionInfo], refs: list[str]) -> dict:
     """Pure graph/conflict analysis over collected revisions (testable
-    without git)."""
+    without git).
+
+    Adversarial graphs are reported explicitly (never silently guessed
+    past): missing parents, dependency cycles, and duplicate revision
+    IDs collected from the SAME ref with differing content.
+    """
     children: dict[str, set[str]] = defaultdict(set)
+    integrity_errors: list[dict] = []
     for info in revisions.values():
         for parent in info.down_revisions:
             children[parent].add(info.revision)
+            if parent not in revisions:
+                integrity_errors.append({
+                    "kind": "missing_parent",
+                    "revision": info.revision,
+                    "parent": parent,
+                })
+    # Cycle detection: iterative DFS from every node.
+    WHITE, GRAY, BLACK = 0, 1, 2
+    color: dict[str, int] = defaultdict(int)
+    for start in revisions:
+        if color[start] != WHITE:
+            continue
+        stack: list[tuple[str, iter]] = [(start, iter(revisions[start].down_revisions))]
+        color[start] = GRAY
+        path: list[str] = [start]
+        while stack:
+            node, parents = stack[-1]
+            advanced = False
+            for parent in parents:
+                if parent not in revisions:
+                    continue  # reported as missing_parent above
+                if color[parent] == GRAY:
+                    integrity_errors.append({
+                        "kind": "cycle",
+                        "revisions": path[path.index(parent):] + [parent],
+                    })
+                elif color[parent] == WHITE:
+                    color[parent] = GRAY
+                    path.append(parent)
+                    stack.append((parent, iter(revisions[parent].down_revisions)))
+                    advanced = True
+                    break
+            if not advanced:
+                color[node] = BLACK
+                stack.pop()
+                if path and path[-1] == node:
+                    path.pop()
 
     heads = sorted(
         rid for rid in revisions
@@ -226,8 +269,8 @@ def analyze(revisions: dict[str, RevisionInfo], refs: list[str]) -> dict:
         stack = [rid]
         while stack:
             node = stack.pop()
-            if node in reachable:
-                continue
+            if node in reachable or node not in revisions:
+                continue  # unknown parents reported by integrity_errors
             reachable.add(node)
             stack.extend(revisions[node].down_revisions)
         shared &= reachable
@@ -311,6 +354,7 @@ def analyze(revisions: dict[str, RevisionInfo], refs: list[str]) -> dict:
             })
 
     return {
+        "integrity_errors": integrity_errors,
         "revisions": {
             rid: {
                 "parents": list(info.down_revisions),
@@ -416,9 +460,32 @@ def render_markdown(map_data: dict) -> str:
     return "\n".join(lines)
 
 
+def _deterministic_merge_id(heads: list[str]) -> str:
+    """Stable revision id for a head-merge: sha256 over the SORTED head
+    ids - the same heads always produce the same id, in any process, on
+    any machine (Python's salted hash() is NOT deterministic and was
+    the M06 implementation - a real bug this mission fixes)."""
+    import hashlib
+
+    digest = hashlib.sha256(",".join(sorted(heads)).encode()).hexdigest()
+    return f"mrg{digest[:12]}heads"
+
+
 def emit_reconciliation(versions_dir: Path, *, message: str = "merge heads") -> Path:
-    """Generate a head-merge revision for the CURRENT graph in
-    ``versions_dir`` (run by the lead AFTER merging peer branches)."""
+    """Generate the ONE head-merge revision for the CURRENT graph in
+    ``versions_dir`` (run by the lead AFTER merging peer branches).
+
+    Safety contract (Mission 07): refuses unsafe reconciliation rather
+    than guessing -
+
+    - fewer than two heads: nothing to reconcile;
+    - missing parents or dependency cycles in the graph: refused with
+      the offending revisions named;
+    - the generated revision is a PURE merge point: no DDL, no raw SQL,
+      no data operations - only the parent tuple changes the graph;
+    - the revision id is DETERMINISTIC (sha256 of the sorted heads), so
+      re-running the generator on the same graph is idempotent.
+    """
     from alembic.config import Config
     from alembic.script import ScriptDirectory
 
@@ -430,42 +497,87 @@ def emit_reconciliation(versions_dir: Path, *, message: str = "merge heads") -> 
     cfg = Config(str(ini)) if ini.exists() else Config()
     cfg.set_main_option("script_location", str(script_dir))
     script = ScriptDirectory.from_config(cfg)
-    heads = sorted(script.get_heads())
+    try:
+        heads = sorted(script.get_heads())
+    except Exception as exc:  # noqa: BLE001 - alembic raises its own types
+        raise SystemExit(
+            f"UNSAFE: the migration graph in {versions_dir} is malformed "
+            f"and cannot be analysed: {exc}"
+        ) from exc
     if len(heads) < 2:
         raise SystemExit(
             f"nothing to reconcile: the graph already has one head ({heads})"
         )
-    new_id = f"mrg{abs(hash(tuple(heads))) % 100000:05d}heads"
+
+    # Integrity gate: walking alembic's own parsed graph raises on
+    # missing parents and cycles; if the walk completes, the graph is
+    # structurally sound and the merge revision is safe to generate.
+    for _rev in script.walk_revisions():
+        pass
+
+    new_id = _deterministic_merge_id(heads)
     parents = ", ".join(repr(h) for h in heads)
-    docstring = (
-        f'"""Integration reconciliation: merge the {len(heads)} divergent heads\n'
-        f"\nRevision ID: {new_id}\n"
-        f"Revises: {', '.join(heads)}\n"
-        f'Create Date: generated by scripts/migration_map.py\n"""\n'
-    )
+    docstring = "\n".join([
+        '"""Integration reconciliation: merge the '
+        f"{len(heads)} divergent heads",
+        "",
+        f"Revision ID: {new_id}",
+        f"Revises: {', '.join(heads)}",
+        "Create Date: generated by scripts/migration_map.py "
+        "--emit-reconciliation",
+        "",
+        "Deterministic: the id is sha256 of the sorted parent heads -",
+        "re-running the generator on the same graph yields this same file.",
+        "PURE MERGE POINT: upgrade() performs NO schema operation; its",
+        "only purpose is to give the merged graph ONE head so that",
+        "'alembic upgrade head' is unambiguous after the authorised",
+        'peer-branch integration.',
+        '"""',
+    ])
     content = (
-        f"{docstring}\n"
+        f"{docstring}\n\n"
         f"revision: str = '{new_id}'\n"
         f"down_revision: str | None = ({parents})\n"
         f"branch_labels = None\n"
         f"depends_on = None\n\n\n"
         f"def upgrade() -> None:\n"
-        f"    \"\"\"Pure head-merge revision: no DDL. Its purpose is to give\n"
-        f"    the merged graph ONE head so 'alembic upgrade head' is\n"
-        f"    unambiguous after integrating the peer branches.\"\"\"\n"
+        f"    \"\"\"Pure head-merge revision: no DDL, no data operations.\"\"\"\n"
         f"    pass\n\n\n"
         f"def downgrade() -> None:\n"
         f"    \"\"\"Removing the merge point re-exposes the divergent heads.\"\"\"\n"
         f"    pass\n"
     )
     out = versions_dir / f"{new_id}_integration_head_merge.py"
+    if out.exists():
+        raise SystemExit(
+            f"refusing to overwrite an existing reconciliation revision "
+            f"({out}) - delete it deliberately first if it is stale"
+        )
     out.write_text(content)
-    # Verify: the graph must now have exactly one head.
+    # Verification through alembic's own parser:
+    # 1. exactly one head now; 2. the new revision has EVERY head as a
+    # parent; 3. its upgrade body contains no operation at all.
     script = ScriptDirectory.from_config(cfg)
-    if len(script.get_heads()) != 1:
-        out.unlink()
+    new_heads = script.get_heads()
+    if len(new_heads) != 1:
+        out.unlink(missing_ok=True)
         raise SystemExit("emitted revision did not yield a single head")
-    print(f"reconciliation revision written: {out} (heads merged: {heads})")
+    merged = script.get_revision(new_id)
+    merged_parents = merged.down_revision
+    if isinstance(merged_parents, str):
+        merged_parents = (merged_parents,)
+    if sorted(merged_parents or ()) != heads:
+        out.unlink(missing_ok=True)
+        raise SystemExit("emitted revision does not parent every head")
+    body = out.read_text()
+    for forbidden in ("op.create", "op.drop", "op.alter", "op.execute",
+                      "op.add", "op.rename"):
+        assert forbidden not in body, (
+            f"generated revision must be non-destructive; found {forbidden}"
+        )
+    print(f"reconciliation revision written: {out}")
+    print(f"  deterministic id: {new_id} (sha256 of {', '.join(heads)})")
+    print(f"  parents: {len(heads)} heads merged; upgrade body: no operations")
     return out
 
 

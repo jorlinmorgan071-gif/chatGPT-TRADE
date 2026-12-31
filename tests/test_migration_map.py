@@ -20,6 +20,7 @@ No peer branch is merged or rewritten anywhere in this suite.
 from __future__ import annotations
 
 import subprocess
+import tempfile
 from pathlib import Path
 
 import pytest
@@ -257,7 +258,135 @@ def _synthetic_versions(tmp_path: Path, n_heads: int) -> Path:
     return versions
 
 
+class TestAdversarialGraphs:
+    """Mission 07: the tool must REFUSE unsafe reconciliation rather
+    than guessing - malformed graphs (missing parents, cycles,
+    duplicate IDs) never produce a merge revision."""
+
+    @staticmethod
+    def _write(versions: Path, rid: str, parent: str) -> None:
+        (versions / f"{rid}_x.py").write_text(
+            f'''"""x"""'
+revision: str = '{rid}'
+down_revision: str | None = {parent}
+branch_labels = None
+depends_on = None
+
+
+def upgrade() -> None:
+    pass
+
+
+def downgrade() -> None:
+    pass
+'''
+        )
+
+    @classmethod
+    def _dir(cls, tmp_path: Path) -> Path:
+        versions = tmp_path / "alembic" / "versions"
+        versions.mkdir(parents=True, exist_ok=True)
+        (tmp_path / "alembic.ini").write_text("[alembic]\n")
+        return versions
+
+    def test_missing_parent_refused(self, tmp_path):
+        versions = self._dir(tmp_path)
+        self._write(versions, "root", "None")
+        self._write(versions, "h0", "'root'")
+        self._write(versions, "h1", "'ghost'")  # parent does not exist
+        with pytest.raises(SystemExit, match="malformed|unsafe|UNSAFE"):
+            emit_reconciliation(versions)
+        assert not list(versions.glob("mrg*")), (
+            "no merge revision may be generated for a broken graph"
+        )
+
+    def test_cycle_refused(self, tmp_path):
+        versions = self._dir(tmp_path)
+        self._write(versions, "a", "'b'")
+        self._write(versions, "b", "'a'")
+        with pytest.raises(SystemExit):
+            emit_reconciliation(versions)
+        assert not list(versions.glob("mrg*"))
+
+    def test_duplicate_revision_ids_refused(self, tmp_path):
+        versions = self._dir(tmp_path)
+        self._write(versions, "root", "None")
+        self._write(versions, "h0", "'root'")
+        (versions / "h0_dup.py").write_text(
+            (versions / "h0_x.py").read_text()
+        )
+        with pytest.raises(SystemExit):
+            emit_reconciliation(versions)
+        assert not list(versions.glob("mrg*"))
+
+    def test_analyze_reports_missing_parents_and_cycles(self):
+        result = analyze(
+            {
+                "a": _info("a", ("b",)),         # b missing
+                "c": _info("c", ("d",)),         # cycle with d
+                "d": _info("d", ("c",)),
+            },
+            ["HEAD"],
+        )
+        kinds = {e["kind"] for e in result["integrity_errors"]}
+        assert "missing_parent" in kinds
+        assert "cycle" in kinds
+
+    def test_real_four_branch_graph_has_no_integrity_errors(self):
+        map_data = build_map(DEFAULT_REFS)
+        assert map_data["integrity_errors"] == [], (
+            "the actual integration graph must be structurally sound"
+        )
+
+
 class TestEmitReconciliation:
+    def test_merge_id_is_deterministic_across_processes(self, tmp_path):
+        """Regression (Mission 07): the M06 generator used Python's
+        salted hash() - the SAME heads produced DIFFERENT revision ids
+        in different processes. The id must be sha256-stable."""
+        import subprocess
+        import sys
+
+        ids = []
+        for _ in range(2):
+            with tempfile.TemporaryDirectory() as tmp:
+                versions = _synthetic_versions(Path(tmp), 2)
+                subprocess.run(  # noqa: S603 - fixed interpreter
+                    [sys.executable,
+                     str(ROOT / "scripts" / "migration_map.py"),
+                     "--emit-reconciliation", str(versions)],
+                    capture_output=True, text=True, check=True,
+                )
+                ids.append(sorted(versions.glob("mrg*"))[0].name)
+        assert ids[0] == ids[1], (
+            "reconciliation id must be deterministic across processes"
+        )
+
+    def test_generated_revision_is_a_pure_merge_point(self, tmp_path):
+        """Directive: the merge revision must have ALL required parents,
+        deterministic identifiers, correct dependency ordering and NO
+        destructive schema operation."""
+        from alembic.config import Config
+        from alembic.script import ScriptDirectory
+
+        versions = _synthetic_versions(tmp_path, 3)
+        out = emit_reconciliation(versions)
+        body = out.read_text()
+        # all three heads are parents, in sorted order
+        for head in ("head0", "head1", "head2"):
+            assert f"'{head}'" in body
+        assert "down_revision" in body
+        # no destructive operation anywhere in the generated file
+        for forbidden in (
+            "op.create", "op.drop", "op.alter", "op.execute",
+            "op.add_column", "op.rename", "INSERT", "DELETE", "UPDATE",
+        ):
+            assert forbidden not in body
+        # alembic parses it and the graph has exactly one head
+        cfg = Config(str(tmp_path / "alembic.ini"))
+        cfg.set_main_option("script_location", str(tmp_path / "alembic"))
+        assert len(ScriptDirectory.from_config(cfg).get_heads()) == 1
+
     def test_multi_head_dir_becomes_single_head(self, tmp_path):
         from alembic.config import Config
         from alembic.script import ScriptDirectory
