@@ -282,6 +282,21 @@ class TestRiskSummary:
                      stop="1.0800"),
         ]
 
+    def test_platform_limit_vocabulary_is_pinned(self):
+        """The summary publishes the RiskGuardian's authoritative limit
+        field names (verified at Eurelia @ fb42950) for consumer
+        correlation - and never claims to enforce them."""
+        summary = risk_summary(self._positions(), equity=Decimal("10000"))
+        block = summary["platform_risk_limits_enforced_by"]
+        assert block["limit_fields"] == [
+            "max_risk_per_trade_pct", "max_position_value",
+            "max_aggregate_exposure", "max_open_positions",
+            "max_daily_loss_pct", "max_equity_drawdown_pct",
+            "min_trade_interval_seconds",
+        ]
+        assert "never duplicated" in block["note"]
+        assert "NOT performed here" in summary["consumer_note"]
+
     def test_schema_shape_and_flags(self):
         summary = risk_summary(
             self._positions(), equity=Decimal("10000"),

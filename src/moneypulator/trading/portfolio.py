@@ -510,6 +510,19 @@ def aggregate_risk_labelled(
 
 RISK_SUMMARY_SCHEMA_VERSION = "risk-summary/1.0"
 
+#: The platform RiskGuardian's authoritative limit field names (Eurelia's
+#: server-side risk contract, verified read-only at
+#: origin/agent/eurelia-market @ fb42950 - risk_guardian._LIMIT_FIELDS).
+#: Published here so consumers of this ANALYSIS schema can correlate the
+#: summary's flags with the limits the SERVER-SIDE guardian actually
+#: enforces. This module never enforces them - gating stays Eurelia's.
+PLATFORM_RISK_LIMIT_VOCABULARY: tuple[str, ...] = (
+    "max_risk_per_trade_pct", "max_position_value",
+    "max_aggregate_exposure", "max_open_positions",
+    "max_daily_loss_pct", "max_equity_drawdown_pct",
+    "min_trade_interval_seconds",
+)
+
 
 def risk_summary(
     positions: list[PortfolioPosition],
@@ -568,6 +581,13 @@ def risk_summary(
     return {
         "schema": RISK_SUMMARY_SCHEMA_VERSION,
         "account_currency": positions[0].instrument.account_currency,
+        "platform_risk_limits_enforced_by": {
+            "authority": "Eurelia's server-side RiskGuardian "
+                         "(verified at agent/eurelia-market @ fb42950)",
+            "limit_fields": list(PLATFORM_RISK_LIMIT_VOCABULARY),
+            "note": "this schema is ANALYSIS ONLY; none of those limits are "
+                    "enforced here - order gating is never duplicated",
+        },
         "position_count": len(positions),
         "exposure": exposure,
         "currency_exposure": currencies,
