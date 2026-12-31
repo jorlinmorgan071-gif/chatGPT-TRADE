@@ -6,6 +6,10 @@ from ....config import Settings
 from ....trading.missions import STRATEGY_ENGINES
 from ....trading.strategy import adapter as strategy_adapter
 from ...registry import ToolRegistry
+from .chart_tools import (
+    ChartAnalyzeTool,
+    ChartParseTool,
+)
 from .forward_tools import (
     ForwardEvaluateTool,
     ForwardExportTool,
@@ -63,6 +67,8 @@ def register_trading_tools(registry: ToolRegistry, settings: Settings) -> None:
         StrategyRegisterTool(),
         BacktestRunTool(),
         PortfolioAnalyzeTool(),
+        ChartParseTool(),
+        ChartAnalyzeTool(),
         ForwardObserveTool(),
         ForwardEvaluateTool(),
         ForwardStatsTool(),
