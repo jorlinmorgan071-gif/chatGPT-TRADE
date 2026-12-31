@@ -19,8 +19,13 @@ invalid configuration refuses to boot with a precise error.
 | `MONEYPULATOR_RATE_LIMIT_WINDOW_SECONDS` | `60` | Refill window. |
 | `MONEYPULATOR_TOOL_TIMEOUT_SECONDS` | `5` | Default wall-clock timeout for tools that opt into timeouts. |
 | `MONEYPULATOR_ORCHESTRATOR_MAX_WORKERS` | `4` | Upper bound on parallel mission tasks (1–32). |
-| `MONEYPULATOR_MARKET_DATA_PROVIDER` | *(empty)* | Provider name (e.g. `polygon`). Empty ⇒ market tools honestly report `unconfigured`. |
-| `MONEYPULATOR_MARKET_DATA_API_KEY` | *(empty)* | Provider credential. Never logged. |
+| `MONEYPULATOR_MARKET_DATA_PROVIDER` | *(empty)* | Provider name. **`binance` is implemented** (genuine keyless PUBLIC spot API: `market.quote`/`market.candles` fetch, validate, persist and emit `MARKET_DATA_UPDATED`). Empty ⇒ market tools honestly report `unconfigured`. Any other value ⇒ `unavailable` (no driver). |
+| `MONEYPULATOR_MARKET_DATA_API_KEY` | *(empty)* | Provider credential. Never logged. Binance public market data needs NO key. |
+| `MONEYPULATOR_MARKET_DATA_BASE_URL` | *(empty)* | REST base override for the provider (proxies/mirrors/tests; default `https://api.binance.com` for binance). |
+| `MONEYPULATOR_MARKET_OBSERVATIONS_RETENTION` | `2000` | Rows kept per (provider, instrument, timeframe) in `market_observations` (bounded retention; 100–100000). |
+| `MONEYPULATOR_DEMO_BROKER` | *(empty)* | Demo-broker adapter name. **No driver ships with the platform**: any value ⇒ order tools honestly report `unavailable`; empty ⇒ `unconfigured`. Real money is structurally out of this seam. |
+| `MONEYPULATOR_DEMO_BROKER_API_KEY` | *(empty)* | Demo-broker credential. Never logged. |
+| `MONEYPULATOR_DEMO_BROKER_API_SECRET` | *(empty)* | Demo-broker secret. Never logged. |
 | `MONEYPULATOR_REAL_TRADING_ENABLED` | `false` | Real-money trading switch. **Requires acknowledgement.** |
 | `MONEYPULATOR_REAL_TRADING_ACK` | *(empty)* | Must equal `REAL-TRADING-ENABLED-I-ACCEPT-RISK` when the switch above is `true`, or startup fails. |
 

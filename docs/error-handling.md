@@ -29,6 +29,8 @@ logs carry the same id.
 | 404 | `not_found` | Resource missing **or owned by another user** (isolation: no existence leak). |
 | 409 | `conflict` | E.g. username already exists. |
 | 429 | `rate_limited` | Token bucket empty; `Retry-After` header + `details.retry_after_seconds`. |
+| 409 | `risk_limit_reached` | Order refused by the server-side risk guardian (`details.limit`, `details.reason`); a `RISK_LIMIT_REACHED` event and user notification are emitted. |
+| 503 | `provider_failure` | External market-data/broker call failed (network, HTTP 5xx, malformed payload, stale data, rate limit with `details.retry_after_seconds`). Never fabricated as success. |
 | 503 | `tool_unconfigured` | Tool is honest about not being operational (`details.status`, `details.hint`). |
 | 503 | `no_agent_available` | No operational agent advertises the requested capability. |
 | 500 | `tool_execution_failed` | Tool raised unexpectedly or timed out (`details.reason` sanitised). |

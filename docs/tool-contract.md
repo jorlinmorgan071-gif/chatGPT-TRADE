@@ -75,8 +75,21 @@ Rules:
 | `time.now` | operational | `tools:invoke` | UTC + any IANA timezone. |
 | `memory.recall` | operational | `memory:read`, `tools:invoke` | Search the **caller's own** memories. |
 | `memory.note` | operational | `memory:write`, `tools:invoke` | Store a memory for the caller. |
-| `market.quote` | unconfigured (no provider) / unavailable (no driver) | `market:read` | Provider seam reserved for Eurelia; refuses to serve otherwise. |
-| `market.candles` | same | `market:read` | Same policy as `market.quote`. |
+| `market.quote` | operational iff a provider driver is configured (`binance` works keyless); unconfigured when none; unavailable for unknown names; degraded while the circuit breaker is open | `market:read` | Real fetch → validation → idempotent persist → `MARKET_DATA_UPDATED` event. Timestamps are provider-truthful (server time). |
+| `market.candles` | same as `market.quote` | `market:read` | OHLCV with freshness metadata; the developing candle is explicitly `complete=false` and never treated as a final close. |
+| `market.health` | operational | `market:read` | Honest provider health: last success, failures, circuit breaker, clock drift; polling only (never a stream). |
+| `market.observations` | operational | `market:read` | Newest-first persisted observations with filters and retention info. |
+| `demo.account.create` | operational | `demo:trade` | Local simulated ledger (clearly labelled); execution state always reported. |
+| `demo.account.list` | operational | `demo:trade` | Caller's accounts only. |
+| `demo.order.submit` | unconfigured (no demo broker driver ships) / operational with a real driver | `demo:trade` | Validation → server-side risk guardian → broker adapter; idempotency keys return the original order; refusal emits `RISK_LIMIT_REACHED` + notification. |
+| `demo.order.status` | same as submit | `demo:trade` | Reconciles broker-confirmed status/fills (idempotent); a submission response is never treated as execution. |
+| `demo.order.cancel` | same | `demo:trade` | Cancellation requested; truth read back via reconciliation. |
+| `demo.orders.list` | operational | `demo:trade` | Caller's orders, newest first. |
+| `demo.positions.list` | operational | `demo:trade` | Broker-confirmed fills only. |
+| `risk.limits.get` / `risk.limits.set` | operational | `demo:trade` | Server-enforced limits with conservative defaults. |
+| `risk.emergency_stop` | operational | `demo:trade` | Halts (or clears) all demo order submission for the caller. |
+| `demo.mission.create/get/list/pause/resume/cancel/tick` | operational | `demo:trade` | Persistent missions with journal; tick-driven only (no scheduler); honest gates for missing strategy engine (Zhimski pending) and broker adapter. |
+| `alerts.rule.set` / `alerts.rules.list` / `alerts.evaluate` | operational | `market:read` | Rules evaluated ONLY against persisted observations; cooldowns dedupe; triggers emit `ALERT_TRIGGERED` + notification. |
 
 ## HTTP surface
 
