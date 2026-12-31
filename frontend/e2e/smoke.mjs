@@ -190,6 +190,19 @@ async function main() {
   );
   await waitReady(`${BACKEND_URL}/health/live`);
 
+  console.log("2b/8 starting the mission worker (durable queue executor)…");
+  start(
+    "worker",
+    "python",
+    ["-m", "moneypulator.worker"],
+    {
+      MONEYPULATOR_DATABASE_URL: dbUrl,
+      MONEYPULATOR_LOG_LEVEL: "warning",
+      MONEYPULATOR_WORKER_POLL_INTERVAL_SECONDS: "0.5",
+    },
+    REPO_ROOT,
+  );
+
   console.log("3/8  creating user + api key through the admin API…");
   const user = await api("POST", "/users", { username: "e2e_trader", role: "user" }, BOOTSTRAP_TOKEN);
   const key = await api(
@@ -249,6 +262,24 @@ async function main() {
   await check("math mission: real server answer 2500", () =>
     page.getByText("2500", { exact: true }).waitFor());
   await shot(page, "03-math-mission");
+
+  // -- background job on the REAL worker queue ------------------------- //
+  await check("background job: worker executes it and the result lands in the thread", async () => {
+    await page.getByRole("button", { name: "Math" }).click();
+    await page.getByLabel("Background").check();
+    await page.getByLabel("Message").fill("Background sanity\n31500 / 14");
+    await page.getByRole("button", { name: "Run research" }).click();
+    // The live job card appears (queued); the worker picks it up; the
+    // completed mission persists into the thread with its real answer 2250.
+    await page.getByText(/mission worker process/i).first().waitFor({ timeout: 15_000 });
+    await page.getByText("2250", { exact: true }).waitFor({ timeout: 30_000 });
+    // The tracker card is gone once the result is persisted.
+    await page
+      .getByText(/mission worker process/i)
+      .first()
+      .waitFor({ state: "detached", timeout: 10_000 });
+  });
+  await shot(page, "03b-background-job");
 
   // -- market: provider bar, chart, quote ------------------------------ //
   await page.getByRole("link", { name: "Market" }).click();
