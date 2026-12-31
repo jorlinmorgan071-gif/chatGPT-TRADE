@@ -3,6 +3,8 @@
 from __future__ import annotations
 
 from ....config import Settings
+from ....trading.missions import STRATEGY_ENGINES
+from ....trading.strategy import adapter as strategy_adapter
 from ...registry import ToolRegistry
 from .math_tools import (
     KellyTool,
@@ -55,3 +57,12 @@ def register_trading_tools(registry: ToolRegistry, settings: Settings) -> None:
         BacktestRunTool(),
     ):
         registry.register(tool)
+    # Production StrategyEngine for Eurelia's demo-mission seam. The hook is
+    # documented in docs/trading-intelligence.md; wiring here means every
+    # platform build (API server and mission worker alike) gets the engine.
+    strategy_adapter.register_zhimski_strategy_engine(
+        STRATEGY_ENGINES,
+        session_factory=strategy_adapter.build_readonly_session_factory(
+            settings.database_url
+        ),
+    )
