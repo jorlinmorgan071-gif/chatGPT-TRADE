@@ -2,7 +2,7 @@
   "component": {
     "api_version": "0.1.0",
     "branch": "agent/lin-platform",
-    "commit": "57f0aa0c52e5440914e35855bf410d19bd9fcb40",
+    "commit": "3a5b2859960cf8c2e35360e6e6b5dd93134b4163",
     "migration_heads": [
       "a7c94e2bd301"
     ],
