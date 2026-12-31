@@ -33,8 +33,20 @@ const FRONTEND_URL = `http://127.0.0.1:${FRONTEND_PORT}`;
 const BOOTSTRAP_TOKEN = "perf-bootstrap-" + Math.random().toString(36).slice(2);
 
 const children = [];
+/** Kill the whole child process group (see smoke.mjs killTree). */
+function killTree(child, sig = "SIGTERM") {
+  try {
+    process.kill(-child.pid, sig);
+  } catch {
+    try {
+      child.kill(sig);
+    } catch {
+      /* already gone */
+    }
+  }
+}
 function start(name, command, args, env, cwd) {
-  const child = spawn(command, args, { cwd, env: { ...process.env, ...env }, stdio: ["ignore", "pipe", "pipe"] });
+  const child = spawn(command, args, { cwd, env: { ...process.env, ...env }, stdio: ["ignore", "pipe", "pipe"], detached: true });
   child.stdout.on("data", (d) => process.env.E2E_VERBOSE && console.log(`[${name}] ${d}`));
   child.stderr.on("data", (d) => process.env.E2E_VERBOSE && console.error(`[${name}] ${d}`));
   children.push(child);
@@ -313,7 +325,7 @@ async function main() {
   }
 
   await browser.close();
-  for (const child of children) child.kill("SIGKILL");
+  for (const child of children) killTree(child, "SIGKILL");
   mirror.close();
   rmSync(dbDir, { recursive: true, force: true });
 
@@ -337,13 +349,7 @@ main()
       } catch {
         /* already closed */
       }
-      for (const child of children) {
-        try {
-          child.kill("SIGKILL");
-        } catch {
-          /* already gone */
-        }
-      }
+      for (const child of children) killTree(child, "SIGKILL");
       setTimeout(() => process.exit(process.exitCode ?? 0), 500);
     })();
   });

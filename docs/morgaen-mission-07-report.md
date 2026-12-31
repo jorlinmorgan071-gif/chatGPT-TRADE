@@ -66,15 +66,15 @@ New E2E steps (all against one backend and one database per run):
 
 ```bash
 cd frontend
-npm run doctor                 # environment check (added this mission)
-npx eslint src                 # ✓
-npx tsc --noEmit               # ✓
-npx vitest run                 # 200/200 (22 files)
-npx vite build                 # 112.28 kB gzip JS + 5.78 kB gzip CSS
-# Backend (untouched this mission; re-run at handoff):
-python3 -m ruff check src      # ✓
-python3 -m mypy src            # ✓ (101 files)
-python3 -m pytest -q           # exit 0
+npm run doctor                 # environment check (added this mission) — ✓ (after driving the sandbox repair)
+npx eslint src                 # ✓ (exit 0)
+npx tsc --noEmit               # ✓ (exit 0)
+npx vitest run                 # 201/201 (22 files)
+npx vite build                 # 112.52 kB gzip JS + 5.78 kB gzip CSS
+# Backend (untouched this mission; re-run at handoff on the final tree):
+python3 -m ruff check src      # ✓ (exit 0)
+python3 -m mypy src            # ✓ (exit 0, 101 files)
+python3 -m pytest -q           # ✓ (exit 0)
 ```
 
 ---
@@ -101,9 +101,23 @@ Each refusal wrote a machine-readable report (`/tmp/m07-final-refusal-*.json`) w
 - PLACEHOLDER-LIN-RUN2
 - PLACEHOLDER-EUR-RUN
 
-## 6. Performance measurements (final tree)
+## 6. Performance measurements (final tree `41274b4`)
 
-PLACEHOLDER-PERF
+Production bundle (`npx vite build`): **112.52 kB gzip JS** (397.28 kB raw) + 5.78 kB gzip CSS.
+
+Real-browser measurements (`node e2e/perf.mjs`, production build via `vite preview`, real backend, mirror-backed market data; Lin candidate `99cf7e1` unless noted):
+
+| Measurement | Result |
+|---|---|
+| First load (login) | FCP 96 ms · LCP 116 ms |
+| Market workstation (auth'd, chart live) | FCP 96 ms · LCP 124 ms |
+| Chart keyboard-pan frame cost | median 16.7 ms · p95 16.8 ms · worst 16.8 ms (49–50 frames sampled) |
+| Route navigation (click → landmark) | Conversation 51 ms · Market 135 ms · Research 63 ms · Paper 49 ms · Memory 44 ms · System 69 ms |
+| JS heap after loaded workstation + pan + 6 routes | used 9.5 MB · allocated 12.1 MB (single sample; no leak claim) |
+| Chart upload round-trip (real files API) | 18 ms → 201 `fil_…` — **no progress bar by design**: a single multipart POST; no verified workflow needs one |
+| SSE time-to-first event (Eurelia `494dad4`, live Binance klines) | **245 ms**; heartbeat comments cadence 15 s (not within the measurement window — honestly recorded as not observed) |
+| SSE reconnect behaviour | unit-tested: capped exponential backoff 1 s→15 s, stale reconnect after 20 s, `expired` on revoked credential — never a fallback feed |
+| Service-worker cache safety | `/api/*` and `/health*` pass through BEFORE any cache lookup (pinned by unit test; shell cache list contains only the document shell) |
 
 ---
 

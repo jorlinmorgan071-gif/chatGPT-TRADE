@@ -286,7 +286,12 @@ own note rendered verbatim.
   machine-readable report (candidate SHA, migration heads, registered
   tools with live statuses, provider capability states, per-step results
   with live/fixture/simulated classifications) to `E2E_REPORT` (default
-  `/tmp/morgaen-e2e-report-<profile>-<ts>.json`). `E2E_PROFILE=
+  `/tmp/morgaen-e2e-report-<profile>-<ts>.json`). Stored AI turns render
+  the COMPLETE provenance the platform persists: the turn summary, the
+  not-persisted note (answers/models/tool calls are not stored on the
+  message) AND the per-role typed evidence the platform does persist
+  (`specialist_evidence`) — rendered from the stored record, never
+  invented. `E2E_PROFILE=
   supplemental` (the default) is peer-compatibility evidence against one
   named worktree — labelled SUPPLEMENTAL, never integrated proof.
 - `npm run doctor` (`e2e/doctor.mjs`) — reproducible environment check:

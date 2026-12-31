@@ -136,11 +136,30 @@ async function writeReport(exitCode) {
 
 /** Child processes to tear down no matter how the run ends. */
 const children = [];
+/**
+ * Kill an entire child PROCESS GROUP. Spawning detached puts each child in
+ * its own group; killing -pid reaches the grandchildren too (npx -> node ->
+ * vite). A plain child.kill() leaves the real server orphaned holding its
+ * port — observed live: the next run's dev server then failed to bind and
+ * the run silently proceeded against the orphan until it died on EPIPE.
+ */
+function killTree(child, sig = "SIGTERM") {
+  try {
+    process.kill(-child.pid, sig);
+  } catch {
+    try {
+      child.kill(sig);
+    } catch {
+      /* already gone */
+    }
+  }
+}
 function start(name, command, args, env, cwd) {
   const child = spawn(command, args, {
     cwd,
     env: { ...process.env, ...env },
     stdio: ["ignore", "pipe", "pipe"],
+    detached: true, // own process group so teardown kills the whole tree
   });
   child.stdout.on("data", (d) => process.env.E2E_VERBOSE && console.log(`[${name}] ${d}`));
   child.stderr.on("data", (d) => process.env.E2E_VERBOSE && console.error(`[${name}] ${d}`));
@@ -1407,7 +1426,20 @@ async function main() {
     // Navigate to the conversation route FIRST: a reload restores the
     // current route, and the math answer lives in the thread.
     await page.getByRole("link", { name: "Conversation", exact: true }).click();
-    await page.reload();
+    try {
+      await page.reload();
+    } catch (reloadErr) {
+      // Diagnose harness infra at the moment of failure: is the frontend
+      // server still alive? Which child exited?
+      const ps = capture("ps", ["-eo", "pid,ppid,etimes,cmd"]) ?? "(ps failed)";
+      const viteLines = ps.split("\n").filter((l) => /vite|node/.test(l)).slice(0, 12);
+      const childStates = children.map(
+        (c) => `${c.spawnargs?.[0] ?? "?"} exitCode=${c.exitCode} signalCode=${c.signalCode}`,
+      );
+      throw new Error(
+        `page.reload failed (${String(reloadErr).slice(0, 200)}) | frontend port check: ${viteLines.join(" || ")} | children: ${childStates.join(" ; ")}`,
+      );
+    }
     await page.getByText("2500", { exact: true }).waitFor({ timeout: 20_000 });
   });
 
@@ -1421,18 +1453,14 @@ async function main() {
 
   console.log("6/8  stopping services…");
   await new Promise((resolve) => mirror.close(resolve));
-  for (const child of children) child.kill("SIGTERM");
+  for (const child of children) killTree(child, "SIGTERM");
   await Promise.all(
     children.map(
       (child) =>
         new Promise((resolve) => {
           if (child.exitCode !== null) return resolve();
           const timer = setTimeout(() => {
-            try {
-              child.kill("SIGKILL");
-            } catch {
-              /* already gone */
-            }
+            killTree(child, "SIGKILL");
             resolve();
           }, 5_000);
           child.on("exit", () => {
@@ -1500,13 +1528,7 @@ main()
       } catch {
         /* already closed */
       }
-      for (const child of children) {
-        try {
-          child.kill("SIGKILL");
-        } catch {
-          /* already gone */
-        }
-      }
+      for (const child of children) killTree(child, "SIGKILL");
       try {
         await writeReport(process.exitCode ?? 1);
       } catch {
