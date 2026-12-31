@@ -256,7 +256,11 @@ def _aggregate_strategy_research(
         "backtest": slim_backtest,
         "task_failures": conflicts,
         "limitations": [
-            "candles are caller-supplied; no market-data provider is configured",
+            # Integration honesty fix: this mission never attests data
+            # liveness. Candles arrive from the requesting client (fetched
+            # via market.candles when a provider is configured); the
+            # previous text wrongly asserted the provider state.
+            "candles are caller-supplied; the mission does not attest their liveness",
             "signal and backtest share the same deterministic engines",
         ],
         "completed_at": utcnow().isoformat(timespec="seconds"),
