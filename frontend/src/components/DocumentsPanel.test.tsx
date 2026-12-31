@@ -29,8 +29,13 @@ vi.mock("@/api/endpoints", () => ({
   conversations: { list: vi.fn(), addMessage: vi.fn() },
 }));
 
+vi.mock("@/api/research", () => ({
+  research: { toolAvailable: vi.fn(), chart: vi.fn(), documents: vi.fn() },
+}));
+
 import { files, fileTools } from "@/api/files";
 import { ai } from "@/api/ai";
+import { research } from "@/api/research";
 import { conversations, tools } from "@/api/endpoints";
 
 const storedFixture = (overrides: Record<string, unknown> = {}) => ({
@@ -71,10 +76,84 @@ const csvFixture = () => ({
   file_name: "candles.csv",
 });
 
+const documentsResearchFixture = () => ({
+  provenance: {
+    file_id: "fil_doc_001",
+    file_name: "contract.pdf",
+    mime_type: "application/pdf",
+    source_sha256: null,
+    sha256_note: "the published file tool contract does not expose the stored sha256",
+    extraction_method: "keyword adapter",
+    extraction_tools: ["file.list", "file.pdf.extract"],
+  },
+  document: {
+    document_id: "fil_doc_001",
+    document_kind: "contract",
+    title: "Trading contract",
+    claim_counts: { contract_terms: 2, strategy_rules: 1, formulae: 1 },
+    injected_passages: [],
+    untrusted_note: "",
+  },
+  claims: {
+    document_id: "fil_doc_001",
+    document_kind: "contract",
+    title: "Trading contract",
+    contract_terms: [
+      { term: "leverage", value: 10, locator: { page: 1 }, extracted_by: "keyword" },
+      { term: "margin", value: null, locator: { page: 2 }, extracted_by: "keyword" },
+    ],
+    strategy_rules: [
+      { rule: "risk max 1% per trade", locator: { page: 1 }, extracted_by: "keyword" },
+    ],
+    formulae: [
+      { formula: "risk_per_unit * lots", variables: ["risk_per_unit", "lots"], locator: { page: 2 }, extracted_by: "keyword" },
+    ],
+    extraction_method: "keyword adapter",
+  },
+  verification: {
+    verdicts: [
+      { term: "leverage", verdict: "match", claimed: 10, authoritative: 10 },
+      { term: "margin", verdict: "ambiguous" },
+    ],
+    matched: ["leverage"],
+    mismatched: [],
+    unverifiable: [],
+    ambiguous: ["margin"],
+    conflicting: [],
+    missing_terms: ["contract_size"],
+    sizing_gate: "blocked" as const,
+    blocking_reasons: ["term 'margin' claimed without a numeric value", "sizing-critical term 'contract_size' not claimed"],
+    strategy_rules: [],
+    formulae: [],
+    formula_verifications: [
+      {
+        formula: "risk_per_unit * lots",
+        verdict: "matches_authoritative_value",
+        computed: 1000,
+        variables: ["risk_per_unit", "lots"],
+        unbound: [],
+        matched_authority: "risk_amount",
+        note: "computed value equals the authoritative 'risk_amount'",
+      },
+    ],
+    untrusted_claims: [],
+    method: "deterministic comparison against the authoritative instrument",
+    guarantees: ["verification compares; it never imports"],
+  },
+  guarantees: [
+    "documents are untrusted evidence; claims never override authoritative metadata for sizing",
+    "formula verdicts come only from the deterministic parse+bind+evaluate engine",
+  ],
+  trace_id: "trc_dr1",
+  tool: "documents.research",
+  evaluated_at: "2026-12-31T23:00:00",
+});
+
 beforeEach(() => {
   vi.clearAllMocks();
   vi.mocked(files.list).mockResolvedValue({ items: [], count: 0 });
   vi.mocked(conversations.list).mockResolvedValue({ items: [], limit: 50, offset: 0 });
+  vi.mocked(research.toolAvailable).mockResolvedValue(false);
 });
 
 afterEach(() => {
@@ -251,6 +330,82 @@ describe("DocumentsPanel", () => {
       ).toBeInTheDocument(),
     );
     expect(screen.getByText(/agent\/zhimski-intelligence/i)).toBeInTheDocument();
+  });
+
+  it("runs the CANONICAL documents.research pipeline when registered: anchored claims + formula verdicts", async () => {
+    vi.mocked(research.toolAvailable).mockResolvedValue(true);
+    vi.mocked(files.list).mockResolvedValue({ items: [storedFixture()], count: 1 });
+    vi.mocked(research.documents).mockResolvedValue(documentsResearchFixture());
+
+    renderWithProviders(<DocumentsPanel />);
+    await waitFor(() => expect(screen.getByText("contract.pdf")).toBeInTheDocument());
+    await userEvent.click(screen.getByRole("button", { name: "Open" }));
+
+    await waitFor(() =>
+      expect(research.documents).toHaveBeenCalledWith({
+        file_id: "fil_doc_001",
+        file_sha256: "c".repeat(64),
+      }),
+    );
+
+    // Anchored claims with locators.
+    await waitFor(() =>
+      expect(screen.getByText(/Document research · canonical pipeline/i)).toBeInTheDocument(),
+    );
+    expect(screen.getByText(/2 contract terms · 1 strategy rules · 1 formulae/i)).toBeInTheDocument();
+    expect(screen.getByText("leverage")).toBeInTheDocument();
+    expect(screen.getByText("margin")).toBeInTheDocument();
+    expect(screen.getAllByText(/page 1/i).length).toBeGreaterThan(0);
+    expect(screen.getByText(/risk max 1% per trade/i)).toBeInTheDocument();
+
+    // Verification: blocked sizing gate with reasons + the ambiguous term.
+    expect(screen.getByText(/sizing gate: blocked/i)).toBeInTheDocument();
+    expect(screen.getByText(/term 'margin' claimed without a numeric value/i)).toBeInTheDocument();
+
+    // The DETERMINISTIC formula verdict renders with its authority match.
+    expect(screen.getByText(/Formula verification verdicts \(1\)/i)).toBeInTheDocument();
+    expect(screen.getByText(/matches_authoritative_value/i)).toBeInTheDocument();
+    expect(screen.getByText(/computed: 1000/i)).toBeInTheDocument();
+    expect(screen.getByText(/matches: risk_amount/i)).toBeInTheDocument();
+    expect(
+      screen.getByText(/deterministic parse \+ bind \+ evaluate/i),
+    ).toBeInTheDocument();
+
+    // Guarantees verbatim.
+    expect(
+      screen.getByText(/claims never override authoritative metadata for sizing/i),
+    ).toBeInTheDocument();
+  });
+
+  it("offers the instrument-spec verification form when no verification ran", async () => {
+    const fixture = {
+      ...documentsResearchFixture(),
+      verification: null,
+    };
+    vi.mocked(research.toolAvailable).mockResolvedValue(true);
+    vi.mocked(files.list).mockResolvedValue({ items: [storedFixture()], count: 1 });
+    vi.mocked(research.documents).mockResolvedValue(fixture);
+
+    renderWithProviders(<DocumentsPanel />);
+    await waitFor(() => expect(screen.getByText("contract.pdf")).toBeInTheDocument());
+    await userEvent.click(screen.getByRole("button", { name: "Open" }));
+
+    await waitFor(() =>
+      expect(screen.getByText(/not run — needs an instrument/i)).toBeInTheDocument(),
+    );
+    await userEvent.click(screen.getByRole("button", { name: "Provide instrument spec" }));
+    await userEvent.type(screen.getByLabelText("Instrument Symbol"), "BTCUSDT");
+    await userEvent.click(screen.getByRole("button", { name: "Verify claims + formulae" }));
+
+    await waitFor(() =>
+      expect(research.documents).toHaveBeenLastCalledWith(
+        expect.objectContaining({
+          file_id: "fil_doc_001",
+          verify: true,
+          instrument: expect.objectContaining({ symbol: "BTCUSDT" }),
+        }),
+      ),
+    );
   });
 
   it("rejects unsupported types and oversize files locally, never uploading them", async () => {

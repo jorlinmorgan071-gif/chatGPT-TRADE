@@ -32,6 +32,11 @@ import { ai } from "@/api/ai";
 import { conversations } from "@/api/endpoints";
 import { ErrorBanner, UnavailableBanner } from "./ErrorBanner";
 import { AgentTurnCard, } from "@/components/ai/AgentTurnCard";
+import {
+  research,
+  type DocumentsResearchResponse,
+} from "@/api/research";
+import { DocumentsResearchView } from "./DocumentsResearchView";
 import type { AgentTurnResponse } from "@/api/ai";
 
 const DOC_MIMES = [
@@ -201,11 +206,34 @@ function DocumentViewer({ file, localFile }: { file: StoredFile; localFile: File
   const [extraction, setExtraction] = useState<PdfExtraction | DocumentExtraction | null>(null);
   const [extractError, setExtractError] = useState<ApiError | null>(null);
   const [extracting, setExtracting] = useState(false);
+  /** Canonical documents.research probe (needs Lin's file layer in the
+   *  same build as Zhimski's research tools). */
+  const [canonical, setCanonical] = useState<boolean | null>(null);
+  const [canonicalResult, setCanonicalResult] = useState<DocumentsResearchResponse | null>(null);
+  const [canonicalBusy, setCanonicalBusy] = useState(false);
 
   const runExtract = useCallback(async () => {
     setExtractError(null);
     setExtracting(true);
     try {
+      // Prefer the canonical research pipeline: it extracts through the
+      // same file tools, then maps the content into typed ANCHORED claims
+      // and (with an instrument) deterministic verification + formula
+      // verdicts. Falls back to the raw extraction view when absent.
+      try {
+        const available = await research.toolAvailable("documents.research");
+        setCanonical(available);
+        if (available) {
+          const result = await research.documents({
+            file_id: file.file_id,
+            file_sha256: file.sha256,
+          });
+          setCanonicalResult(result);
+          return;
+        }
+      } catch {
+        setCanonical(false);
+      }
       const result = isPdf
         ? await fileTools.pdfExtract(file.file_id, {})
         : await fileTools.documentExtract(file.file_id, {});
@@ -215,11 +243,36 @@ function DocumentViewer({ file, localFile }: { file: StoredFile; localFile: File
     } finally {
       setExtracting(false);
     }
-  }, [file.file_id, isPdf]);
+  }, [file.file_id, file.sha256, isPdf]);
 
   useEffect(() => {
     void runExtract();
   }, [runExtract]);
+
+  /** Re-run the canonical pipeline WITH an instrument spec (verification +
+   *  formula verdicts). The instrument fields follow the platform's
+   *  InstrumentSpec; the user supplies the values, nothing is invented. */
+  const runVerified = useCallback(
+    async (instrument: Record<string, unknown>) => {
+      if (!canonical) return;
+      setCanonicalBusy(true);
+      setExtractError(null);
+      try {
+        const result = await research.documents({
+          file_id: file.file_id,
+          file_sha256: file.sha256,
+          verify: true,
+          instrument,
+        });
+        setCanonicalResult(result);
+      } catch (err) {
+        setExtractError(err instanceof ApiError ? err : null);
+      } finally {
+        setCanonicalBusy(false);
+      }
+    },
+    [canonical, file.file_id, file.sha256],
+  );
 
   return (
     <div className="analysis-layer" style={{ marginTop: "var(--space-4)" }} aria-label={`Document ${file.name}`}>
@@ -243,8 +296,27 @@ function DocumentViewer({ file, localFile }: { file: StoredFile; localFile: File
         </div>
       ) : null}
 
-      {extraction ? (
+      {canonicalResult ? (
         <div style={{ marginTop: "var(--space-3)" }}>
+          <DocumentsResearchView
+            result={canonicalResult}
+            onVerify={
+              canonical
+                ? (instrument: Record<string, unknown>) => void runVerified(instrument)
+                : undefined
+            }
+            verifyBusy={canonicalBusy}
+          />
+        </div>
+      ) : extraction ? (
+        <div style={{ marginTop: "var(--space-3)" }}>
+          {canonical === false ? (
+            <p className="faint" style={{ margin: "0 0 var(--space-2)" }}>
+              The canonical <code>documents.research</code> pipeline is not
+              registered on this build — showing the raw extraction layer
+              (the same anchors the research pipeline consumes).
+            </p>
+          ) : null}
           <ExtractionView extraction={extraction} />
         </div>
       ) : null}

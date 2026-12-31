@@ -31,14 +31,22 @@ import {
   type StoredFile,
 } from "@/api/files";
 import { conversations } from "@/api/endpoints";
+import {
+  research,
+  type ResearchChartResponse,
+  type ResearchChartStage,
+} from "@/api/research";
 import { ErrorBanner, UnavailableBanner } from "./ErrorBanner";
+import { ResearchChartView } from "./ResearchChartView";
 
 type Phase =
   | { step: "idle" }
   | { step: "uploading" }
   | { step: "ready"; upload: StoredFile }
   | { step: "analyzing"; upload: StoredFile }
-  | { step: "parsed"; upload: StoredFile; image: ImageAnalysis; observation: ChartObservation | null };
+  | { step: "parsed"; upload: StoredFile; via: "layered"; image: ImageAnalysis; observation: ChartObservation | null }
+  /** Canonical path: Zhimski's research.chart vertical slice (chart-research-v1). */
+  | { step: "parsed"; upload: StoredFile; via: "canonical" };
 
 export function ChartIntakePanel() {
   const [file, setFile] = useState<{ file: File; url: string } | null>(null);
@@ -48,6 +56,9 @@ export function ChartIntakePanel() {
   const [error, setError] = useState<ApiError | null>(null);
   const [vision, setVision] = useState(false);
   const [chartToolUnavailable, setChartToolUnavailable] = useState<string | null>(null);
+  /** Canonical workflow probe: research.chart registered + operational? */
+  const [canonical, setCanonical] = useState<boolean | null>(null);
+  const [canonicalResult, setCanonicalResult] = useState<ResearchChartResponse | null>(null);
 
   // Confirmation state (gates the market-data comparison).
   const [instrument, setInstrument] = useState("");
@@ -102,6 +113,8 @@ export function ChartIntakePanel() {
     setPhase({ step: "idle" });
     setError(null);
     setChartToolUnavailable(null);
+    setCanonical(null);
+    setCanonicalResult(null);
     setCompared(null);
     setSaved(null);
     setInstrument("");
@@ -115,6 +128,16 @@ export function ChartIntakePanel() {
     setPhase({ step: "uploading" });
     try {
       const upload = await files.upload(file.file);
+      // Probe the canonical workflow (Zhimski's research.chart @ 25eca0b):
+      // it resolves Lin's file.image.analyze BY NAME at runtime, so it is
+      // only operational on a build that registers both layers. A failed
+      // probe means the layered fallback runs (file.image.analyze +
+      // chart.parse) — honestly labelled, never silently.
+      try {
+        setCanonical(await research.toolAvailable("research.chart"));
+      } catch {
+        setCanonical(false);
+      }
       setPhase({ step: "ready", upload });
     } catch (err) {
       // The local file is kept so the user can retry without re-choosing.
@@ -131,6 +154,21 @@ export function ChartIntakePanel() {
     if (phase.step !== "ready") return;
     setError(null);
     setChartToolUnavailable(null);
+    if (canonical) {
+      // Canonical vertical slice (chart-research-v1): the workflow invokes
+      // file.image.analyze WITH the vision model internally, runs the typed
+      // chart-observation contract and assembles the evidence classes.
+      setPhase({ step: "analyzing", upload: phase.upload });
+      try {
+        const result = await research.chart({ file_id: phase.upload.file_id });
+        setCanonicalResult(result);
+        setPhase({ step: "parsed", upload: phase.upload, via: "canonical" });
+      } catch (err) {
+        setPhase({ step: "ready", upload: phase.upload });
+        setError(err instanceof ApiError ? err : null);
+      }
+      return;
+    }
     setPhase({ step: "analyzing", upload: phase.upload });
     try {
       const image = await fileTools.imageAnalyze(phase.upload.file_id, { vision });
@@ -140,11 +178,11 @@ export function ChartIntakePanel() {
           ocr_text: image.ocr_text,
           image_sha256: phase.upload.sha256,
         });
-        setPhase({ step: "parsed", upload: phase.upload, image, observation });
+        setPhase({ step: "parsed", upload: phase.upload, via: "layered", image, observation });
       } catch (err) {
         // The FILE layer succeeded; only the chart-intelligence layer is
         // unavailable on this platform build. Show facts + OCR honestly.
-        setPhase({ step: "parsed", upload: phase.upload, image, observation: null });
+        setPhase({ step: "parsed", upload: phase.upload, via: "layered", image, observation: null });
         setChartToolUnavailable(
           err instanceof ApiError
             ? `${err.code}: ${err.message}`
@@ -164,10 +202,25 @@ export function ChartIntakePanel() {
    * never against a live quote as if equivalent).
    */
   async function compareConfirmed() {
-    if (phase.step !== "parsed" || !phase.observation || !instrument.trim() || !timeframe.trim()) return;
+    if (phase.step !== "parsed" || !instrument.trim() || !timeframe.trim()) return;
     setError(null);
     setComparing(true);
     try {
+      if (phase.via === "canonical") {
+        // Confirmed pair: the canonical workflow re-runs with the user's
+        // declaration, the persisted-observations comparison AND the
+        // deterministic TA stage (persisted candles only — never pixels).
+        const result = await research.chart({
+          file_id: phase.upload.file_id,
+          declared_instrument: instrument.trim().toUpperCase(),
+          declared_timeframe: timeframe.trim(),
+          match_market_data: true,
+          run_ta: true,
+        });
+        setCanonicalResult(result);
+        return;
+      }
+      if (!phase.observation) return;
       const result = await chartTools.parse({
         source: `screenshot:${phase.upload.name}`,
         ocr_text: phase.image.ocr_text,
@@ -202,11 +255,15 @@ export function ChartIntakePanel() {
     setError(null);
     setSaving(true);
     try {
-      const record = buildAnalysisRecord(phase, {
-        instrument: instrument.trim(),
-        timeframe: timeframe.trim(),
-        compared,
-      });
+      const record = buildAnalysisRecord(
+        phase,
+        {
+          instrument: instrument.trim(),
+          timeframe: timeframe.trim(),
+          compared,
+        },
+        canonicalResult,
+      );
       const message = await conversations.addMessage(
         targetConvo,
         "tool",
@@ -226,18 +283,24 @@ export function ChartIntakePanel() {
   }
 
   const instrumentOptions = useMemo(() => {
-    const base = phase.step === "parsed" && phase.observation
-      ? phase.observation.instrument_candidates
-      : [];
+    const base =
+      phase.step === "parsed" && phase.via === "layered" && phase.observation
+        ? phase.observation.instrument_candidates
+        : phase.step === "parsed" && canonicalResult
+          ? canonicalResult.instrument_candidates
+          : [];
     return Array.from(new Set(base.map((c) => c.toUpperCase()))).sort();
-  }, [phase]);
+  }, [phase, canonicalResult]);
 
   const timeframeOptions = useMemo(() => {
-    const base = phase.step === "parsed" && phase.observation
-      ? phase.observation.timeframe_candidates
-      : [];
+    const base =
+      phase.step === "parsed" && phase.via === "layered" && phase.observation
+        ? phase.observation.timeframe_candidates
+        : phase.step === "parsed" && canonicalResult
+          ? canonicalResult.timeframe_candidates
+          : [];
     return Array.from(new Set(base)).sort();
-  }, [phase]);
+  }, [phase, canonicalResult]);
 
   return (
     <section className="panel panel-pad" aria-label="Chart screenshot workflow">
@@ -334,6 +397,31 @@ export function ChartIntakePanel() {
 
           {phase.step === "ready" || phase.step === "analyzing" ? (
             <div style={{ marginTop: "var(--space-4)", display: "flex", flexDirection: "column", gap: "var(--space-3)" }}>
+              {canonical ? (
+                /* Canonical workflow: research.chart runs vision INTERNALLY
+                   (it invokes file.image.analyze with vision:true) — the
+                   external routing is disclosed here, up front. */
+                <div className="banner banner-info" role="note">
+                  <div className="banner-body">
+                    <strong>Canonical chart research is available on this build.</strong>
+                    <div>
+                      The platform's <code>research.chart</code> workflow
+                      (chart-research-v1) will run the full pipeline: file
+                      analysis, OCR, the typed chart observation, separate
+                      evidence classes and — after you confirm the
+                      instrument/timeframe — the persisted-market-data
+                      comparison and deterministic TA.
+                    </div>
+                    <div className="faint" style={{ marginTop: 4 }}>
+                      External routing: this workflow invokes the platform's{" "}
+                      <strong>free</strong> vision model on your image
+                      internally (file.image.analyze with vision enabled).
+                      OCR text is the ground truth; vision output is a
+                      separate, labelled hypothesis layer.
+                    </div>
+                  </div>
+                </div>
+              ) : (
               <label style={{ display: "flex", gap: 8, alignItems: "flex-start", cursor: "pointer" }}>
                 <input
                   type="checkbox"
@@ -349,15 +437,27 @@ export function ChartIntakePanel() {
                     (facts + OCR) runs either way and is the ground truth; model observations are
                     a separate, clearly-labelled layer. Leave this off for local extraction only.
                   </span>
+                  {canonical === false ? (
+                    <span className="faint" style={{ display: "block", marginTop: 4 }}>
+                      The canonical <code>research.chart</code> workflow is not
+                      registered on this platform build — the underlying file
+                      and chart layers are used directly (labelled as such).
+                    </span>
+                  ) : null}
                 </span>
               </label>
+              )}
               <div style={{ display: "flex", gap: "var(--space-2)" }}>
                 <button
                   className="btn btn-primary"
                   onClick={() => void analyze()}
                   disabled={phase.step === "analyzing"}
                 >
-                  {phase.step === "analyzing" ? "Analyzing…" : "Analyze (local extraction first)"}
+                  {phase.step === "analyzing"
+                    ? "Analyzing…"
+                    : canonical
+                      ? "Run chart research (canonical)"
+                      : "Analyze (local extraction first)"}
                 </button>
                 <button className="btn btn-sm" onClick={reset} disabled={phase.step === "analyzing"}>
                   Remove
@@ -368,6 +468,77 @@ export function ChartIntakePanel() {
 
           {phase.step === "parsed" ? (
             <div style={{ marginTop: "var(--space-4)", display: "flex", flexDirection: "column", gap: "var(--space-4)" }}>
+              {phase.via === "canonical" ? (
+                canonicalResult ? (
+                <>
+                  {/* -------- canonical workflow: research.chart -------- */}
+                  <ResearchChartView result={canonicalResult} />
+
+                  {/* ------------- confirmation gate (canonical) --------- */}
+                  <div className="analysis-layer">
+                    <div className="section-title">Confirm instrument &amp; timeframe</div>
+                    {canonicalResult.needs_confirmation.length > 0 ? (
+                      <div className="banner banner-warn" role="note" style={{ marginBottom: "var(--space-3)" }}>
+                        <div className="banner-body">
+                          <strong>The analysis is ambiguous — confirmation required</strong>
+                          <ul style={{ margin: "4px 0 0", paddingLeft: "1.1rem" }}>
+                            {canonicalResult.needs_confirmation.map((n) => (
+                              <li key={n}>{n}</li>
+                            ))}
+                          </ul>
+                          <div className="faint" style={{ marginTop: 4 }}>
+                            No market-data comparison or deterministic TA runs
+                            until you confirm. An OCR candidate never becomes a
+                            confirmed symbol by itself.
+                          </div>
+                        </div>
+                      </div>
+                    ) : (
+                      <p className="faint">
+                        No ambiguity was flagged. Declare the instrument/timeframe
+                        to enable the persisted-market-data comparison and the
+                        deterministic TA stage.
+                      </p>
+                    )}
+                    <div style={{ display: "flex", gap: "var(--space-3)", flexWrap: "wrap", alignItems: "flex-end" }}>
+                      <label>
+                        <span className="faint">Instrument (declared by you)</span>
+                        <input
+                          className="input mono"
+                          list="chart-instrument-options"
+                          value={instrument}
+                          onChange={(e) => setInstrument(e.target.value)}
+                          placeholder="e.g. BTCUSDT"
+                          aria-label="Declared instrument"
+                        />
+                      </label>
+                      <label>
+                        <span className="faint">Timeframe (declared by you)</span>
+                        <input
+                          className="input mono"
+                          list="chart-timeframe-options"
+                          value={timeframe}
+                          onChange={(e) => setTimeframe(e.target.value)}
+                          placeholder="e.g. 1h"
+                          aria-label="Declared timeframe"
+                        />
+                      </label>
+                      <button
+                        className="btn"
+                        onClick={() => void compareConfirmed()}
+                        disabled={!instrument.trim() || !timeframe.trim() || comparing}
+                        title="Re-run the canonical workflow with your declaration: persisted-observations comparison + deterministic TA (persisted candles only — never the screenshot)."
+                      >
+                        {comparing ? "Comparing…" : "Compare + run deterministic TA"}
+                      </button>
+                    </div>
+                  </div>
+                </>
+                ) : (
+                  <p className="faint">The canonical workflow returned no result.</p>
+                )
+              ) : (
+              <>
               {/* ------------- layer 1: deterministic facts + OCR ---------- */}
               <div className="analysis-layer">
                 <div className="section-title">Image facts · ground truth</div>
@@ -535,66 +706,67 @@ export function ChartIntakePanel() {
                   ) : null}
                 </div>
               ) : null}
+              </>
+              )}
 
-              {/* ------------- layer 5: save to a conversation -------------- */}
+              {/* ------------- save to a conversation (both paths) --------- */}
               <div className="analysis-layer">
                 <div className="section-title">Save this analysis</div>
-                <div style={{ display: "flex", gap: "var(--space-3)", flexWrap: "wrap", alignItems: "flex-end" }}>
-                  <label>
-                    <span className="faint">Conversation</span>
-                    <select
-                      className="input"
-                      value={targetConvo}
-                      onChange={(e) => setTargetConvo(e.target.value)}
-                      onFocus={() => void loadConversations()}
-                      onClick={() => void loadConversations()}
-                      aria-label="Conversation to save the analysis into"
-                    >
-                      {convoList === null ? <option value="">Loading…</option> : null}
-                      {convoList?.length === 0 ? <option value="">(no conversations yet)</option> : null}
-                      {convoList?.map((c) => (
-                        <option key={c.id} value={c.id}>
-                          {c.title}
-                        </option>
-                      ))}
-                    </select>
-                  </label>
-                  <button
-                    className="btn"
-                    onClick={() => void save()}
-                    disabled={!targetConvo || saving}
+              <div style={{ display: "flex", gap: "var(--space-3)", flexWrap: "wrap", alignItems: "flex-end" }}>
+                <label>
+                  <span className="faint">Conversation</span>
+                  <select
+                    className="input"
+                    value={targetConvo}
+                    onChange={(e) => setTargetConvo(e.target.value)}
+                    onFocus={() => void loadConversations()}
+                    onClick={() => void loadConversations()}
+                    aria-label="Conversation to save the analysis into"
                   >
-                    {saving ? "Saving…" : "Save analysis to conversation"}
-                  </button>
-                </div>
-                {saved ? (
-                  <div className="banner banner-ok" role="status" style={{ marginTop: "var(--space-3)" }}>
-                    <div className="banner-body">
-                      Saved as message <code className="mono">{saved.messageId}</code>. Revisit it
-                      in that conversation's history.
-                      <div className="faint" style={{ marginTop: 4 }}>
-                        Persistence boundary: the analysis JSON and the file reference
-                        (<code className="mono">{phase.upload.file_id}</code>) are stored in the
-                        message; the file binary itself is retained by the platform only until{" "}
-                        {new Date(phase.upload.expires_at).toLocaleString()}. There is no separate
-                        saved chart-analysis object in the platform API.
-                      </div>
+                    {convoList === null ? <option value="">Loading…</option> : null}
+                    {convoList?.length === 0 ? <option value="">(no conversations yet)</option> : null}
+                    {convoList?.map((c) => (
+                      <option key={c.id} value={c.id}>
+                        {c.title}
+                      </option>
+                    ))}
+                  </select>
+                </label>
+                <button
+                  className="btn"
+                  onClick={() => void save()}
+                  disabled={!targetConvo || saving}
+                >
+                  {saving ? "Saving…" : "Save analysis to conversation"}
+                </button>
+              </div>
+              {saved ? (
+                <div className="banner banner-ok" role="status" style={{ marginTop: "var(--space-3)" }}>
+                  <div className="banner-body">
+                    Saved as message <code className="mono">{saved.messageId}</code>. Revisit it
+                    in that conversation's history.
+                    <div className="faint" style={{ marginTop: 4 }}>
+                      Persistence boundary: the analysis JSON and the file reference
+                      (<code className="mono">{phase.upload.file_id}</code>) are stored in the
+                      message; the file binary itself is retained by the platform only until{" "}
+                      {new Date(phase.upload.expires_at).toLocaleString()}. There is no separate
+                      saved chart-analysis object in the platform API.
                     </div>
                   </div>
-                ) : (
-                  <p className="faint" style={{ marginTop: "var(--space-2)" }}>
-                    Saves the layered analysis (facts, OCR, vision note, candidates, your
-                    confirmation and comparison result) as a tool message with the file id and
-                    hash. The platform has no dedicated chart-analysis persistence object — the
-                    message + file reference is the boundary, stated plainly.
-                  </p>
-                )}
-              </div>
-
+                </div>
+              ) : (
+                <p className="faint" style={{ marginTop: "var(--space-2)" }}>
+                  Saves the layered analysis (facts, OCR, vision note, candidates, your
+                  confirmation and comparison result) as a tool message with the file id and
+                  hash. The platform has no dedicated chart-analysis persistence object — the
+                  message + file reference is the boundary, stated plainly.
+                </p>
+              )}
               <div>
                 <button className="btn btn-sm" onClick={reset}>
                   Analyse another screenshot
                 </button>
+              </div>
               </div>
             </div>
           ) : null}
@@ -724,13 +896,73 @@ export interface ChartAnalysisRecord {
   chart_tool_unavailable?: string;
   confirmed: { instrument: string; timeframe: string } | null;
   market_data_match: Record<string, unknown> | null;
+  /** Present when the analysis ran through Zhimski's canonical
+   *  research.chart workflow (chart-research-v1). */
+  canonical?: {
+    workflow_id: string;
+    stages: ResearchChartStage[];
+    evidence: ResearchChartResponse["evidence"];
+    deterministic_ta: ResearchChartResponse["deterministic_ta"];
+    market_data_match: Record<string, unknown> | null;
+    guarantees: string[];
+    trace_id: string;
+  };
 }
 
 function buildAnalysisRecord(
-  phase: { step: "parsed"; upload: StoredFile; image: ImageAnalysis; observation: ChartObservation | null },
+  phase:
+    | { step: "parsed"; upload: StoredFile; via: "layered"; image: ImageAnalysis; observation: ChartObservation | null }
+    | { step: "parsed"; upload: StoredFile; via: "canonical" },
   confirmed: { instrument: string; timeframe: string; compared: ChartObservation | null },
+  canonicalResult: ResearchChartResponse | null,
 ): ChartAnalysisRecord {
   const OCR_STORE_LIMIT = 4000;
+
+  if (phase.via === "canonical") {
+    // The canonical workflow's own response carries everything; the
+    // record keeps the full evidence classes, stages, TA and guarantees.
+    const r = canonicalResult;
+    const ocr = r?.ocr.text ?? "";
+    return {
+      kind: "chart_analysis",
+      saved_at: new Date().toISOString(),
+      file: {
+        file_id: phase.upload.file_id,
+        name: phase.upload.name,
+        sha256: phase.upload.sha256,
+        expires_at: phase.upload.expires_at,
+      },
+      image: {
+        format: r?.file.format ?? "unknown",
+        width: r?.file.dimensions?.[0] ?? 0,
+        height: r?.file.dimensions?.[1] ?? 0,
+        ocr_chars: ocr.length,
+        ocr_excerpt: ocr.slice(0, OCR_STORE_LIMIT),
+        ocr_truncated: ocr.length > OCR_STORE_LIMIT,
+        vision_model: r?.vision_observations.model ?? null,
+        visual_analysis: r?.vision_observations.text ?? null,
+        uncertainty_note: r?.vision_observations.uncertainty_note ?? "",
+      },
+      observation: null,
+      confirmed:
+        confirmed.instrument && confirmed.timeframe
+          ? { instrument: confirmed.instrument, timeframe: confirmed.timeframe }
+          : null,
+      market_data_match: r?.market_data_match ?? null,
+      canonical: r
+        ? {
+            workflow_id: r.workflow.workflow_id,
+            stages: r.stages,
+            evidence: r.evidence,
+            deterministic_ta: r.deterministic_ta,
+            market_data_match: r.market_data_match,
+            guarantees: r.guarantees,
+            trace_id: r.trace_id,
+          }
+        : undefined,
+    };
+  }
+
   const ocr = phase.image.ocr_text;
   return {
     kind: "chart_analysis",

@@ -25,7 +25,12 @@ vi.mock("@/api/endpoints", () => ({
   conversations: { list: vi.fn(), addMessage: vi.fn() },
 }));
 
+vi.mock("@/api/research", () => ({
+  research: { toolAvailable: vi.fn(), chart: vi.fn(), documents: vi.fn() },
+}));
+
 import { files, fileTools, chartTools } from "@/api/files";
+import { research } from "@/api/research";
 import { conversations } from "@/api/endpoints";
 
 const uploadFixture = () => ({
@@ -102,8 +107,73 @@ function pngFile(): File {
   return new File([new Uint8Array([0x89, 0x50, 0x4e, 0x47])], "chart.png", { type: "image/png" });
 }
 
+const canonicalFixture = () => ({
+  workflow: {
+    workflow_id: "chart-research-v1",
+    roles: [
+      { role: "chart_visual", responsibility: "image/OCR facts only", tools: ["file.image.analyze"], produces: "observed facts" },
+      { role: "quant_strategy", responsibility: "deterministic calculation", tools: ["research.chart"], produces: "calculations" },
+    ],
+    final_answer_must_show: ["observed facts", "calculations"],
+    hard_rule: "a screenshot alone never triggers order execution",
+  },
+  stages: [
+    { stage: "file.analyze", tool: "file.image.analyze", status: "completed", provenance: { file_id: "fil_c1" } },
+    { stage: "chart.analysis", tool: "chart.parse contract (Zhimski)", status: "completed", provenance: {} },
+  ],
+  file: {
+    file_id: "fil_c1",
+    file_name: "chart.png",
+    format: "png",
+    dimensions: [1400, 800] as [number, number],
+    note: "bytes, intake and ownership live in the file-intelligence layer",
+  },
+  ocr: {
+    text: "BTCUSDT 1h Binance",
+    classification: "verbatim OCR ground truth from file.image.analyze",
+    ocr_available: true,
+  },
+  vision_observations: {
+    classification: "model visual interpretation - hypothesis, never data",
+    model: "glm-5.3-flash",
+    uncertainty_note: "model observations carry their own uncertainty",
+    text: "A candlestick chart with a visible uptrend.",
+  },
+  provenance: { source: "stored-file:fil_c1", captured_at: null, image_sha256: null, analysed_at: "2026-12-31T22:00:00" },
+  instrument_candidates: ["BTCUSDT"],
+  timeframe_candidates: ["1h"],
+  price_axis: { labels_detected: 3, sample: ["60000", "61000"], note: "no pixel-to-price mapping" },
+  time_axis: { labels_detected: 1, sample: ["Dec 30"] },
+  chart_type: "candlestick",
+  indicators_visible: ["rsi"],
+  drawings_levels: [],
+  broker_ui_elements: [],
+  candle_observations: [],
+  needs_confirmation: ["multiple timeframe candidates found: 1h, 1d"],
+  unreadable_fields: ["no price axis labels readable - scale unknown"],
+  uncertainty: { level: "high", statement: "estimates with quality flags, never authoritative" },
+  market_data_match: null,
+  structure_hypothesis: null,
+  evidence: {
+    observed_facts: ["instrument candidates seen in text: BTCUSDT"],
+    market_data_facts: [],
+    calculations: [],
+    interpretations: [],
+    hypotheses: ["vision model observations are MODEL OUTPUT kept separate"],
+    missing_inputs: ["no price axis labels readable - scale unknown"],
+    disagreements: [],
+  },
+  deterministic_ta: null,
+  guarantees: ["no trade is ever executed from a screenshot"],
+  requested_by: "usr_1",
+  trace_id: "trc_rc1",
+  tool: "research.chart",
+  evaluated_at: "2026-12-31T22:00:01",
+});
+
 beforeEach(() => {
   vi.clearAllMocks();
+  vi.mocked(research.toolAvailable).mockResolvedValue(false);
   // jsdom has no blob URLs; the preview only needs a stable fake.
   URL.createObjectURL = vi.fn(() => "blob:mock-url");
   URL.revokeObjectURL = vi.fn();
@@ -275,6 +345,162 @@ describe("ChartIntakePanel", () => {
     expect(metadata).toMatchObject({ kind: "chart_analysis", file_id: "file_abc123" });
     expect(screen.getByText(/msg_chart_1/i)).toBeInTheDocument();
     expect(screen.getByText(/Persistence boundary/i)).toBeInTheDocument();
+  });
+
+  it("runs the CANONICAL research.chart workflow when the tool is registered", async () => {
+    vi.mocked(research.toolAvailable).mockResolvedValue(true);
+    vi.mocked(files.upload).mockResolvedValue(uploadFixture());
+    const result = canonicalFixture();
+    vi.mocked(research.chart).mockResolvedValue(result);
+
+    renderWithProviders(<ChartIntakePanel />);
+    await selectFile();
+    await userEvent.click(screen.getByRole("button", { name: "Upload to the platform" }));
+
+    // Canonical availability is disclosed BEFORE running, incl. the fact
+    // that the workflow routes the image to the free vision model.
+    await waitFor(() =>
+      expect(screen.getByText(/Canonical chart research is available/i)).toBeInTheDocument(),
+    );
+    expect(
+      screen.getByText(/vision model on your image/i),
+    ).toBeInTheDocument();
+
+    await userEvent.click(screen.getByRole("button", { name: "Run chart research (canonical)" }));
+    await waitFor(() =>
+      expect(research.chart).toHaveBeenCalledWith({ file_id: "file_abc123" }),
+    );
+
+    // The canonical view renders the separated provenance classes.
+    await waitFor(() =>
+      expect(screen.getByText(/Chart research · canonical workflow/i)).toBeInTheDocument(),
+    );
+    expect(screen.getByText("chart-research-v1")).toBeInTheDocument();
+    expect(screen.getByText(/OCR text · verbatim ground truth/i)).toBeInTheDocument();
+    expect(screen.getByText(/BTCUSDT 1h Binance/)).toBeInTheDocument();
+    expect(screen.getByText(/Vision observations · model output/i)).toBeInTheDocument();
+    expect(screen.getByText("glm-5.3-flash")).toBeInTheDocument();
+    expect(screen.getByText(/Deterministic TA · persisted market observations only/i)).toBeInTheDocument();
+    expect(screen.getByText(/The TA stage was not requested/i)).toBeInTheDocument();
+    expect(screen.getByText(/Observed facts \(1\)/i)).toBeInTheDocument();
+    expect(screen.getByText(/no trade is ever executed from a screenshot/i)).toBeInTheDocument();
+    // Ambiguity gate still requires confirmation.
+    expect(screen.getByText(/multiple timeframe candidates found/i)).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: /Compare \+ run deterministic TA/i })).toBeDisabled();
+  });
+
+  it("confirmation re-runs the canonical workflow with the declaration, TA and comparison", async () => {
+    vi.mocked(research.toolAvailable).mockResolvedValue(true);
+    vi.mocked(files.upload).mockResolvedValue(uploadFixture());
+    vi.mocked(research.chart).mockResolvedValueOnce(canonicalFixture());
+    const confirmed = {
+      ...canonicalFixture(),
+      needs_confirmation: [],
+      market_data_match: {
+        result: "match",
+        detail: "latest estimated close 60050 vs latest persisted close 60048 (tolerance 1%)",
+        match: true,
+        compared_instrument: "BTCUSDT",
+        compared_timeframe: "1h",
+      },
+      deterministic_ta: {
+        ran: true,
+        provenance: {
+          source: "persisted market observations (deterministic)",
+          providers: ["binance"],
+          candles: 120,
+          first_opened_at: "2026-12-25T00:00:00",
+          last_opened_at: "2026-12-31T00:00:00",
+          instrument: "BTCUSDT",
+          timeframe: "1h",
+        },
+        structure: { trend: { state: "up" } },
+        last_close: 60048,
+        atr_14: 210.5,
+        note: "structure and indicators computed ONLY from persisted candles",
+      },
+      evidence: {
+        ...canonicalFixture().evidence,
+        market_data_facts: [
+          "persisted candles for BTCUSDT 1h: 120 closed candles from providers binance",
+        ],
+        calculations: ["deterministic structure over persisted candles: trend state up"],
+      },
+    };
+    vi.mocked(research.chart).mockResolvedValueOnce(confirmed);
+
+    renderWithProviders(<ChartIntakePanel />);
+    await selectFile();
+    await userEvent.click(screen.getByRole("button", { name: "Upload to the platform" }));
+    await userEvent.click(screen.getByRole("button", { name: "Run chart research (canonical)" }));
+    await waitFor(() =>
+      expect(screen.getByRole("button", { name: /Compare \+ run deterministic TA/i })).toBeInTheDocument(),
+    );
+
+    await userEvent.type(screen.getByLabelText("Declared instrument"), "BTCUSDT");
+    await userEvent.type(screen.getByLabelText("Declared timeframe"), "1h");
+    await userEvent.click(screen.getByRole("button", { name: /Compare \+ run deterministic TA/i }));
+
+    await waitFor(() =>
+      expect(research.chart).toHaveBeenLastCalledWith({
+        file_id: "file_abc123",
+        declared_instrument: "BTCUSDT",
+        declared_timeframe: "1h",
+        match_market_data: true,
+        run_ta: true,
+      }),
+    );
+    // The confirmed run renders the TA result and market-data facts.
+    await waitFor(() => expect(screen.getByText(/Computed from 120 persisted closed candles/i)).toBeInTheDocument());
+    expect(screen.getByText(/persisted candles for BTCUSDT 1h: 120 closed candles/i)).toBeInTheDocument();
+    expect(screen.getByText(/deterministic structure over persisted candles: trend state up/i)).toBeInTheDocument();
+    expect(screen.getByText(/ATR\(14\) 210\.5/i)).toBeInTheDocument();
+  });
+
+  it("saves a canonical analysis with its full evidence to the conversation", async () => {
+    vi.mocked(research.toolAvailable).mockResolvedValue(true);
+    vi.mocked(files.upload).mockResolvedValue(uploadFixture());
+    vi.mocked(research.chart).mockResolvedValue(canonicalFixture());
+    vi.mocked(conversations.list).mockResolvedValue({
+      items: [
+        {
+          id: "cnv_a",
+          title: "EURUSD research",
+          status: "active",
+          created_at: "2025-01-01T10:00:00Z",
+          updated_at: "2025-01-02T10:00:00Z",
+        },
+      ],
+      limit: 50,
+      offset: 0,
+    });
+    vi.mocked(conversations.addMessage).mockResolvedValue({
+      id: "msg_canon_1",
+      conversation_id: "cnv_a",
+      role: "tool",
+      content: "{}",
+      metadata: null,
+      created_at: "2026-12-31T22:10:00Z",
+    });
+
+    renderWithProviders(<ChartIntakePanel />);
+    await selectFile();
+    await userEvent.click(screen.getByRole("button", { name: "Upload to the platform" }));
+    await userEvent.click(screen.getByRole("button", { name: "Run chart research (canonical)" }));
+    await waitFor(() =>
+      expect(screen.getByRole("button", { name: /Save analysis to conversation/i })).toBeInTheDocument(),
+    );
+    await userEvent.click(screen.getByRole("button", { name: /Save analysis to conversation/i }));
+
+    await waitFor(() => expect(conversations.addMessage).toHaveBeenCalled());
+    const [, , content] = vi.mocked(conversations.addMessage).mock.calls[0];
+    const record = JSON.parse(content as string) as {
+      canonical?: { workflow_id: string; evidence: { disagreements: string[] }; stages: unknown[] };
+    };
+    expect(record.canonical?.workflow_id).toBe("chart-research-v1");
+    expect(record.canonical?.evidence).toBeDefined();
+    expect(Array.isArray(record.canonical?.stages)).toBe(true);
+    expect(screen.getByText(/msg_canon_1/i)).toBeInTheDocument();
   });
 
   it("keeps the local file for retry when the upload fails", async () => {
