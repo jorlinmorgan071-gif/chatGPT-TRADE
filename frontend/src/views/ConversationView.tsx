@@ -16,6 +16,7 @@ import { AgentsPanel } from "@/components/AgentsPanel";
 import { InferenceNotice } from "@/components/InferenceNotice";
 import { AgentTurnCard } from "@/components/ai/AgentTurnCard";
 import { ChartAnalysisCard, parseChartAnalysisMessage } from "@/components/ChartAnalysisCard";
+import { EvidenceComparison } from "@/components/EvidenceComparison";
 import { ModelRosterPanel, TurnRecordsPanel } from "@/components/ai/ModelRosterPanel";
 import { AIStatusProvider, useAIStatus } from "@/components/ai/AIStatus";
 import { JobTracker } from "@/components/JobTracker";
@@ -152,6 +153,10 @@ function ConversationViewInner() {
   // AI turn state (real agent-turn API; one in flight at a time).
   const { aiAvailable } = useAIStatus();
   const [aiRunning, setAiRunning] = useState(false);
+  // §6 evidence comparison: up to two strategy runs, side by side.
+  const [comparePool, setComparePool] = useState<
+    { id: string; mission: StrategyResearchMission }[]
+  >([]);
   const aiAbortRef = useRef<AbortController | null>(null);
   const [activeJobs, setActiveJobs] = useState<
     { jobId: string; conversationId: string; workflow: string }[]
@@ -570,6 +575,27 @@ function ConversationViewInner() {
                 ) : null}
               </div>
 
+              {comparePool.length === 2 ? (
+                <div style={{ marginBottom: "var(--space-4)" }}>
+                  <EvidenceComparison left={comparePool[0].mission} right={comparePool[1].mission} />
+                  <button
+                    className="btn btn-sm"
+                    style={{ marginTop: 8 }}
+                    onClick={() => setComparePool([])}
+                  >
+                    Clear comparison
+                  </button>
+                </div>
+              ) : comparePool.length === 1 ? (
+                <p className="faint" style={{ margin: "0 0 var(--space-3)" }}>
+                  One strategy output pinned for comparison — pin a second one to
+                  see them side by side.{" "}
+                  <button className="btn btn-sm" onClick={() => setComparePool([])}>
+                    Clear
+                  </button>
+                </p>
+              ) : null}
+
               <div className="thread" ref={threadRef}>
                 {messages === null ? (
                   <Loading>Loading messages…</Loading>
@@ -595,10 +621,27 @@ function ConversationViewInner() {
                     }
                     const strategyMission = parseStrategyMissionMessage(m);
                     if (strategyMission) {
+                      const inCompare = comparePool.some((c) => c.id === m.id);
                       return (
                         <div className="msg" key={m.id}>
                           <div style={{ width: "100%" }}>
                             <ResearchResultCard mission={strategyMission} />
+                            <button
+                              className={`btn btn-sm${inCompare ? " btn-primary" : ""}`}
+                              style={{ marginTop: 8 }}
+                              aria-pressed={inCompare}
+                              title="Pin this strategy output for side-by-side comparison (max two; disagreements are preserved, never flattened)."
+                              onClick={() =>
+                                setComparePool((pool) => {
+                                  if (pool.some((c) => c.id === m.id))
+                                    return pool.filter((c) => c.id !== m.id);
+                                  const next = [...pool, { id: m.id, mission: strategyMission }];
+                                  return next.slice(-2); // keep the latest two
+                                })
+                              }
+                            >
+                              {inCompare ? "✓ In comparison" : "⇄ Compare"}
+                            </button>
                           </div>
                         </div>
                       );

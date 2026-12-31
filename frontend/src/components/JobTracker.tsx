@@ -110,12 +110,28 @@ export function JobTracker({
 
   const status = job?.status ?? "starting";
   const canCancel = status === "queued" && !cancelling;
+  // Honest overdue derivation: the worker's own next_run_at has passed and
+  // the job is still queued/running. This is the platform's field, not a
+  // client-side guess at a deadline.
+  const overdue =
+    job != null &&
+    (job.status === "queued" || job.status === "running") &&
+    job.next_run_at != null &&
+    new Date(job.next_run_at).getTime() < Date.now();
 
   return (
     <article className="mission-card job-card" aria-label="Background mission job">
       <header className="mission-card-head">
         <span className="mono faint">{job?.workflow ?? "…"}</span>
         <span className={`timeline-status status-${status}`}>{status}</span>
+        {overdue ? (
+          <span
+            className="timeline-status status-failed"
+            title={`The worker's next_run_at (${new Date(job!.next_run_at).toLocaleString()}) has passed while this job is still ${job!.status}.`}
+          >
+            overdue
+          </span>
+        ) : null}
         {job ? (
           <span className="faint tnum">
             attempt {job.attempts}/{job.max_attempts}

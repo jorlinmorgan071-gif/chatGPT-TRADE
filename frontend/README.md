@@ -187,6 +187,25 @@ concurrently; a unit test pins that behaviour.
 | Live market streaming (SSE workstation) | implemented and tested — opt-in fetch/ReadableStream SSE client (bearer in the Authorization header, never the URL; heartbeat + upstream state from the platform's own comments; capped-backoff reconnect; 20 s staleness detection; 404/429 handled honestly), live quote + developing/completed candle rendering, hidden-tab suspension, local-only watchlist drafts. Live evidence: genuine Binance WebSocket ticks (BTCUSDT, 1 m klines with `complete:false` → `true`) captured from Eurelia's running build. Named blocker: no single platform build serves BOTH the AI/files stack and the SSE endpoint — one-build E2E of the stream awaits the lead architect's integration |
 | Cross-device sync | conversations/memories/missions are account-sourced via the API; UI preferences are local-only and labelled as such |
 
+### Navigation, jobs and comparison (Mission 05 §6)
+
+- One rail navigation across all nine views (mobile: bottom bar, ≥44px
+  targets) — no duplicate pages or disconnected panels (audited; the M04
+  document/chart placeholders were replaced by the real workflows above).
+- Conversation search filters by title client-side (a real field);
+  memory search runs the platform's own query API. No filter exists for
+  fields the backend does not expose.
+- Background jobs: queued → running → succeeded/failed/cancelled with
+  live attempts, cancellation while queued, retry visibility, and an
+  honest **overdue** state derived from the worker's own `next_run_at`.
+- **Evidence comparison**: pin any two strategy outputs in a thread
+  ("⇄ Compare") for a side-by-side view that NEVER flattens
+  disagreements — different actions, evidence strengths, regimes and
+  data windows are called out explicitly; no combined verdict is
+  computed.
+- Export exists only where the platform has a contract (memory export);
+  there is no sharing feature and no decorative widget without data.
+
 ### PWA, offline and mobile (Mission 05 §5)
 
 - **Installable**: `public/manifest.webmanifest` + generated icons (192/512

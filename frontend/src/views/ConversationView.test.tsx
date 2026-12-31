@@ -936,3 +936,121 @@ describe("ConversationView conversational AI (real agent turns)", () => {
     expect((screen.getByLabelText("Message") as HTMLTextAreaElement).value).toBe("another question");
   });
 });
+
+describe("ConversationView evidence comparison (Mission 05 §6)", () => {
+  const strategyMessage = (id: string, action: "BUY" | "SELL" | "WAIT", strength: string, candles: number) => {
+    const mission = strategyMissionFixture();
+    mission.mission_id = id;
+    mission.summary = {
+      ...mission.summary,
+      kind: "trend_following",
+      signal: {
+        ...mission.summary.signal,
+        action,
+        regime_assessment: action === "WAIT" ? "insufficient structure" : "confirmed trend",
+        evidence: {
+          ...mission.summary.signal.evidence,
+          evidence_strength: strength,
+          evidence_strength_reason: `strength ${strength} reason`,
+        },
+        window: {
+          ...mission.summary.signal.window,
+          closed_candles: candles,
+        },
+      },
+    };
+    return messageFixture(id, "cnv_a", "tool", JSON.stringify(mission), {
+      kind: "strategy_mission",
+      mission_id: id,
+    });
+  };
+
+  it("compares two strategy outputs side by side WITHOUT flattening disagreements", async () => {
+    vi.mocked(conversations.listMessages).mockResolvedValue({
+      items: [
+        messageFixture("msg_u", "cnv_a", "user", "compare these"),
+        strategyMessage("msg_s1", "BUY", "moderate", 120),
+        strategyMessage("msg_s2", "WAIT", "weak", 9),
+      ],
+      limit: 200,
+      offset: 0,
+    });
+    renderWithProviders(<ConversationView />);
+    await waitFor(() =>
+      expect(screen.getAllByRole("button", { name: "⇄ Compare" }).length).toBe(2),
+    );
+
+    // One pinned: hint shown, no panel yet.
+    await userEvent.click(screen.getAllByRole("button", { name: "⇄ Compare" })[0]);
+    expect(screen.getByText(/One strategy output pinned for comparison/i)).toBeInTheDocument();
+
+    // Two pinned: the comparison panel renders with explicit disagreements.
+    // (The first button relabelled to "✓ In comparison", so exactly one
+    // "⇄ Compare" remains — click it.)
+    await userEvent.click(screen.getByRole("button", { name: "⇄ Compare" }));
+    expect(screen.getByRole("table", { name: "Side-by-side strategy outputs" })).toBeInTheDocument();
+    expect(screen.getByText(/Action disagreement: run A concludes BUY, run B concludes WAIT/i)).toBeInTheDocument();
+    expect(screen.getByText(/Evidence strength differs: moderate vs weak/i)).toBeInTheDocument();
+    expect(screen.getByText(/Different data windows: 120 vs 9/i)).toBeInTheDocument();
+    expect(
+      screen.getByText(/this view computes no combined recommendation/i),
+    ).toBeInTheDocument();
+
+    // Clear returns to the plain thread.
+    await userEvent.click(screen.getByRole("button", { name: "Clear comparison" }));
+    expect(
+      screen.queryByRole("table", { name: "Side-by-side strategy outputs" }),
+    ).not.toBeInTheDocument();
+  });
+
+  it("marks a job overdue honestly when the worker's next_run_at has passed", async () => {
+    vi.mocked(missionJobs.enqueue).mockResolvedValue({
+      ...{
+        job_id: "job_od",
+        workflow: "research_question",
+        status: "queued",
+        attempts: 0,
+        max_attempts: 3,
+        idempotency_key: null,
+        trace_id: null,
+        mission_id: null,
+        failure: null,
+        next_run_at: "2020-01-01T00:00:00Z", // long past
+        created_at: "2020-01-01T00:00:00Z",
+        started_at: null,
+        finished_at: null,
+        mission: null,
+      },
+    });
+    vi.mocked(missionJobs.get).mockResolvedValue({
+      job_id: "job_od",
+      workflow: "research_question",
+      status: "queued",
+      attempts: 0,
+      max_attempts: 3,
+      idempotency_key: null,
+      trace_id: null,
+      mission_id: null,
+      failure: null,
+      next_run_at: "2020-01-01T00:00:00Z",
+      created_at: "2020-01-01T00:00:00Z",
+      started_at: null,
+      finished_at: null,
+      mission: null,
+    });
+
+    renderWithProviders(<ConversationView />);
+    await waitFor(() => expect(screen.getAllByText("EURUSD research").length).toBeGreaterThan(0));
+    await userEvent.click(screen.getByRole("button", { name: "Math" }));
+    await userEvent.click(screen.getByLabelText("Background"));
+    await userEvent.type(screen.getByLabelText("Message"), "overdue check\n10 / 2");
+    await userEvent.click(screen.getByRole("button", { name: "Run research" }));
+
+    await waitFor(() => expect(screen.getByText("overdue")).toBeInTheDocument());
+    // The title carries the honest derivation (the platform's own field).
+    const overdueChip = screen.getByText("overdue", { exact: true });
+    expect(overdueChip.getAttribute("title")).toMatch(
+      /next_run_at .* has passed while this job is still queued/i,
+    );
+  });
+});
