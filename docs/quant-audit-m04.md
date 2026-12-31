@@ -34,3 +34,13 @@ defect / pinned-semantics / gap / verified-clean.
 - Correlation inputs to `aggregate_risk` are caller assumptions, reported as
   assumptions — never measurements.
 - Breakeven-as-non-win is a documented convention, not a bug.
+
+## Section 5 — documents & datasets (commit 5)
+
+| Area | Status | Evidence |
+|---|---|---|
+| CSV/XLSX OHLCV import | Implemented + tested | `trading/dataset_import.py`: column alias mapping, timezone conversion (naive→declared tz→naive UTC; explicit offsets honoured; DST verified), duplicate/out-of-order/gap detection with row numbers, decimal-precision + tick/lot-grid reports, volume-unit handling, typed provenance (sha256, declared vs observed) |
+| "Unlabelled files are not live market data" | Enforced in types | `Classification` model validator rejects LIVE quality; result always `historical`; unlabelled → `identified: false`, analysis-only note; import persists nothing |
+| Precise rejections | Implemented + tested | Every rejection carries file/row/column/value/reason (ambiguous slash dates, locale commas, currency symbols, numeric timestamps, OHLC violations, symbol mismatch/mixing, caps) |
+| XLSX seam honesty | Implemented + tested | `dataset.xlsx` tool UNCONFIGURED without openpyxl (undeclared optional dep; installed+tested here), `dataset.csv` always operational (stdlib) — the market-data-provider seam pattern |
+| Typed document evidence | Implemented + tested | `trading/document_evidence.py`: claims with page/sheet/row/line locators, contract terms verified against authoritative `InstrumentSpec` + account leverage; strategy rules inventoried untested; formulae not symbolically verified (nothing faked); sizing gate blocks on mismatch/ambiguity/conflict/missing/unverifiable-critical terms |

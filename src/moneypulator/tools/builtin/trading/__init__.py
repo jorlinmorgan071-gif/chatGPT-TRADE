@@ -10,6 +10,11 @@ from .chart_tools import (
     ChartAnalyzeTool,
     ChartParseTool,
 )
+from .dataset_tools import (
+    DatasetCsvTool,
+    DatasetXlsxTool,
+    DocumentsVerifyTool,
+)
 from .forward_tools import (
     ForwardEvaluateTool,
     ForwardExportTool,
@@ -69,6 +74,9 @@ def register_trading_tools(registry: ToolRegistry, settings: Settings) -> None:
         PortfolioAnalyzeTool(),
         ChartParseTool(),
         ChartAnalyzeTool(),
+        DatasetCsvTool(),
+        DatasetXlsxTool(),
+        DocumentsVerifyTool(),
         ForwardObserveTool(),
         ForwardEvaluateTool(),
         ForwardStatsTool(),
