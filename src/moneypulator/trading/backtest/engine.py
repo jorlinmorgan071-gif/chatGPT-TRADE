@@ -167,6 +167,7 @@ def run_backtest(series: CandleSeries, config: BacktestConfig) -> dict[str, Any]
     trades: list[TradeRecord] = []
     rejections: list[dict[str, Any]] = []
     equity_marks: list[Decimal] = [equity]
+    bars_in_position = 0
 
     # Fast path: structure inputs computed once (bit-identical decisions per
     # prefix - parity-tested). ATR series feeds volatility-scaled costs either way.
@@ -323,6 +324,8 @@ def run_backtest(series: CandleSeries, config: BacktestConfig) -> dict[str, Any]
                         regime_at_entry=decision.regime_assessment,
                     )
 
+        if position is not None:
+            bars_in_position += 1
         equity_marks.append(mark_to_market(j))
 
     # End of data: the open position is marked at the last close (unrealized).
@@ -345,7 +348,10 @@ def run_backtest(series: CandleSeries, config: BacktestConfig) -> dict[str, Any]
         "trade_count": len(trades),
         "rejected_orders": rejections,
         "equity_curve": [str(e) for e in equity_marks],
-        "metrics": _metrics(pnls, trade_returns, [float(e) for e in equity_marks]),
+        "metrics": _metrics(
+            pnls, trade_returns, [float(e) for e in equity_marks],
+            position_bars=bars_in_position, total_bars=n,
+        ),
         "regime_splits": _regime_splits(trades),
         "cost_model": config.costs.cost_detail(
             spec, Decimal(0) if not trades else max(t.volume for t in trades)
@@ -406,6 +412,55 @@ def _regime_splits(trades: list[TradeRecord]) -> dict[str, Any]:
     return splits
 
 
+def _drawdown_duration(equity: list[float]) -> dict[str, Any]:
+    """Time spent in drawdown: bars strictly below the running peak.
+
+    Longest consecutive drawdown stretch + recovery-free bars since the
+    current peak. In bar units (one mark per bar); the period length in
+    wall-clock time is the caller's timeframe multiplied by the bar count.
+    """
+    if len(equity) < 2:
+        return {"longest_bars": 0, "currently_in_drawdown": False, "note": None}
+    peak = equity[0]
+    longest = 0
+    current = 0
+    for value in equity[1:]:
+        if value < peak:
+            current += 1
+            longest = max(longest, current)
+        else:
+            current = 0
+        peak = max(peak, value)
+    return {
+        "longest_bars": longest,
+        "currently_in_drawdown": current > 0,
+        "current_bars": current,
+        "note": (
+            "duration in bars; multiply by the timeframe for wall-clock duration"
+        ),
+    }
+
+
+def _trade_distribution(pnls: list[float]) -> dict[str, Any]:
+    """Distribution summary of trade net P&L (descriptive, not optimised)."""
+    ordered = sorted(pnls)
+    n = len(ordered)
+    def q(p: float) -> float:
+        index = min(n - 1, max(0, int(round(p * (n - 1)))))
+        return ordered[index]
+    return {
+        "count": n,
+        "wins": sum(1 for v in pnls if v > 0),
+        "losses": sum(1 for v in pnls if v < 0),
+        "breakeven": sum(1 for v in pnls if v == 0),
+        "min": ordered[0],
+        "q25": q(0.25),
+        "median": q(0.5),
+        "q75": q(0.75),
+        "max": ordered[-1],
+    }
+
+
 #: ATR period used for volatility-scaled costs (documented proxy, fixed).
 _COST_ATR_PERIOD = 14
 #: Below this many trades per regime, split statistics carry a warning.
@@ -413,11 +468,23 @@ _MIN_REGIME_SAMPLES = 30
 
 
 def _metrics(pnls: list[float], trade_returns: list[float],
-             equity: list[float]) -> dict[str, Any]:
+             equity: list[float], *, position_bars: int = 0,
+             total_bars: int = 0) -> dict[str, Any]:
+    result: dict[str, Any] = {
+        "exposure": {
+            "position_bars": position_bars,
+            "total_bars": total_bars,
+            "exposure_pct": (position_bars / total_bars) if total_bars else 0.0,
+            "note": "fraction of bars with an open position (time in market)",
+        },
+        "drawdown_duration": _drawdown_duration(equity),
+    }
     if not pnls:
-        return {"trade_count": 0, "note": "no closed trades - statistics undefined"}
+        result["trade_count"] = 0
+        result["note"] = "no closed trades - statistics undefined"
+        return result
     drawdown = max_drawdown(equity)
-    return {
+    result |= {
         "trade_count": len(pnls),
         "win_rate": win_rate(pnls),
         "expectancy": expectancy(pnls),
@@ -425,6 +492,8 @@ def _metrics(pnls: list[float], trade_returns: list[float],
         "payoff_ratio": payoff_ratio(pnls),
         "max_drawdown_absolute": drawdown.absolute,
         "max_drawdown_pct": drawdown.percentage,
+        "trade_distribution": _trade_distribution(pnls),
         "sharpe_per_trade": sharpe_ratio(trade_returns) if len(trade_returns) >= 2 else None,
         "sharpe_note": "per-trade Sharpe (not annualised); no periodicity assumed",
     }
+    return result

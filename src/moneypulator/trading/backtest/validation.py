@@ -17,6 +17,7 @@ from typing import Any
 
 from ...errors import InvalidInputError
 from ..ta.ohlcv import Candle, CandleSeries
+from ..units import D
 from .engine import BacktestConfig, run_backtest
 
 
@@ -138,10 +139,14 @@ def run_walk_forward(series: CandleSeries, config: BacktestConfig, *, folds: int
             if start <= int(t["entry_index"]) < end
         ]
         fold_pnls = [float(t["net_pnl"]) for t in fold_trades]
+        fold_benchmark = float(
+            D(closed[end - 1].close) / D(closed[start].close)
+        ) - 1
         results.append({
             "fold": k + 1,
             "entry_from_index": start,
             "entry_to_index": end - 1,
+            "benchmark_buy_hold_pct": fold_benchmark,
             "window": {
                 "first": closed[start].opened_at.isoformat(),
                 "last": closed[end - 1].opened_at.isoformat(),
@@ -222,6 +227,73 @@ def run_sensitivity(series: CandleSeries, config: BacktestConfig,
         "limitations": [
             "results describe metric spread across the supplied variants; picking "
             "the best variant on this data is in-sample selection",
+        ],
+    }
+
+
+def run_cost_stress(
+    series: CandleSeries, config: BacktestConfig,
+    scenarios: list[dict[str, Any]],
+) -> dict[str, Any]:
+    """Run the SAME fixed strategy under alternative cost configurations.
+
+    Each scenario is a CostModel field dict (e.g. ``{"spread": "0.0004"}``)
+    replacing the config's costs; <= 5 scenarios. This is DESCRIPTIVE cost
+    stress - how sensitive the fixed strategy's results are to execution
+    costs - never an optimisation over cost parameters, and never a claim
+    that stressed costs are observed market costs.
+    """
+    if not scenarios:
+        raise InvalidInputError("cost stress requires at least one scenario")
+    if len(scenarios) > 5:
+        raise InvalidInputError(
+            f"at most 5 cost-stress scenarios supported, got {len(scenarios)}"
+        )
+    from .costs import CostModel
+
+    base_costs = config.costs.model_dump(mode="json")
+    runs: list[dict[str, Any]] = []
+    for index, overrides in enumerate(scenarios):
+        merged = {**base_costs, **{
+            k: v for k, v in overrides.items()
+            if k in CostModel.model_fields
+        }}
+        unknown = [k for k in overrides if k not in CostModel.model_fields]
+        if unknown:
+            raise InvalidInputError(
+                f"unknown cost fields in scenario {index}: {unknown}",
+                details={"valid_fields": sorted(CostModel.model_fields)},
+            )
+        stressed_config = BacktestConfig(
+            instrument=config.instrument,
+            strategy_kind=config.strategy_kind,
+            strategy_overrides=config.strategy_overrides,
+            initial_equity=config.initial_equity,
+            risk_pct=config.risk_pct,
+            costs=CostModel.model_validate(merged),
+            entry_from_index=config.entry_from_index,
+            data_source=config.data_source,
+            fast_path=config.fast_path,
+        )
+        result = run_backtest(series, stressed_config)
+        metrics = result["metrics"]
+        runs.append({
+            "scenario": index + 1,
+            "costs": merged,
+            "trade_count": result["trade_count"],
+            "final_equity": result["final_equity"],
+            "expectancy": metrics.get("expectancy"),
+            "profit_factor": metrics.get("profit_factor"),
+            "max_drawdown_pct": metrics.get("max_drawdown_pct"),
+            "net_pnl_total": sum(float(trade["net_pnl"]) for trade in result["trades"]),
+        })
+    return {
+        "method": "descriptive cost stress with a fixed strategy (not optimisation)",
+        "base_costs": base_costs,
+        "runs": runs,
+        "limitations": [
+            "scenario costs are hypothetical inputs, not observed market costs",
+            "cost stress measures robustness of a fixed strategy, not best costs",
         ],
     }
 
