@@ -17,12 +17,22 @@ dependencies = [
     "alembic>=1.13",
     "pydantic>=2.7",
     "pydantic-settings>=2.3",
+    # HTTP client: market-data provider (src/, not just tests).
+    "httpx>=0.27",
+    # File intelligence (Mission 04): PDF/document/image extraction + OCR.
+    # All lazily imported at request time; declared here so a production
+    # install (no [dev] extra) actually works.
+    "pypdf>=4.2",
+    "pillow>=10.3",
+    "pypdfium2>=4.0",
+    "python-docx>=1.1",
+    "openpyxl>=3.1",
+    "pytesseract>=0.3.10",
 ]
 
 [project.optional-dependencies]
 dev = [
     "pytest>=8.0",
-    "httpx>=0.27",
     "ruff>=0.4",
     "mypy>=1.10",
 ]
