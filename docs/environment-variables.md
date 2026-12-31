@@ -1,0 +1,35 @@
+# Environment Variables
+
+All settings are loaded from the `MONEYPULATOR_` prefix (environment or
+`.env` file; `.env` is git-ignored). Validation happens at startup —
+invalid configuration refuses to boot with a precise error.
+
+| Variable | Default | Description |
+|---|---|---|
+| `MONEYPULATOR_ENVIRONMENT` | `development` | `development` / `production` / `test`. Production demands an explicit secret key. |
+| `MONEYPULATOR_HOST` | `127.0.0.1` | Bind address. |
+| `MONEYPULATOR_PORT` | `8000` | Bind port (1–65535). |
+| `MONEYPULATOR_LOG_LEVEL` | `info` | `debug` / `info` / `warning` / `error`. |
+| `MONEYPULATOR_DATABASE_URL` | `sqlite:///./moneypulator.db` | Any SQLAlchemy URL (e.g. `postgresql://…`). SQLite gets WAL, FK enforcement and a busy timeout automatically. |
+| `MONEYPULATOR_RUN_MIGRATIONS` | `true` | Run `alembic upgrade head` on startup. |
+| `MONEYPULATOR_SECRET_KEY` | *(empty)* | HMAC/session secret. **Required in production.** Empty in dev/test ⇒ ephemeral key generated, health reports auth `degraded`. Never log or commit. |
+| `MONEYPULATOR_BOOTSTRAP_ADMIN_TOKEN` | *(empty)* | When set, ensures an `admin` user whose API key equals this token. Use a long random string; rotate by changing the value and restarting. |
+| `MONEYPULATOR_AUTH_REQUIRED` | `true` | `false` allows anonymous principals with **no permissions** (useful for route smoke tests; data routes still fail closed). |
+| `MONEYPULATOR_RATE_LIMIT_REQUESTS` | `240` | Token-bucket capacity per credential/IP. |
+| `MONEYPULATOR_RATE_LIMIT_WINDOW_SECONDS` | `60` | Refill window. |
+| `MONEYPULATOR_TOOL_TIMEOUT_SECONDS` | `5` | Default wall-clock timeout for tools that opt into timeouts. |
+| `MONEYPULATOR_ORCHESTRATOR_MAX_WORKERS` | `4` | Upper bound on parallel mission tasks (1–32). |
+| `MONEYPULATOR_MARKET_DATA_PROVIDER` | *(empty)* | Provider name (e.g. `polygon`). Empty ⇒ market tools honestly report `unconfigured`. |
+| `MONEYPULATOR_MARKET_DATA_API_KEY` | *(empty)* | Provider credential. Never logged. |
+| `MONEYPULATOR_REAL_TRADING_ENABLED` | `false` | Real-money trading switch. **Requires acknowledgement.** |
+| `MONEYPULATOR_REAL_TRADING_ACK` | *(empty)* | Must equal `REAL-TRADING-ENABLED-I-ACCEPT-RISK` when the switch above is `true`, or startup fails. |
+
+## Security-relevant behaviour
+
+- Startup fails on: production without a secret key; real trading enabled
+  without the exact acknowledgement; invalid log level/port.
+- `GET /health/ready` reports configuration truthfully: market data
+  `unconfigured`, real trading `disabled`, auth `degraded` while the
+  secret key is ephemeral.
+- Settings summaries used in logs mask database credentials and never
+  include secret values (`tests/test_config.py` enforces this).
