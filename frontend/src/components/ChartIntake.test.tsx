@@ -136,6 +136,8 @@ const canonicalFixture = () => ({
   vision_observations: {
     classification: "model visual interpretation - hypothesis, never data",
     model: "glm-5.3-flash",
+    routing_disclosure:
+      "routed to the free vision model (glm-5.3-flash) with the caller's explicit consent",
     uncertainty_note: "model observations carry their own uncertainty",
     text: "A candlestick chart with a visible uptrend.",
   },
@@ -357,18 +359,24 @@ describe("ChartIntakePanel", () => {
     await selectFile();
     await userEvent.click(screen.getByRole("button", { name: "Upload to the platform" }));
 
-    // Canonical availability is disclosed BEFORE running, incl. the fact
-    // that the workflow routes the image to the free vision model.
+    // Canonical availability is disclosed BEFORE running, incl. the
+    // consent framing: vision is OFF unless the user acts here (contract
+    // @ 6d2bc18 — vision_consent defaults false).
     await waitFor(() =>
       expect(screen.getByText(/Canonical chart research is available/i)).toBeInTheDocument(),
     );
     expect(
-      screen.getByText(/vision model on your image/i),
+      screen.getByText(/by your consent: running this workflow/i),
     ).toBeInTheDocument();
+    expect(screen.getByText(/keeps vision OFF unless you act here/i)).toBeInTheDocument();
+    expect(screen.getByText(/vision model \(file\.image\.analyze\)/i)).toBeInTheDocument();
 
     await userEvent.click(screen.getByRole("button", { name: "Run chart research (canonical)" }));
     await waitFor(() =>
-      expect(research.chart).toHaveBeenCalledWith({ file_id: "file_abc123" }),
+      expect(research.chart).toHaveBeenCalledWith({
+        file_id: "file_abc123",
+        vision_consent: true,
+      }),
     );
 
     // The canonical view renders the separated provenance classes.
@@ -380,6 +388,10 @@ describe("ChartIntakePanel", () => {
     expect(screen.getByText(/BTCUSDT 1h Binance/)).toBeInTheDocument();
     expect(screen.getByText(/Vision observations · model output/i)).toBeInTheDocument();
     expect(screen.getByText("glm-5.3-flash")).toBeInTheDocument();
+    // The provider's routing disclosure is rendered verbatim.
+    expect(
+      screen.getByText(/routed to the free vision model \(glm-5\.3-flash\)/i),
+    ).toBeInTheDocument();
     expect(screen.getByText(/Deterministic TA · persisted market observations only/i)).toBeInTheDocument();
     expect(screen.getByText(/The TA stage was not requested/i)).toBeInTheDocument();
     expect(screen.getByText(/Observed facts \(1\)/i)).toBeInTheDocument();
@@ -448,6 +460,7 @@ describe("ChartIntakePanel", () => {
         declared_timeframe: "1h",
         match_market_data: true,
         run_ta: true,
+        vision_consent: true,
       }),
     );
     // The confirmed run renders the TA result and market-data facts.

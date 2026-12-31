@@ -1,18 +1,22 @@
 /**
  * Zhimski's canonical research-workflow contracts — typed from source at
  * origin/agent/zhimski-intelligence @ 25eca0b (research_tools.py,
- * document_evidence.py, formula.py), verified read-only before typing.
+ * document_evidence.py, formula.py), verified read-only before typing, and
+ * re-verified against his Mission 06 update @ 6d2bc18 (vision_consent
+ * opt-in on research.chart; documents.research unchanged).
  *
  * Two vertical slices close the chart/document research journeys:
  *
  * - `research.chart` (chart-research-v1): stored image (Lin's file intake,
  *   by file_id) → file.image.analyze THROUGH the registry (nested
- *   permission check; NOTE: it requests vision:true — the external-routing
- *   disclosure must be shown) → typed ChartObservation → optional
- *   market-data comparison → optional deterministic TA over PERSISTED
- *   observations. Four provenance classes are kept strictly separate:
- *   OCR text (verbatim ground truth), vision observations (model output,
- *   hypotheses), caller-confirmed estimates, deterministic values.
+ *   permission check; vision is OPT-IN — contract @ 6d2bc18: the image is
+ *   sent to the vision model only on explicit `vision_consent`, otherwise
+ *   it stays in local deterministic processing; the provider's
+ *   routing disclosure is surfaced either way) → typed ChartObservation →
+ *   optional market-data comparison → optional deterministic TA over
+ *   PERSISTED observations. Four provenance classes are kept strictly
+ *   separate: OCR text (verbatim ground truth), vision observations (model
+ *   output, hypotheses), caller-confirmed estimates, deterministic values.
  *
  * - `documents.research` (documents pipeline): stored document by file_id
  *   → file.list (mime discovery) → file.pdf.extract /
@@ -52,6 +56,14 @@ export interface ResearchChartInput {
   run_ta?: boolean;
   /** Persisted-candle window for the TA stage (min 24). */
   ta_bars?: number;
+  /**
+   * EXPLICIT consent to send the image to the file-intelligence layer's
+   * vision model (contract @ 6d2bc18: defaults FALSE — without consent the
+   * image never leaves local deterministic processing; the provider's
+   * routing disclosure is surfaced either way). The UI sets this only from
+   * the user's explicit action on the disclosed banner.
+   */
+  vision_consent?: boolean;
 }
 
 export interface ResearchChartResponse {
@@ -82,6 +94,8 @@ export interface ResearchChartResponse {
   vision_observations: {
     classification: string;
     model: string | null;
+    /** The provider's own routing disclosure (verbatim), when vision ran. */
+    routing_disclosure?: string | null;
     uncertainty_note: string | null;
     text: string | null;
   };

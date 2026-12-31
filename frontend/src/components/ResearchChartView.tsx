@@ -124,6 +124,12 @@ export function ResearchChartView({ result }: { result: ResearchChartResponse })
               Model <code className="mono">{result.vision_observations.model ?? "unknown"}</code> —{" "}
               {result.vision_observations.classification}
             </div>
+            {result.vision_observations.routing_disclosure ? (
+              <p className="faint" style={{ marginBottom: "var(--space-2)" }}>
+                Provider routing disclosure (verbatim):{" "}
+                {result.vision_observations.routing_disclosure}
+              </p>
+            ) : null}
             <pre className="md-pre" style={{ marginTop: "var(--space-2)", maxHeight: 260, overflow: "auto", whiteSpace: "pre-wrap" }}>
               {result.vision_observations.text}
             </pre>
@@ -134,7 +140,8 @@ export function ResearchChartView({ result }: { result: ResearchChartResponse })
         ) : (
           <p className="faint">
             No vision observation was produced (no healthy free vision model at
-            analysis time). Conclusions rely on the OCR ground truth above.
+            analysis time, or the caller did not consent to vision routing).
+            Conclusions rely on the OCR ground truth above.
           </p>
         )}
       </div>

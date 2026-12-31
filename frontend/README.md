@@ -207,16 +207,21 @@ dashboard when the platform reports one.
 ### Canonical research workflows (Mission 06 §3)
 
 Chart screenshots and documents prefer Zhimski's canonical pipelines
-(`research.chart` / `documents.research`, `25eca0b`) when the connected
-build registers them operationally — probed per upload; the canonical
-path runs the full evidence assembly (separate provenance classes,
-anchored claims, deterministic formula verdicts from parse+bind+evaluate,
-sizing gate) and is disclosed as routing the image to the platform's
-free vision model. On builds without both layers (every current single
-build) the labelled layered fallback (`file.image.analyze` +
-`chart.parse` / raw extraction) runs — never silently. OHLC is never
-implied from pixels: deterministic TA computes from persisted market
-observations only, with the platform's own note rendered verbatim.
+(`research.chart` / `documents.research`, re-verified `25eca0b → 6d2bc18`)
+when the connected build registers them operationally — probed per upload;
+the canonical path runs the full evidence assembly (separate provenance
+classes, anchored claims, deterministic formula verdicts from
+parse+bind+evaluate, sizing gate). Vision routing is CONSENT-GATED on both
+sides: the platform's contract (`6d2bc18`) sends the image to the vision
+model only on explicit `vision_consent` (default false — otherwise it
+stays in local deterministic processing), and this UI passes that consent
+only from the user's action on the disclosed banner; the provider's own
+routing disclosure comes back in the response and is rendered verbatim.
+On builds without both layers (every current single build) the labelled
+layered fallback (`file.image.analyze` + `chart.parse` / raw extraction)
+runs — never silently. OHLC is never implied from pixels: deterministic
+TA computes from persisted market observations only, with the platform's
+own note rendered verbatim.
 
 ### Navigation, jobs and comparison (Mission 05 §6)
 

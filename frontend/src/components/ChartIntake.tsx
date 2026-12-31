@@ -156,11 +156,17 @@ export function ChartIntakePanel() {
     setChartToolUnavailable(null);
     if (canonical) {
       // Canonical vertical slice (chart-research-v1): the workflow invokes
-      // file.image.analyze WITH the vision model internally, runs the typed
+      // file.image.analyze THROUGH the registry, runs the typed
       // chart-observation contract and assembles the evidence classes.
+      // Vision is consent-gated on the platform side (contract @ 6d2bc18:
+      // default false); the user pressed this button under the disclosure
+      // banner below, which is the explicit consent this passes on.
       setPhase({ step: "analyzing", upload: phase.upload });
       try {
-        const result = await research.chart({ file_id: phase.upload.file_id });
+        const result = await research.chart({
+          file_id: phase.upload.file_id,
+          vision_consent: true,
+        });
         setCanonicalResult(result);
         setPhase({ step: "parsed", upload: phase.upload, via: "canonical" });
       } catch (err) {
@@ -210,12 +216,15 @@ export function ChartIntakePanel() {
         // Confirmed pair: the canonical workflow re-runs with the user's
         // declaration, the persisted-observations comparison AND the
         // deterministic TA stage (persisted candles only — never pixels).
+        // The vision consent given under the disclosure banner carries to
+        // the deeper stage of the SAME disclosed workflow.
         const result = await research.chart({
           file_id: phase.upload.file_id,
           declared_instrument: instrument.trim().toUpperCase(),
           declared_timeframe: timeframe.trim(),
           match_market_data: true,
           run_ta: true,
+          vision_consent: true,
         });
         setCanonicalResult(result);
         return;
@@ -398,9 +407,11 @@ export function ChartIntakePanel() {
           {phase.step === "ready" || phase.step === "analyzing" ? (
             <div style={{ marginTop: "var(--space-4)", display: "flex", flexDirection: "column", gap: "var(--space-3)" }}>
               {canonical ? (
-                /* Canonical workflow: research.chart runs vision INTERNALLY
-                   (it invokes file.image.analyze with vision:true) — the
-                   external routing is disclosed here, up front. */
+                /* Canonical workflow: research.chart is consent-gated on the
+                   platform side (vision_consent defaults false, contract @
+                   6d2bc18) — pressing the button under THIS disclosure is
+                   the explicit consent; the provider's own routing
+                   disclosure comes back in the response and is rendered. */
                 <div className="banner banner-info" role="note">
                   <div className="banner-body">
                     <strong>Canonical chart research is available on this build.</strong>
@@ -413,11 +424,14 @@ export function ChartIntakePanel() {
                       comparison and deterministic TA.
                     </div>
                     <div className="faint" style={{ marginTop: 4 }}>
-                      External routing: this workflow invokes the platform's{" "}
-                      <strong>free</strong> vision model on your image
-                      internally (file.image.analyze with vision enabled).
-                      OCR text is the ground truth; vision output is a
-                      separate, labelled hypothesis layer.
+                      External routing, by your consent: running this workflow
+                      sends your image to the platform's <strong>free</strong>{" "}
+                      vision model (file.image.analyze). The platform's
+                      contract keeps vision OFF unless you act here — pressing
+                      “Run chart research (canonical)” is that consent. OCR
+                      text is the ground truth; vision output is a separate,
+                      labelled hypothesis layer, and the provider's routing
+                      disclosure is shown with the results.
                     </div>
                   </div>
                 </div>
