@@ -83,13 +83,33 @@ The deterministic-calculations property was verified independently per contract:
 
 Environment gate before all work: `npm run doctor` → 1 problem (Playwright Chromium missing after the sandbox recycle) → repaired → doctor exit 0 (plain + Lin candidate: clean tree, candidate-tree import verified).
 
-## 8. E2E evidence (final tree)
+## 8. E2E evidence (final tree `2d8ab11`)
 
-PLACEHOLDER-E2E
+**Unified-profile refusals (re-verified on the final tree):** Lin `5c5b768` exit 2 (5 missing: research.chart, documents.research, dataset.csv, research.strategies, SSE) · Zhimski `e9d5d86` exit 2 (5) · Eurelia `48607a0` exit 2 (6) — each with the machine-readable report incl. `strategy_name_required: true` (registry-verified where the tool exists) and the single-backend proof (1 process; DB head == candidate alembic head).
 
-## 9. Performance
+**Supplemental runs (peer-compatibility evidence — NOT integrated proof):**
 
-PLACEHOLDER-PERF
+- **Lin run 1** (`m08-supp3-lin1.log/.json`): **PASSED — 60/60 steps green, exit 0** (6 skipped with recorded reasons; 23:33:39Z).
+- **Lin run 2 — immediately consecutive** (`m08-supp3-lin2.log/.json`, 114 s later): **PASSED — 60/60, exit 0.** Both: candidate `5c5b7687a673c6f1bda0a07044ca8e0c77ffb85f` (clean), same configuration; both live AI turns answered in both runs.
+- **Eurelia run** (`m08-supp-eur.log/.json`, venue `paper-simulated`): **PASSED — 51/51 steps green, exit 0** (6 skipped: AI/files/strategy-research absent on her build — B0/B1, reasons recorded), incl. live SSE v2 and the full paper lifecycle.
+
+**The observed_facts regression, proven live (both Lin runs):** the agent-turn wire response was captured and every specialist that returned evidence carried the canonical `observed_facts` + `deterministic_calculations` arrays; the typed-evidence UI rendered; the historical-reload step captured the fresh `/messages` fetch and verified the persisted `specialist_evidence` metadata carries the canonical keys, with the summary-only note for what is not persisted. The strategy-research step skipped with its recorded reason on every current single-peer build (needs the tool AND a candle source on ONE backend — B1).
+
+**Honest flake record (all stated, none hidden):** two earlier double attempts failed on harness bugs I introduced this mission (an over-strict visible-line assertion that ignored honest empty evidence; a no-op conversation click that never refetched) — both root-caused, fixed (`e1f8cc4`, `2d8ab11`) and re-run to the green pair above. The z-ai provider answered all four live turns across the final pair.
+
+## 9. Performance (final tree `2d8ab11`)
+
+Production bundle (`npx vite build`): **115.25 kB gzip JS** (409.18 kB raw) + 5.78 kB gzip CSS — up from 112.54 kB at the M07 handoff (+2.7 kB: the strategy-research panel and its contracts). Real-browser measurements (`node e2e/perf.mjs`; its bundle line reports kiB — 400.35 kiB == 409.18 kB, the same file):
+
+| Measurement | Result |
+|---|---|
+| First load (login) | FCP 120 ms · LCP 132 ms |
+| Market workstation | FCP 120 ms · LCP 132 ms |
+| Chart keyboard-pan | median 16.7 ms · p95 16.8 ms · worst 16.8 ms |
+| Route navigation | Conversation 58 ms · Market 154 ms · Research 64 ms · Paper 60 ms · Memory 57 ms · System 57 ms |
+| JS heap (loaded workstation + pan + 6 routes) | used 9.5 MB · allocated 12.8 MB |
+| Chart upload round-trip (real files API) | 11 ms → 201 |
+| SSE first event | not measurable on Lin's build (no stream endpoint; reconnect policy unit-tested; 245 ms measured live against Eurelia in M07) |
 
 ## 10. Open dependencies, requests, limitations
 
