@@ -573,3 +573,81 @@ class AlertRuleRow(IdMixin, TimestampMixin, Base):
     status: Mapped[str] = mapped_column(String(16), default="active", nullable=False)
     last_triggered_at: Mapped[datetime | None] = mapped_column(DateTime(), nullable=True)
     last_value: Mapped[float | None] = mapped_column(Numeric(20, 8), nullable=True)
+
+
+# --------------------------------------------------------------------------- #
+# Forward observation & evaluation (Zhimski, Mission 03)
+# --------------------------------------------------------------------------- #
+
+
+class ForwardDecisionRow(IdMixin, TimestampMixin, Base):
+    """Pre-registered forward strategy decision (Zhimski).
+
+    Append-only and immutable: the row captures what a strategy decided BEFORE
+    future candles were known, so later evaluation cannot leak look-ahead.
+    No mutable status column exists on purpose - "pending vs evaluated" is
+    derived from the presence of a ForwardEvaluationRow (unique per decision).
+    """
+
+    __tablename__ = "forward_decisions"
+    __table_args__ = (
+        Index("ix_forward_decisions_user_decided", "user_id", "decided_at"),
+        Index("ix_forward_decisions_lookup", "instrument", "timeframe", "decided_at"),
+    )
+
+    id: Mapped[str] = _id("fwd")
+    user_id: Mapped[str] = mapped_column(
+        ForeignKey("users.id", ondelete="CASCADE"), nullable=False
+    )
+    instrument: Mapped[str] = mapped_column(String(32), nullable=False)
+    timeframe: Mapped[str] = mapped_column(String(16), nullable=False)
+    strategy_kind: Mapped[str] = mapped_column(String(64), nullable=False)
+    strategy_version: Mapped[str] = mapped_column(String(32), nullable=False)
+    action: Mapped[str] = mapped_column(String(8), nullable=False)  # BUY | SELL | WAIT
+    decided_at: Mapped[datetime] = mapped_column(DateTime(), nullable=False)
+    market_snapshot: Mapped[dict[str, Any] | None] = mapped_column(JSON(), nullable=True)
+    data_source: Mapped[str] = mapped_column(String(255), nullable=False)
+    entry_price: Mapped[float | None] = mapped_column(Numeric(20, 8), nullable=True)
+    stop_price: Mapped[float | None] = mapped_column(Numeric(20, 8), nullable=True)
+    target_price: Mapped[float | None] = mapped_column(Numeric(20, 8), nullable=True)
+    horizon_bars: Mapped[int] = mapped_column(Integer, nullable=False)
+    horizon_end_at: Mapped[datetime] = mapped_column(DateTime(), nullable=False)
+    evaluation_rules: Mapped[dict[str, Any] | None] = mapped_column(JSON(), nullable=True)
+    evidence: Mapped[dict[str, Any] | None] = mapped_column(JSON(), nullable=True)
+
+
+class ForwardEvaluationRow(IdMixin, Base):
+    """Outcome of one forward decision, evaluated at its horizon (Zhimski).
+
+    Written exactly once per decision (unique constraint): repeated evaluation
+    ticks are idempotent no-ops. Only observations timestamped AFTER the
+    decision time are used; the used range is recorded for audit.
+    """
+
+    __tablename__ = "forward_evaluations"
+    __table_args__ = (
+        UniqueConstraint("decision_id", name="uq_forward_evaluations_decision"),
+        Index("ix_forward_evaluations_user", "user_id", "evaluated_at"),
+    )
+
+    id: Mapped[str] = _id("fev")
+    decision_id: Mapped[str] = mapped_column(
+        ForeignKey("forward_decisions.id", ondelete="CASCADE"), nullable=False
+    )
+    user_id: Mapped[str] = mapped_column(
+        ForeignKey("users.id", ondelete="CASCADE"), nullable=False
+    )
+    #: target_hit | invalidated | neither | unevaluable | abstained (WAIT)
+    outcome: Mapped[str] = mapped_column(String(16), nullable=False)
+    evaluated_at: Mapped[datetime] = mapped_column(DateTime(), nullable=False)
+    terminal_price: Mapped[float | None] = mapped_column(Numeric(20, 8), nullable=True)
+    mfe_price: Mapped[float | None] = mapped_column(Numeric(20, 8), nullable=True)
+    mae_price: Mapped[float | None] = mapped_column(Numeric(20, 8), nullable=True)
+    mfe_pct: Mapped[float | None] = mapped_column(Numeric(12, 8), nullable=True)
+    mae_pct: Mapped[float | None] = mapped_column(Numeric(12, 8), nullable=True)
+    elapsed_bars: Mapped[int | None] = mapped_column(Integer, nullable=True)
+    elapsed_seconds: Mapped[float | None] = mapped_column(Numeric(20, 8), nullable=True)
+    first_observation_at: Mapped[datetime | None] = mapped_column(DateTime(), nullable=True)
+    last_observation_at: Mapped[datetime | None] = mapped_column(DateTime(), nullable=True)
+    observations_used: Mapped[int] = mapped_column(Integer, default=0, nullable=False)
+    detail: Mapped[dict[str, Any] | None] = mapped_column(JSON(), nullable=True)
