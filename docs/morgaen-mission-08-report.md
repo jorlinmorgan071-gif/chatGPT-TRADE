@@ -3,7 +3,7 @@
 
 Branch `agent/morgaen-experience` · Report date 2027-01-01 · Independently buildable on this branch.
 
-> **Final SHA (unambiguous, verified from the remote after push):** PLACEHOLDER-FINAL-SHA
+> **Final SHA (unambiguous, verified from the remote after push):** cc91301105af24f3e9aa8d0c34b8e64e1dd07d55 (branch `agent/morgaen-experience`; `git rev-parse origin/agent/morgaen-experience` == local HEAD, clean tree)
 
 ---
 
@@ -124,4 +124,17 @@ Production bundle (`npx vite build`): **115.25 kB gzip JS** (409.18 kB raw) + 5.
 
 ## 12. Final state
 
-PLACEHOLDER-FINAL-STATE
+| Item | Value |
+|---|---|
+| Final commit (pushed, remote == local, clean) | `cc91301105af24f3e9aa8d0c34b8e64e1dd07d55` |
+| Commits this mission | `810e616` (contract fix + strategy research + labels + preflight) → `e1f8cc4` (wire-level checks) → `2d8ab11` (messages-capture fix) → `cc91301` (this report) |
+| Frontend gates on the final tree | eslint ✓ · tsc ✓ · vitest **210/210** (23 files) · vite build **115.25 kB gzip** |
+| Backend gates (tree untouched) | ruff ✓ · mypy ✓ (101 files) · pytest exit 0 |
+| E2E | Lin 60/60 ×2 consecutive (exit 0, 114 s apart, same clean candidate) · Eurelia 51/51 (exit 0) · unified refusals ×3 (exit 2, exact lists + single-backend proof) |
+| Doctor | green before work and after the sandbox repair |
+
+**Peer movement during the mission (re-inspected read-only before handoff):** Lin `5c5b768 → 9cb2e85` — his Mission 08 commits (B7 root-caused: single-request admin revoke returns 204 on both builds; the 500 I observed reproduces only under concurrent-write storms; my E2E's self-revocation path is the real user journey and unaffected. R2 traced. **R1 is a DESIGN PROPOSAL only — no watchlist surface exists**, so this UI's browser-local labelling remains the exact truth. The handoff packet + manifest refresh touch no route or tool contract this branch binds — verified by diff.) Zhimski and Eurelia: unchanged (`e9d5d86`, `48607a0`).
+
+**Files changed this mission:** `frontend/src/api/ai.ts` (canonical evidence keys + veto fields), `frontend/src/components/ai/AgentTurnCard.tsx` (both render paths + veto_reason), `frontend/src/api/research.ts` (strategy-research contracts), `frontend/src/components/StrategyResearch.tsx` + `.test.tsx` (new), `frontend/src/views/ResearchView.tsx` (panel wiring), `frontend/src/views/PaperView.tsx` (+test: strategy_name validation), `frontend/src/api/providerLabels.ts` (new), `frontend/src/views/MarketView.tsx` (provider labels), `frontend/e2e/smoke.mjs` (contract checks, journey steps, single-backend proof), `frontend/README.md`, `docs/morgaen-mission-08-report.md`. **Migration impact: none** (backend untouched). **API/tool schema impact: consumer-side only** (canonical keys; no aliases). **Security impact: none adverse** — tenancy re-verified, no secrets, no real-money paths, SW cache safety re-pinned.
+
+**Skipped steps (exact reasons, all recorded in the machine-readable reports):** AI turn + files/chart/documents workflows + dataset validation + strategy research + SSE on builds that do not serve them (B0/B1 — each skip names the missing module); strategy research additionally requires a candle source on the same backend. No test was skipped to obtain green.
