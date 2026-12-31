@@ -411,3 +411,181 @@ class TestIdempotencyUnderConcurrency:
             job_ids = {job_id for _, job_id in results}
             # All concurrent duplicates resolved to ONE job row.
             assert len(job_ids) == 1
+
+
+# --------------------------------------------------------------------------- #
+# Mission 05 §5: no DB write transaction open during inference
+# --------------------------------------------------------------------------- #
+
+
+class SlowScriptedProvider:
+    """TEST-ONLY provider: real latency (sleep) then a canned FINAL.
+
+    Simulates a slow free-model call so the test can prove, from the
+    OUTSIDE, that the platform holds no SQLite write transaction while
+    inference runs.
+    """
+
+    def __init__(self, latency_s: float = 1.5) -> None:
+        self.latency_s = latency_s
+        self.calls = 0
+
+    def status(self):
+        from moneypulator.ai.contracts import ProviderStatus
+
+        return ProviderStatus.OPERATIONAL
+
+    def complete(self, model, request):
+        self.calls += 1
+        time.sleep(self.latency_s)
+        from moneypulator.ai.contracts import CompletionResult, UsageMetadata
+
+        prompt = " ".join(m.get("content", "") for m in request.messages)
+        if "select which specialists" in prompt:
+            # Planner call: a valid conversational plan (no specialists
+            # -> the operator answers directly; both turns stay slow).
+            text = '{"roles": [], "reasoning": "conversational"}'
+        else:
+            text = "slow analysis complete"
+        return CompletionResult(
+            text=text,
+            provider="stub-slow",
+            model_id=model.model_id,
+            usage=UsageMetadata(prompt_tokens=1, completion_tokens=1),
+            latency_ms=int(self.latency_s * 1000),
+        )
+
+
+class TestNoWriteLockDuringInference:
+    def test_concurrent_ai_turns_with_long_provider_latency_hold_no_lock(
+        self, tmp_path
+    ):
+        """Two concurrent agent turns whose 'model calls' take 1.5s each:
+        while inference sleeps, independent writers and health probes
+        must complete quickly - proving no DB write transaction remains
+        open during provider latency (the Mission 04 fix holds under the
+        Mission 05 AI runtime)."""
+        from moneypulator.agents.ai_runtime import AgentRuntime
+        from moneypulator.ai.contracts import ModelCapability, ModelDescriptor
+        from moneypulator.ai.roster import Roster
+        from moneypulator.ai.router import AIRouter
+        from moneypulator.ai.service import AIService
+        from moneypulator.memory.service import MemoryService
+
+        with LiveServer(str(tmp_path)) as server:
+            slow = SlowScriptedProvider(latency_s=1.5)
+            model = ModelDescriptor(
+                model_id="slow-stub",
+                provider="stub",
+                kind="zai_cli",
+                capabilities=frozenset(
+                    {ModelCapability.REASONING, ModelCapability.TOOL_CALLING}
+                ),
+                free_tier=True,
+                source="test fixture",
+                priority=1,
+            )
+            server.app.state.ai_router = AIRouter(
+                Roster(models=[model]), {"zai_cli": slow}
+            )
+            server.app.state.ai_service = AIService(
+                server.app.state.ai_router, server.app.state.bus
+            )
+            server.app.state.agent_runtime = AgentRuntime(
+                settings=server.app.state.settings,
+                ai_service=server.app.state.ai_service,
+                tools=server.app.state.tools,
+                memory=MemoryService(),
+                bus=server.app.state.bus,
+                session_factory=server.app.state.session_factory,
+            )
+
+            alice = server.seed_user("ai_lock_alice")
+            bob = server.seed_user("ai_lock_bob")
+            base = server.base
+            alice_headers = auth(alice)
+            bob_headers = auth(bob)
+
+            conv_a = httpx.post(
+                f"{base}/api/v1/conversations", headers=alice_headers,
+                json={"title": "a"}, timeout=10,
+            ).json()["id"]
+            conv_b = httpx.post(
+                f"{base}/api/v1/conversations", headers=bob_headers,
+                json={"title": "b"}, timeout=10,
+            ).json()["id"]
+
+            # The planner + specialist + aggregator are all slow (1.5s
+            # each) -> each turn spends ~4.5s inside "provider latency".
+            turn_results: list = []
+            writer_latencies: list = []
+            probe_latencies: list = []
+            start_barrier = threading.Barrier(4)
+
+            def run_agent_turn(user_headers, conversation_id, out, index):
+                start_barrier.wait()
+                response = httpx.post(
+                    f"{base}/api/v1/ai/conversations/{conversation_id}/agent-turn",
+                    headers=user_headers,
+                    json={"message": "analyze the current situation"},
+                    timeout=60,
+                )
+                out.append((index, response.status_code))
+
+            def independent_writer():
+                start_barrier.wait()
+                for _ in range(4):
+                    t0 = time.monotonic()
+                    response = httpx.post(
+                        f"{base}/api/v1/memories", headers=alice_headers,
+                        json={"title": "note", "content": "while ai runs"},
+                        timeout=30,
+                    )
+                    writer_latencies.append(
+                        (response.status_code, time.monotonic() - t0)
+                    )
+
+            def health_probe():
+                start_barrier.wait()
+                for _ in range(6):
+                    t0 = time.monotonic()
+                    httpx.get(f"{base}/health/live", timeout=30)
+                    probe_latencies.append(time.monotonic() - t0)
+                    time.sleep(0.3)
+
+            threads = [
+                threading.Thread(
+                    target=run_agent_turn,
+                    args=(alice_headers, conv_a, turn_results, 0),
+                ),
+                threading.Thread(
+                    target=run_agent_turn,
+                    args=(bob_headers, conv_b, turn_results, 1),
+                ),
+                threading.Thread(target=independent_writer),
+                threading.Thread(target=health_probe),
+            ]
+            for t in threads:
+                t.start()
+            for t in threads:
+                t.join(timeout=90)
+
+            # Both slow turns completed successfully.
+            assert sorted(turn_results) == [(0, 201), (1, 201)], turn_results
+            assert slow.calls >= 4  # planner + direct answer per turn
+            # Independent writers were NOT blocked by inference: every
+            # memory write finished fast (a held write transaction would
+            # have serialized these behind the whole turn).
+            assert writer_latencies, "writer thread produced no results"
+            slow_writes = [
+                (code, lat) for code, lat in writer_latencies
+                if lat > 2.0
+            ]
+            assert not slow_writes, (
+                f"independent writes blocked during inference: {slow_writes}"
+            )
+            assert all(code == 201 for code, _ in writer_latencies)
+            # Health never froze.
+            assert probe_latencies and max(probe_latencies) < 2.0, (
+                f"health froze during inference: {probe_latencies}"
+            )

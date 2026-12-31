@@ -84,6 +84,21 @@ def list_audit_events(
 
 
 @router.get(
+    "/metrics",
+    dependencies=[Depends(require(Permission.TOOLS_READ))],
+    summary=(
+        "Structured process metrics: AI provider latency/outcomes, model "
+        "selections, tool failures and worker queue lag. Counts and "
+        "timings only - never user content, file content or secrets."
+    ),
+)
+def process_metrics() -> dict:
+    from ...observability.metrics import METRICS
+
+    return METRICS.snapshot()
+
+
+@router.get(
     "/notifications",
     response_model=ListEnvelope,
     dependencies=[Depends(require(Permission.NOTIFICATIONS_READ))],

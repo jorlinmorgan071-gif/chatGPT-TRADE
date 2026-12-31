@@ -29,6 +29,7 @@ import time
 from typing import TYPE_CHECKING, Protocol
 
 from ..errors import AppError
+from ..observability.metrics import METRICS
 from .contracts import (
     TASK_REQUIREMENTS,
     AIErrorCode,
@@ -286,12 +287,21 @@ class AIRouter:
                 attempt.error_message = (exc.message or "")[:300]
                 decision.attempts.append(attempt)
                 self._note_failure(model.model_id, exc.code)
+                METRICS.note_provider_attempt(
+                    model_id=model.model_id, status="failed",
+                    latency_ms=None, error_code=exc.code,
+                )
                 last_error = exc
                 continue  # next FREE model - never a paid fallback
             attempt.status = "succeeded"
             attempt.latency_ms = result.latency_ms
             decision.attempts.append(attempt)
             self._note_success(model.model_id)
+            METRICS.note_provider_attempt(
+                model_id=model.model_id, status="succeeded",
+                latency_ms=result.latency_ms, error_code=None,
+            )
+            METRICS.note_model_selection(model.model_id)
             return result, decision
 
         raise AIUnavailableError(

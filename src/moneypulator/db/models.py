@@ -335,7 +335,7 @@ class StoredFile(IdMixin, Base):
     storage_key: Mapped[str] = mapped_column(String(255), unique=True, nullable=False)
     declared_name: Mapped[str] = mapped_column(String(255), default="", nullable=False)
     #: Signature-verified MIME type (never the client's claim).
-    mime_type: Mapped[str] = mapped_column(String(64), nullable=False)
+    mime_type: Mapped[str] = mapped_column(String(255), nullable=False)
     size_bytes: Mapped[int] = mapped_column(Integer, nullable=False)
     sha256: Mapped[str] = mapped_column(String(64), nullable=False)
     status: Mapped[str] = mapped_column(String(16), default="stored", nullable=False)

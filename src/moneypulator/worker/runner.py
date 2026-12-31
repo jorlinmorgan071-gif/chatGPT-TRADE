@@ -30,6 +30,7 @@ from ..common import utcnow
 from ..config import Settings
 from ..db.models import User
 from ..logging import configure_logging, get_logger
+from ..observability.metrics import METRICS
 from ..orchestration.models import MissionStatus
 from ..security.auth import Principal
 from ..security.permissions import resolve_permissions
@@ -97,6 +98,7 @@ class MissionWorker:
         try:
             while not self.stopping:
                 self._recover_periodically()
+                self._note_queue_metrics()
                 worked = self.run_once()
                 if not worked and not self._stop.wait(
                     timeout=self._settings.worker_poll_interval_seconds
@@ -107,6 +109,31 @@ class MissionWorker:
         return 0
 
     _last_recovery: Any = None
+
+    def _note_queue_metrics(self) -> None:
+        """Per-poll observability: queue depth by state + oldest queued
+        job age (worker lag). Counts only - never job content."""
+        from sqlalchemy import select
+
+        from ..db.models import MissionJob
+
+        try:
+            with self._session_factory() as session:
+                depths = queue.queue_depth(self._session_factory)
+                oldest = session.scalar(
+                    select(MissionJob.created_at)
+                    .where(MissionJob.status == "queued")
+                    .order_by(MissionJob.created_at.asc())
+                    .limit(1)
+                )
+            age_s = (
+                (utcnow() - oldest).total_seconds() if oldest is not None else None
+            )
+            METRICS.note_worker_poll(
+                queue_depth_by_status=depths, oldest_pending_age_s=age_s
+            )
+        except Exception:  # noqa: BLE001 - observability must never kill the loop
+            pass
 
     def _recover_periodically(self) -> None:
         """Recover dead workers' leases once per lease window."""

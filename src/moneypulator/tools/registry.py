@@ -22,6 +22,7 @@ from ..errors import (
 from ..events.ambient import bind_session
 from ..events.contracts import EventName
 from ..logging import get_logger
+from ..observability.metrics import METRICS
 from ..security import audit
 from .types import Tool, ToolContext, ToolDescriptor, ToolStatus
 
@@ -264,6 +265,8 @@ class ToolRegistry:
         duration_ms: int | None = None,
     ) -> None:
         from ..common import new_id
+
+        METRICS.note_tool_execution(tool=tool_name, status=status)
 
         ctx.db.add(
             ToolExecution(

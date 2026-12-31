@@ -823,8 +823,12 @@ def _finalise_evidence(
         c["tool"] for c in tool_calls if c.get("status") == "succeeded"
     })
     if evidence is None:
+        # No parseable evidence block: the ACTUAL tool calls still count -
+        # a turn with real successful calls is tool-backed evidence even
+        # if the model skipped the structured block.
         return SpecialistEvidence(
-            tool_references=actual, quality="unstructured"
+            tool_references=actual,
+            quality="tool_backed" if actual else "unstructured",
         )
     merged = sorted(set(evidence.tool_references) | set(actual))
     quality = (
