@@ -48,6 +48,87 @@ def _chart_png() -> bytes:
     return buffer.getvalue()
 
 
+class TestLiveRosterVerificationSweep:
+    """Mission 06 §provider governance: verify EVERY advertised model
+    with a real provider call, recording provider, model ID, observed
+    timestamp, latency, real usage and free-tier evidence - for the
+    roster AND the persisted provenance row."""
+
+    def test_every_advertised_model_gets_a_real_verified_call(
+        self, client, alice, session_factory
+    ):
+        import datetime
+
+        from moneypulator.ai.contracts import ModelCapability
+
+        roster = client.app.state.ai_router.list_models()
+        assert roster, "roster must not be empty"
+
+        from moneypulator.ai.roster import Roster
+        from moneypulator.ai.router import AIRouter
+        from moneypulator.ai.service import AIService
+
+        # A sweep must pin EACH advertised model: the shared router
+        # would deterministically pick its preferred candidate, so a
+        # one-model router per entry forces the real call to that model.
+        router = client.app.state.ai_router
+        providers = router.providers
+        evidence: dict[str, dict] = {}
+        for model in roster:
+            descriptor = router.get_descriptor(model["model_id"])
+            pinned_router = AIRouter(
+                Roster(models=[descriptor]), providers
+            )
+            service = AIService(pinned_router, client.app.state.bus)
+            capabilities = frozenset(model["capabilities"])
+            if "vision" in capabilities:
+                messages = [
+                    {"role": "user", "content":
+                     "Describe: a solid blue square image."}
+                ]
+                request_caps = frozenset({ModelCapability.VISION})
+            else:
+                messages = [
+                    {"role": "system", "content": "Answer in one word."},
+                    {"role": "user", "content": "2+2=?"},
+                ]
+                request_caps = frozenset({ModelCapability.REASONING})
+            result, record = service.run_turn(
+                client.app.state.session_factory(),  # type: ignore[arg-type]
+                user_id=alice["user_id"],
+                agent_id="roster-verification-sweep",
+                messages=messages,
+                capabilities=request_caps,
+            )
+            assert record.status == "succeeded", (
+                f"verification call failed for {model['model_id']}"
+            )
+            evidence[result.model_id] = {
+                "provider": result.provider,
+                "observed_capabilities": sorted(capabilities),
+                "observed_at": datetime.datetime.now(datetime.UTC).isoformat(),
+                "latency_ms": result.latency_ms,
+                "usage": result.usage.model_dump(exclude={"raw"}),
+                "request_id": result.provider_request_id,
+                "free_tier_evidence": model["source"],
+                "verified_at": model["verified_at"],
+            }
+        # Every advertised model was reached and recorded.
+        advertised = {m["model_id"] for m in roster}
+        assert set(evidence) == advertised
+        for model_id, entry in evidence.items():
+            assert entry["provider"]
+            assert entry["latency_ms"] >= 0
+            assert entry["request_id"], f"{model_id}: provider request id missing"
+            assert entry["usage"]["prompt_tokens"], (
+                f"{model_id}: real usage tokens required (never estimated)"
+            )
+            assert entry["free_tier_evidence"], (
+                f"{model_id}: free-tier evidence required"
+            )
+        print("roster verification evidence:", evidence)
+
+
 class TestLiveRouterAndService:
     def test_real_completion_with_provenance(self, client, alice, session_factory):
         response = client.post(

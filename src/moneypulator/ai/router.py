@@ -159,6 +159,19 @@ class AIRouter:
             stale = (
                 model.verified_at is not None and model.verified_at < stale_cutoff
             )
+            # Mission 06 governance states - explicit, deterministic:
+            # configured (in the roster), verified_free (free-tier
+            # evidence recorded), reachable (provider operational AND
+            # circuit closed), degraded (operational but circuit open),
+            # unavailable (provider down). Presence in the roster is
+            # never treated as proof of health.
+            status_value = str(status) if status else "unavailable"
+            if status_value in ("unavailable", "unconfigured"):
+                governance_state = status_value
+            elif circuit_open:
+                governance_state = "degraded"
+            else:
+                governance_state = "reachable"
             view.append(
                 {
                     "model_id": model.model_id,
@@ -175,15 +188,39 @@ class AIRouter:
                     ),
                     "observed_quota": model.observed_quota,
                     "stale": stale,
-                    "provider_status": str(status) if status else "unavailable",
+                    "provider_status": status_value,
                     "circuit_state": circuit_state,
                     "last_error_code": last_error_code,
                     "last_success_at": last_success,
                     "last_probe": probe_result,
                     "routing_eligible": model.free_tier,
+                    # Five-state governance (Mission 06):
+                    "configured": True,
+                    "verified_free": model.free_tier and model.verified_at is not None,
+                    "reachable": governance_state == "reachable",
+                    "degraded": governance_state == "degraded",
+                    "unavailable": governance_state == "unavailable",
+                    "governance_state": governance_state,
                 }
             )
         return view
+
+    # ------------------------------------------------------------------ #
+    # Public introspection (governance/verification tooling)
+    # ------------------------------------------------------------------ #
+
+    def get_descriptor(self, model_id: str) -> ModelDescriptor:
+        """Roster descriptor by exact model id (raises if absent)."""
+        for model in self._models:
+            if model.model_id == model_id:
+                return model
+        raise KeyError(f"model not in roster: {model_id}")
+
+    @property
+    def providers(self) -> dict[str, ProviderAdapter]:
+        """The provider adapters by kind (read-only view for callers
+        that pin a specific model, e.g. verification sweeps)."""
+        return dict(self._providers)
 
     # ------------------------------------------------------------------ #
     # Routing

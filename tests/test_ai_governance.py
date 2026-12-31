@@ -340,6 +340,88 @@ class TestStaleRoster:
             assert field in view, f"operator visibility missing: {field}"
 
 
+class TestFiveStateGovernance:
+    """Mission 06: the roster must distinguish configured, reachable,
+    verified-free, degraded and unavailable - explicitly."""
+
+    def test_healthy_model_is_configured_verified_free_and_reachable(self):
+        import datetime
+
+        verified = _REASONING.model_copy(
+            update={
+                "verified_at": datetime.datetime.now(datetime.UTC),
+            }
+        )
+        router = _router(StubGovernanceProvider(), verified)
+        view = router.list_models()[0]
+        assert view["configured"] is True
+        assert view["verified_free"] is True
+        assert view["reachable"] is True
+        assert view["degraded"] is False
+        assert view["unavailable"] is False
+        assert view["governance_state"] == "reachable"
+
+    def test_open_circuit_is_degraded_not_reachable(
+        self, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        clock = FakeClock()
+        _patch_clock(monkeypatch, clock)
+        provider = StubGovernanceProvider(fail_times=3)
+        router = _router(provider, _REASONING)
+        for _ in range(3):
+            with pytest.raises(AIUnavailableError):
+                router.complete(_request())
+        view = router.list_models()[0]
+        assert view["provider_status"] == "operational"  # provider is up...
+        assert view["circuit_state"] == "open"           # ...but the model tripped
+        assert view["degraded"] is True
+        assert view["reachable"] is False
+        assert view["governance_state"] == "degraded"
+
+    def test_unconfigured_provider_state(self):
+        class UnconfiguredProvider(StubGovernanceProvider):
+            def status(self) -> ProviderStatus:
+                return ProviderStatus.UNCONFIGURED
+
+        router = _router(UnconfiguredProvider(), _REASONING)
+        view = router.list_models()[0]
+        assert view["governance_state"] == "unconfigured"
+        assert view["reachable"] is False
+        assert view["unavailable"] is False  # distinct from provider-down
+
+    def test_missing_provider_is_unavailable(self):
+        router = _router(StubGovernanceProvider(), _REASONING)
+        router._providers = {}  # no adapter for the model's kind
+        view = router.list_models()[0]
+        assert view["provider_status"] == "unavailable"
+        assert view["unavailable"] is True
+        assert view["governance_state"] == "unavailable"
+
+    def test_unverified_model_is_configured_but_not_verified_free(self):
+        router = _router(StubGovernanceProvider(), _REASONING)  # no verified_at
+        view = router.list_models()[0]
+        assert view["configured"] is True
+        assert view["verified_free"] is False
+        assert view["reachable"] is True  # reachable regardless of evidence debt
+
+    def test_default_roster_both_models_verified_free(self):
+        provider = StubGovernanceProvider()
+        from moneypulator.ai.roster import DEFAULT_ROSTER
+
+        roster = type("R", (), {"models": list(DEFAULT_ROSTER.models)})
+        from moneypulator.ai.contracts import ProviderKind
+
+        router = AIRouter(
+            roster, {ProviderKind.ZAI_CLI: provider}
+        )  # type: ignore[arg-type]
+        for view in router.list_models():
+            assert view["configured"] is True
+            assert view["verified_free"] is True, (
+                f"{view['model_id']} must carry live free-tier evidence"
+            )
+            assert view["governance_state"] in ("reachable", "unavailable")
+
+
 # --------------------------------------------------------------------- #
 # Capability negotiation + typed capability-unavailable
 # --------------------------------------------------------------------- #
