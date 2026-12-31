@@ -409,7 +409,9 @@ class TestVisionObservations:
         )
         response = client.post(
             "/api/v1/tools/research.chart/invoke", headers=auth(alice),
-            json={"input": {"file_id": "fil_chart0005"}},
+            json={"input": {
+                "file_id": "fil_chart0005", "vision_consent": True,
+            }},
         )
         assert response.status_code == 200
         output = response.json()["output"]
@@ -435,7 +437,9 @@ class TestVisionObservations:
         )
         response = client.post(
             "/api/v1/tools/research.chart/invoke", headers=auth(alice),
-            json={"input": {"file_id": "fil_blank00002"}},
+            json={"input": {
+                "file_id": "fil_blank00002", "vision_consent": True,
+            }},
         )
         assert response.status_code == 200
         output = response.json()["output"]

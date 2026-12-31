@@ -6,12 +6,13 @@ layer by published contract** — the OCR/intake engine is NOT duplicated.
 
 ## Consumed contract (pinned)
 
-Pinned by read-only inspection of `origin/agent/lin-platform @ 29959cd`
+Pinned by read-only inspection of `origin/agent/lin-platform @ 7a33d94`
+(revalidated Mission 06; earlier pin 29959cd - drift noted below)
 (`src/moneypulator/tools/builtin/files.py`, `src/moneypulator/files/`):
 
 | Tool | Input | Output fields consumed |
 |---|---|---|
-| `file.image.analyze` | `{file_id, vision}` | `format, width, height, mode, ocr_text, ocr_available, visual_analysis, vision_model, uncertainty_note, file_id, file_name` |
+| `file.image.analyze` | `{file_id, vision}` - **`vision` defaults FALSE (explicit consent, contract @ 7a33d94)** | `format, width, height, mode, ocr_text, ocr_available, visual_analysis, vision_model, routing_disclosure, uncertainty_note, file_id, file_name` |
 | `file.pdf.extract` | `{file_id, max_pages, ocr}` | `pages[].{page, text, ocr_used}` (consumed by the documents adapter, §2) |
 | `file.document.extract` | `{file_id, max_rows}` | xlsx `sheets[].rows[].{row, cells}`, docx `blocks[].{index, text, style}`, txt/md `lines[].{line, text}`, csv `rows[].{row, cells}` (§2) |
 | `file.list` | `{}` | `files[].{file_id, name, mime_type, size_bytes, expires_at}` (inspected; not required by the workflow) |
@@ -111,3 +112,22 @@ exact values; **a screenshot alone never triggers order execution**.
 - Not implemented, by design: OHLC recovery from pixels; order
   execution from screenshots; vision models inside Zhimski's tools
   (vision stays in the file-intelligence layer's seam).
+
+## Contract drift log
+
+**2026-12-31, re-pinned `29959cd → 7a33d94`** (Mission 06 Phase 1,
+verified against his real implementation via subprocess contract tests —
+`tests/test_lin_contract_m06.py` + `tests/lin_contract_probe.py`):
+
+- `file.image.analyze.vision` now **defaults to `false`** (EXPLICIT
+  CONSENT — without the flag the image never leaves local deterministic
+  processing). `research.chart` fixed accordingly: a `vision_consent`
+  input (default false) is the only thing that enables routing.
+- New output field **`routing_disclosure`** (local-only / sent-to-model /
+  requested-but-unavailable) — surfaced verbatim in `research.chart`
+  provenance and `vision_observations`.
+- `FileIntake`: OOXML decompression-bomb caps (additive; intake-side),
+  purged files excluded from `file.list` (additive). No consumed field
+  changed.
+- `file.pdf.extract` / `file.document.extract` / `file.list`: no consumed
+  contract change (re-proven by the contract tests).

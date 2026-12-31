@@ -82,7 +82,7 @@ def _require_user(ctx: ToolContext) -> None:
 
 class _ImageAnalyzeInput(BaseModel):
     file_id: str = Field(min_length=4, max_length=44)
-    vision: bool = True
+    vision: bool = False   # contract @ 7a33d94: EXPLICIT CONSENT, default false
 
 
 class LinFileImageAnalyzeContractFixture(Tool[_ImageAnalyzeInput]):
@@ -123,16 +123,26 @@ class LinFileImageAnalyzeContractFixture(Tool[_ImageAnalyzeInput]):
         canned = self._vision_responses.get(payload.file_id)
         result["visual_analysis"] = None
         result["vision_model"] = None
+        result["routing_disclosure"] = (
+            "no external model routing occurred for this request; "
+            "only local deterministic processing (facts + OCR) ran"
+        )
         result["uncertainty_note"] = (
             "Visual analysis unavailable: "
             + ("no free vision-capable model is healthy"
-               if payload.vision else "disabled for this request")
+               if payload.vision else "not requested for this analysis")
             + "; conclusions above rely on deterministic image facts and "
               "verbatim OCR only."
         )
         if payload.vision and canned is not None:
             result["visual_analysis"] = canned
             result["vision_model"] = "fixture-vision-double"
+            result["routing_disclosure"] = (
+                "image content was sent to the FREE vision model "
+                "fixture-vision-double via provider 'fixture' for analysis "
+                "(explicitly requested); OCR text above remains the local "
+                "verbatim ground truth"
+            )
             result["uncertainty_note"] = (
                 "Model observations carry the model's own uncertainty "
                 "language; OCR text above is the verbatim ground truth. "

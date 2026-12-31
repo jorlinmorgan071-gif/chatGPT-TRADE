@@ -139,6 +139,15 @@ class ResearchChartInput(BaseModel):
         default=200, ge=_TA_MINIMUM_CANDLES, le=1000,
         description="persisted-candle window for the deterministic-TA stage",
     )
+    vision_consent: bool = Field(
+        default=False,
+        description="EXPLICIT CONSENT to send this image to the "
+                    "file-intelligence layer's vision model. Default "
+                    "false - without consent the image NEVER leaves local "
+                    "deterministic processing (facts + OCR); the "
+                    "provider's routing disclosure is surfaced either "
+                    "way (contract @ 7a33d94: vision defaults to false).",
+    )
 
 
 class ResearchChartTool(Tool[ResearchChartInput]):
@@ -154,7 +163,10 @@ class ResearchChartTool(Tool[ResearchChartInput]):
         "structured evidence response with explicit disagreements and "
         "missing inputs. Never produces order fields; a screenshot never "
         "triggers execution. Inputs: candles must be user-confirmed "
-        "estimates in OHLC form with a quality flag; supported images are "
+        "estimates in OHLC form with a quality flag; vision_consent "
+        "defaults FALSE - the image is sent to the vision model only on "
+        "explicit caller consent (the provider's routing disclosure is "
+        "surfaced in the response either way); supported images are "
         "whatever the file-intelligence layer accepts (PNG/JPEG). Errors: "
         "404 unknown/unowned file id, 422 invalid estimates or non-image "
         "file, 503 when the OCR seam is unconfigured."
@@ -187,9 +199,13 @@ class ResearchChartTool(Tool[ResearchChartInput]):
 
         # Stage 1: the file-intelligence layer, invoked through the SAME
         # registry (nested permission check with the CALLER's permissions,
-        # audited and recorded like any tool execution).
+        # audited and recorded like any tool execution). Vision is opt-IN:
+        # the image is sent to the vision model ONLY on explicit caller
+        # consent (contract @ 7a33d94 - vision defaults to false).
         file_facts = self._registry.invoke(
-            FILE_IMAGE_ANALYZE, {"file_id": payload.file_id, "vision": True}, ctx
+            FILE_IMAGE_ANALYZE,
+            {"file_id": payload.file_id, "vision": payload.vision_consent},
+            ctx,
         )
         ocr_text = str(file_facts.get("ocr_text") or "")
         stages.append({
@@ -199,6 +215,10 @@ class ResearchChartTool(Tool[ResearchChartInput]):
             "provenance": {
                 "file_id": payload.file_id,
                 "file_name": file_facts.get("file_name"),
+                "vision_consent": payload.vision_consent,
+                "vision_routing": str(
+                    file_facts.get("routing_disclosure") or ""
+                ) or None,
                 "format": file_facts.get("format"),
                 "width": file_facts.get("width"),
                 "height": file_facts.get("height"),
@@ -399,14 +419,20 @@ class ResearchChartTool(Tool[ResearchChartInput]):
         missing_inputs: list[str] = list(observation["unreadable_fields"])
         disagreements: list[str] = list(observation["needs_confirmation"])
 
-        # Vision observations: model output - always hypotheses.
+        # Vision observations: model output - always hypotheses. The
+        # provider's routing disclosure (whether the image left local
+        # deterministic processing, and where to) is surfaced verbatim.
         vision_observations: dict[str, Any] = {
             "classification": "model visual interpretation - hypothesis, "
                                "never data; untrusted content",
             "model": file_facts.get("vision_model"),
+            "routing_disclosure": file_facts.get("routing_disclosure"),
             "uncertainty_note": file_facts.get("uncertainty_note"),
             "text": vision_text or None,
         }
+        routing = str(file_facts.get("routing_disclosure") or "")
+        if routing:
+            observed_facts.append(f"provider routing disclosure: {routing}")
         if vision_text:
             hypotheses.append(
                 "vision model observations are MODEL OUTPUT kept separate "
