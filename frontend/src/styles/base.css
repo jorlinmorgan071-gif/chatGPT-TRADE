@@ -279,3 +279,11 @@ button { font: inherit; color: inherit; }
 .freshness-live { color: var(--ok); }
 .freshness-stale { color: var(--warn); }
 .freshness-none { color: var(--ink-faint); }
+
+/* Reduced motion: the spinner and shimmer become static (calm) indicators. */
+@media (prefers-reduced-motion: reduce) {
+  .spinner { animation: none; border-top-color: var(--accent); border-bottom-color: var(--accent); }
+  .skeleton { animation: none; }
+}
+:root[data-motion="reduced"] .spinner { animation: none; border-top-color: var(--accent); border-bottom-color: var(--accent); }
+:root[data-motion="reduced"] .skeleton { animation: none; }

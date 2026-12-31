@@ -7,6 +7,7 @@ import { useEffect, useState } from "react";
 import { ApiError } from "@/api/client";
 import { notifications } from "@/api/endpoints";
 import { useSession } from "./session";
+import { useDocumentVisible } from "./useDocumentVisible";
 
 const POLL_MS = 30_000;
 
@@ -15,9 +16,11 @@ let cachedCount = 0;
 export function useUnreadNotifications(): number {
   const { stage } = useSession();
   const [count, setCount] = useState(cachedCount);
+  // Battery-aware: suspend polling while the tab is hidden.
+  const visible = useDocumentVisible();
 
   useEffect(() => {
-    if (stage !== "active") return;
+    if (stage !== "active" || !visible) return;
     let cancelled = false;
 
     async function refresh() {
@@ -42,7 +45,7 @@ export function useUnreadNotifications(): number {
       cancelled = true;
       clearInterval(id);
     };
-  }, [stage]);
+  }, [stage, visible]);
 
   return count;
 }

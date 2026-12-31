@@ -7,6 +7,7 @@
 import { useEffect, useState } from "react";
 import { agents } from "@/api/endpoints";
 import type { AgentStatus } from "@/api/types";
+import { useDocumentVisible } from "@/state/useDocumentVisible";
 import { StatusChip, relativeTime } from "./ui";
 
 const POLL_MS = 30_000;
@@ -14,8 +15,11 @@ const POLL_MS = 30_000;
 export function AgentsPanel({ onStale }: { onStale?: () => void }) {
   const [list, setList] = useState<AgentStatus[] | null>(null);
   const [stale, setStale] = useState(false);
+  // Battery-aware: suspend polling while the tab is hidden.
+  const visible = useDocumentVisible();
 
   useEffect(() => {
+    if (!visible) return;
     let cancelled = false;
     async function refresh() {
       try {
@@ -39,7 +43,7 @@ export function AgentsPanel({ onStale }: { onStale?: () => void }) {
       cancelled = true;
       clearInterval(id);
     };
-  }, []);
+  }, [visible]);
 
   useEffect(() => {
     if (stale) onStale?.();

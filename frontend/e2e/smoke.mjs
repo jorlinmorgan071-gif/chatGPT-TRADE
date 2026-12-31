@@ -349,20 +349,75 @@ async function main() {
     page.getByText("Alert triggered").first().waitFor());
   await shot(page, "09-notifications");
 
-  // -- responsive: mobile viewport ------------------------------------- //
+  // -- responsive + a11y: mobile viewports, reduced motion, keyboard ---- //
   await page.getByRole("link", { name: "Market" }).click();
   await page.getByRole("img", { name: /candlestick chart/i }).waitFor();
+
+  // Drawing tool in a real browser: place a local level draft.
+  await check("chart: local level drawing places and is labelled", async () => {
+    await page.getByRole("button", { name: /Level/ }).click();
+    await page.locator("svg[role=img]").first().click({ position: { x: 500, y: 150 } });
+    await page.getByText(/your level/).waitFor();
+    await page.getByText(/not synced/i).first().waitFor();
+  });
+
+  // Keyboard operability in a real browser: focus + pan/zoom keys.
+  await check("chart: keyboard pan/zoom works without errors", async () => {
+    const svg = page.locator("svg[role=img]").first();
+    await svg.focus();
+    await page.keyboard.press("ArrowLeft");
+    await page.keyboard.press("ArrowRight");
+    await page.keyboard.press("ArrowUp");
+    await page.keyboard.press("-");
+    await page.keyboard.press("Home");
+    await svg.waitFor(); // still rendered, no crash
+  });
+
   await page.setViewportSize({ width: 390, height: 844 });
   await page.waitForTimeout(400);
-  await check("mobile: bottom navigation rail renders", async () => {
+  await check("mobile 390x844: bottom navigation rail renders", async () => {
     const railDirection = await page.evaluate(() =>
       getComputedStyle(document.querySelector(".rail")).flexDirection,
     );
     if (railDirection !== "row") throw new Error(`rail direction was ${railDirection}`);
   });
-  await check("mobile: chart still renders", () =>
+  await check("mobile 390x844: chart still renders", () =>
     page.getByRole("img", { name: /candlestick chart/i }).waitFor());
   await shot(page, "10-mobile-market");
+
+  // Smaller Android viewport.
+  await page.setViewportSize({ width: 360, height: 640 });
+  await page.waitForTimeout(400);
+  await check("mobile 360x640: navigation stays usable", async () => {
+    const rail = await page.evaluate(() => {
+      const el = document.querySelector(".rail");
+      return {
+        direction: getComputedStyle(el).flexDirection,
+        scrollable: el.scrollWidth > el.clientWidth,
+      };
+    });
+    if (rail.direction !== "row") throw new Error(`rail direction was ${rail.direction}`);
+    if (!rail.scrollable) throw new Error("expected horizontally scrollable rail");
+  });
+  await check("mobile 360x640: chart still renders", () =>
+    page.getByRole("img", { name: /candlestick chart/i }).waitFor());
+  await shot(page, "10b-mobile-360");
+
+  // Reduced motion: the app must honour the OS setting.
+  await check("reduced motion: animations disabled", async () => {
+    await page.emulateMedia({ reducedMotion: "reduce" });
+    const speed = await page.evaluate(() =>
+      getComputedStyle(document.documentElement).getPropertyValue("--speed").trim(),
+    );
+    if (speed !== "0ms") throw new Error(`--speed was ${speed}`);
+    const spin = await page.evaluate(() => {
+      const el = document.querySelector(".spinner");
+      return el ? getComputedStyle(el).animationName : "none";
+    });
+    if (spin !== "none") throw new Error(`spinner animation was ${spin}`);
+    await page.emulateMedia({ reducedMotion: "no-preference" });
+  });
+
   await page.setViewportSize({ width: 1280, height: 800 });
 
   // -- reload: persisted history restores ------------------------------- //

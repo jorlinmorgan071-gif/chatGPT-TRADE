@@ -26,6 +26,7 @@ import { CandleChart } from "@/components/CandleChart";
 import { ErrorBanner, UnavailableBanner } from "@/components/ErrorBanner";
 import { EmptyState, Loading, StatusChip, formatTime, relativeTime } from "@/components/ui";
 import { useApiError, useSession } from "@/state/session";
+import { useDocumentVisible } from "@/state/useDocumentVisible";
 
 const SYMBOLS = ["BTCUSDT", "ETHUSDT", "BNBUSDT", "SOLUSDT"];
 const POLL_MS = 30_000;
@@ -44,6 +45,8 @@ export function MarketView() {
   const [quoteAt, setQuoteAt] = useState<number | null>(null);
   const [quoteBusy, setQuoteBusy] = useState(false);
   const pollRef = useRef<ReturnType<typeof setInterval> | null>(null);
+  // Battery-aware: suspend status polling while the tab is hidden.
+  const visible = useDocumentVisible();
 
   const active = stage === "active";
 
@@ -94,12 +97,12 @@ export function MarketView() {
   );
 
   useEffect(() => {
-    if (!active) return;
+    if (!active || !visible) return;
     void loadHealth();
     const id = setInterval(() => void loadHealth(), POLL_MS);
     pollRef.current = id;
     return () => clearInterval(id);
-  }, [active, loadHealth]);
+  }, [active, visible, loadHealth]);
 
   useEffect(() => {
     if (active) void loadCandles(symbol, timeframe);
@@ -140,6 +143,11 @@ export function MarketView() {
 
       {/* Provider health bar — honest, from market.health */}
       <section className="provider-bar" aria-label="Market data provider status">
+        {!visible ? (
+          <span className="chip chip-warn" title="Polling is suspended while this tab is in the background.">
+            polling paused (tab hidden)
+          </span>
+        ) : null}
         {health === null ? (
           <Loading>Checking provider…</Loading>
         ) : (

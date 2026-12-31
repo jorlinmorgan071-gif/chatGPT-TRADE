@@ -268,3 +268,24 @@ describe("MarketView", () => {
     expect(screen.getByText(/trace req_c1/)).toBeInTheDocument();
   });
 });
+
+describe("MarketView battery-aware polling", () => {
+  it("shows an honest paused chip when the tab is hidden", async () => {
+    seedOperational();
+    vi.spyOn(document, "visibilityState", "get").mockReturnValue("hidden");
+    renderWithProviders(<MarketView />);
+    await waitFor(() =>
+      expect(screen.getByText(/polling paused \(tab hidden\)/i)).toBeInTheDocument(),
+    );
+    vi.restoreAllMocks();
+  });
+
+  it("shows no paused chip while visible", async () => {
+    seedOperational();
+    vi.spyOn(document, "visibilityState", "get").mockReturnValue("visible");
+    renderWithProviders(<MarketView />);
+    await waitFor(() => expect(screen.getByText("binance")).toBeInTheDocument());
+    expect(screen.queryByText(/polling paused/i)).not.toBeInTheDocument();
+    vi.restoreAllMocks();
+  });
+});
