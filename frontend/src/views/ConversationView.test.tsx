@@ -51,6 +51,7 @@ import {
   auth as authMod,
   conversations,
   market,
+  missionJobs,
   missions,
   notifications,
   runStrategyResearch,
@@ -383,6 +384,134 @@ describe("ConversationView multi-agent surface", () => {
     // Expand the task timeline and see the real agent + tool.
     await userEvent.click(screen.getByText(/1 task/));
     expect(await screen.findByText("analyst")).toBeInTheDocument();
+  });
+});
+
+describe("ConversationView background jobs (worker queue)", () => {
+  const queuedJob = {
+    job_id: "job_1",
+    workflow: "research_question",
+    status: "queued",
+    attempts: 0,
+    max_attempts: 3,
+    idempotency_key: null,
+    trace_id: null,
+    mission_id: null,
+    failure: null,
+    next_run_at: "2026-01-05T00:00:00Z",
+    created_at: "2026-01-05T00:00:00Z",
+    started_at: null,
+    finished_at: null,
+    mission: null,
+  };
+
+  it("enqueues a background math job instead of running synchronously", async () => {
+    vi.mocked(missionJobs.enqueue).mockResolvedValue(queuedJob);
+    vi.mocked(missionJobs.get).mockResolvedValue({
+      ...queuedJob,
+      status: "succeeded",
+      mission_id: "msn_bg",
+      mission: { mission_id: "msn_bg", status: "succeeded" },
+    });
+    const finishedMission = { ...missionFixture(), mission_id: "msn_bg" };
+    vi.mocked(missions.get).mockResolvedValue(finishedMission);
+    const calls: unknown[][] = [];
+    vi.mocked(conversations.addMessage).mockImplementation(
+      async (id, role, content, metadata) => {
+        calls.push([id, role, content, metadata]);
+        return messageFixture(`msg_${calls.length}`, id, role, content, metadata ?? null) as never;
+      },
+    );
+
+    renderWithProviders(<ConversationView />);
+    await waitFor(() => expect(screen.getAllByText("EURUSD research").length).toBeGreaterThan(0));
+
+    await userEvent.click(screen.getByRole("button", { name: "Math" }));
+    await userEvent.click(screen.getByLabelText("Background"));
+    await userEvent.type(screen.getByLabelText("Message"), "bg check\n100 / 4");
+    await userEvent.click(screen.getByRole("button", { name: "Run research" }));
+
+    // Enqueued, not run synchronously.
+    await waitFor(() => expect(missionJobs.enqueue).toHaveBeenCalled());
+    expect(missions.run).not.toHaveBeenCalled();
+    const [workflow, input] = vi.mocked(missionJobs.enqueue).mock.calls[0];
+    expect(workflow).toBe("research_question");
+    expect(input.expressions).toEqual(["100 / 4"]);
+
+    // On success the full mission is fetched and persisted into the thread.
+    // (The transient live card may complete before it can be observed —
+    // the durable end-state is what matters.)
+    await waitFor(() => expect(missions.get).toHaveBeenCalledWith("msn_bg"), { timeout: 4000 });
+    await waitFor(() => expect(calls.length).toBe(2), { timeout: 4000 });
+    expect(calls[1][1]).toBe("tool");
+    expect(calls[1][3]).toMatchObject({ kind: "mission_result", mission_id: "msn_bg" });
+    // The tracker card is removed once the result is persisted.
+    await waitFor(() =>
+      expect(screen.queryByText(/mission worker process/i)).not.toBeInTheDocument(),
+    );
+  }, 15000);
+
+  it("persists a failed background job as honest thread history", async () => {
+    vi.mocked(missionJobs.enqueue).mockResolvedValue(queuedJob);
+    vi.mocked(missionJobs.get).mockResolvedValue({
+      ...queuedJob,
+      status: "failed",
+      attempts: 3,
+      failure: { code: "validation_failed", message: "expressions invalid" },
+    });
+    const calls: unknown[][] = [];
+    vi.mocked(conversations.addMessage).mockImplementation(
+      async (id, role, content, metadata) => {
+        calls.push([id, role, content, metadata]);
+        return messageFixture(`msg_${calls.length}`, id, role, content, metadata ?? null) as never;
+      },
+    );
+
+    renderWithProviders(<ConversationView />);
+    await waitFor(() => expect(screen.getAllByText("EURUSD research").length).toBeGreaterThan(0));
+    await userEvent.click(screen.getByRole("button", { name: "Math" }));
+    await userEvent.click(screen.getByLabelText("Background"));
+    await userEvent.type(screen.getByLabelText("Message"), "will fail\n2 + 2");
+    await userEvent.click(screen.getByRole("button", { name: "Run research" }));
+
+    await waitFor(() => expect(screen.getByText(/job failed/i)).toBeInTheDocument(), { timeout: 4000 });
+    // The failure record is persisted with its real error.
+    await waitFor(() => expect(calls.length).toBe(2), { timeout: 4000 });
+    expect(calls[1][3]).toMatchObject({ kind: "job_failed", job_id: "job_1" });
+    expect(screen.getByText(/expressions invalid/)).toBeInTheDocument();
+    expect(screen.getByText(/nothing was fabricated in place/i)).toBeInTheDocument();
+  }, 15000);
+
+  it("offers cancellation only while the job is queued", async () => {
+    vi.mocked(missionJobs.enqueue).mockResolvedValue(queuedJob);
+    vi.mocked(missionJobs.get).mockResolvedValue(queuedJob); // stays queued
+    vi.mocked(conversations.addMessage).mockResolvedValue(
+      messageFixture("msg_q", "cnv_a", "user", "q") as never,
+    );
+
+    renderWithProviders(<ConversationView />);
+    await waitFor(() => expect(screen.getAllByText("EURUSD research").length).toBeGreaterThan(0));
+    await userEvent.click(screen.getByRole("button", { name: "Math" }));
+    await userEvent.click(screen.getByLabelText("Background"));
+    await userEvent.type(screen.getByLabelText("Message"), "cancel me\n1 + 1");
+    await userEvent.click(screen.getByRole("button", { name: "Run research" }));
+
+    await waitFor(() => expect(screen.getByRole("button", { name: "Cancel" })).toBeInTheDocument());
+
+    // Once running, cancellation is no longer offered (API refuses it).
+    vi.mocked(missionJobs.get).mockResolvedValue({ ...queuedJob, status: "running", attempts: 1 });
+    await waitFor(
+      () =>
+        expect(screen.queryByRole("button", { name: "Cancel" })).not.toBeInTheDocument(),
+      { timeout: 5000 },
+    );
+    expect(screen.getByText("running")).toBeInTheDocument();
+  }, 15000);
+
+  it("shows no background toggle in note mode", async () => {
+    renderWithProviders(<ConversationView />);
+    await waitFor(() => expect(screen.getAllByText("EURUSD research").length).toBeGreaterThan(0));
+    expect(screen.queryByLabelText("Background")).not.toBeInTheDocument();
   });
 });
 

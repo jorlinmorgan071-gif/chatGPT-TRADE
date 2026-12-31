@@ -14,15 +14,17 @@ import { conversations, missions } from "@/api/endpoints";
 import type { Conversation, Mission, Message } from "@/api/types";
 import { AgentsPanel } from "@/components/AgentsPanel";
 import { InferenceNotice } from "@/components/InferenceNotice";
+import { JobTracker } from "@/components/JobTracker";
 import { MissionResultCard } from "@/components/MissionCard";
 import { ResearchResultCard } from "@/components/ResearchResultCard";
 import {
   market,
+  missionJobs,
   runStrategyResearch,
   strategy as strategyApi,
   type StrategyResearchMission,
 } from "@/api/endpoints";
-import { TIMEFRAMES, type StrategyDescriptor } from "@/api/types";
+import { TIMEFRAMES, type MissionJob, type StrategyDescriptor } from "@/api/types";
 import { ErrorBanner } from "@/components/ErrorBanner";
 import { EmptyState, Loading, Modal, formatTime, relativeTime } from "@/components/ui";
 import { ApiError } from "@/api/client";
@@ -67,6 +69,22 @@ function parseMissionMessage(m: Message): Mission | null {
   }
 }
 
+interface FailedJobRecord {
+  workflow: string;
+  status: string;
+  attempts: number;
+  failure: { code?: string; message?: string } | null;
+}
+
+function parseFailedJobMessage(m: Message): FailedJobRecord | null {
+  if (m.role !== "tool" || m.metadata?.kind !== "job_failed") return null;
+  try {
+    return JSON.parse(m.content) as FailedJobRecord;
+  } catch {
+    return null;
+  }
+}
+
 function parseStrategyMissionMessage(m: Message): StrategyResearchMission | null {
   if (m.role !== "tool" || m.metadata?.kind !== "strategy_mission") return null;
   try {
@@ -98,6 +116,11 @@ export function ConversationView() {
   const [stratSymbol, setStratSymbol] = useState("BTCUSDT");
   const [stratTimeframe, setStratTimeframe] = useState("1h");
   const [strategyRunning, setStrategyRunning] = useState(false);
+  // Background (worker-executed) jobs started from this conversation.
+  const [background, setBackground] = useState(false);
+  const [activeJobs, setActiveJobs] = useState<
+    { jobId: string; conversationId: string; workflow: string }[]
+  >([]);
   const threadRef = useRef<HTMLDivElement>(null);
 
   const active = stage === "active";
@@ -125,8 +148,7 @@ export function ConversationView() {
   // Strategy catalog for the strategy composer mode (real strategy.list).
   useEffect(() => {
     if (!active || catalog !== null) return;
-    strategyApi
-      .catalog()
+    Promise.resolve(strategyApi.catalog())
       .then((result) => {
         setCatalog(result.output.strategies);
         setStratKind((k) => k || result.output.strategies[0]?.kind || "");
@@ -190,6 +212,64 @@ export function ConversationView() {
     }
   }, [mode, detected, expressionsDirty]);
 
+  /** Persist a finished background mission into its conversation thread. */
+  async function completeJob(entry: { jobId: string; conversationId: string; workflow: string }, mission: import("@/api/types").Mission) {
+    const kind = mission.workflow === "strategy_research" ? "strategy_mission" : "mission_result";
+    try {
+      const persisted = await conversations.addMessage(
+        entry.conversationId,
+        "tool",
+        JSON.stringify(mission),
+        { kind, mission_id: mission.mission_id },
+      );
+      if (persisted.conversation_id === selectedId) {
+        setMessages((current) => [...(current ?? []), persisted]);
+      }
+    } catch (err) {
+      capture(err);
+    } finally {
+      setActiveJobs((jobs) => jobs.filter((j) => j.jobId !== entry.jobId));
+    }
+  }
+
+  /** Persist a failed/cancelled background job as honest thread history. */
+  async function failJob(entry: { jobId: string; conversationId: string; workflow: string }, job: MissionJob) {
+    try {
+      const persisted = await conversations.addMessage(
+        entry.conversationId,
+        "tool",
+        JSON.stringify({
+          workflow: job.workflow,
+          status: job.status,
+          attempts: job.attempts,
+          failure: job.failure,
+        }),
+        { kind: "job_failed", job_id: job.job_id },
+      );
+      if (persisted.conversation_id === selectedId) {
+        setMessages((current) => [...(current ?? []), persisted]);
+      }
+    } catch (err) {
+      capture(err);
+    } finally {
+      setActiveJobs((jobs) => jobs.filter((j) => j.jobId !== entry.jobId));
+    }
+  }
+
+  /** Enqueue a workflow as a durable background job (worker-executed). */
+  async function enqueueBackground(
+    workflow: "research_question" | "strategy_research",
+    input: Record<string, unknown>,
+  ): Promise<boolean> {
+    if (!selectedId) return false;
+    const job = await missionJobs.enqueue(workflow, input);
+    setActiveJobs((jobs) => [
+      ...jobs,
+      { jobId: job.job_id, conversationId: selectedId, workflow },
+    ]);
+    return true;
+  }
+
   async function sendNote() {
     if (!selectedId || !draft.trim() || sending) return;
     setSending(true);
@@ -223,7 +303,18 @@ export function ConversationView() {
       setMessages((current) => [...(current ?? []), stored]);
       setDraft("");
 
-      // 2. Run the real deterministic workflow.
+      // 2a. Background path: durable job on the worker queue (polled card).
+      if (background) {
+        await enqueueBackground("research_question", {
+          question,
+          expressions: exprList,
+          cross_check: true,
+          ...(query ? { memory_query: query } : {}),
+        });
+        return;
+      }
+
+      // 2b. Synchronous path: the real deterministic workflow.
       setMissionRunning(true);
       const mission = await missions.run("research_question", {
         question,
@@ -277,7 +368,7 @@ export function ConversationView() {
           message: "The provider returned fewer than 2 completed candles.",
         });
       }
-      const mission = await runStrategyResearch({
+      const missionInput = {
         kind: stratKind,
         candles: completed.slice(-400).map((c) => ({
           opened_at: c.opened_at,
@@ -305,7 +396,12 @@ export function ConversationView() {
           quote_to_account_rate: null,
         },
         cross_check: true,
-      });
+      };
+      if (background) {
+        await enqueueBackground("strategy_research", missionInput);
+        return;
+      }
+      const mission = await runStrategyResearch(missionInput);
       const persisted = await conversations.addMessage(
         selectedId,
         "tool",
@@ -432,6 +528,34 @@ export function ConversationView() {
                         </div>
                       );
                     }
+                    const failedJob = parseFailedJobMessage(m);
+                    if (failedJob) {
+                      return (
+                        <div className="msg" key={m.id}>
+                          <article className="mission-card" aria-label="Background job failure">
+                            <header className="mission-card-head">
+                              <span className="mono faint">{failedJob.workflow}</span>
+                              <span className="timeline-status status-failed">
+                                job {failedJob.status}
+                              </span>
+                            </header>
+                            <div className="mission-card-body">
+                              <div className="timeline-error" role="alert">
+                                {failedJob.failure?.code ? (
+                                  <span className="mono">{failedJob.failure.code}: </span>
+                                ) : null}
+                                {failedJob.failure?.message ?? "no failure detail recorded"}
+                              </div>
+                              <p className="faint" style={{ margin: 0 }}>
+                                Background job after {failedJob.attempts} attempt(s). The
+                                question above is preserved; nothing was fabricated in place
+                                of the failed result.
+                              </p>
+                            </div>
+                          </article>
+                        </div>
+                      );
+                    }
                     return (
                       <div className={`msg ${m.role === "user" ? "user" : ""}`} key={m.id}>
                         <div>
@@ -469,8 +593,36 @@ export function ConversationView() {
                 ) : null}
               </div>
 
+              {/* Live background-job cards (durable server-side; polled here) */}
+              {activeJobs.length > 0 ? (
+                <div style={{ padding: "0 var(--space-5) var(--space-4)", display: "flex", flexDirection: "column", gap: "var(--space-3)" }} aria-live="polite">
+                  {activeJobs.map((entry) => (
+                    <JobTracker
+                      key={entry.jobId}
+                      jobId={entry.jobId}
+                      onCompleted={(mission) => void completeJob(entry, mission)}
+                      onFailed={(job) => void failJob(entry, job)}
+                    />
+                  ))}
+                </div>
+              ) : null}
+
               <div className="composer">
                 <div className="composer-modes" role="group" aria-label="Composer mode">
+                  {mode !== "note" ? (
+                    <label
+                      className="mode-toggle"
+                      style={{ cursor: "pointer", display: "inline-flex", gap: 6, alignItems: "center" }}
+                      title="Run as a durable background job on the worker queue — you can leave this page; the result lands in the thread."
+                    >
+                      <input
+                        type="checkbox"
+                        checked={background}
+                        onChange={(e) => setBackground(e.target.checked)}
+                      />
+                      Background
+                    </label>
+                  ) : null}
                   <button
                     className="mode-toggle"
                     aria-pressed={mode === "note"}
