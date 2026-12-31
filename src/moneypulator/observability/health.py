@@ -17,6 +17,7 @@ from ..tools.types import ToolStatus
 
 if TYPE_CHECKING:
     from sqlalchemy.engine import Engine
+    from sqlalchemy.orm import Session, sessionmaker
 
     from ..agents.registry import AgentRegistry
     from ..config import Settings
@@ -52,11 +53,13 @@ class HealthService:
         settings: Settings,
         tools: ToolRegistry,
         agents: AgentRegistry,
+        session_factory: sessionmaker[Session],
     ) -> None:
         self._engine = engine
         self._settings = settings
         self._tools = tools
         self._agents = agents
+        self._session_factory = session_factory
 
     def components(self) -> list[ComponentReport]:
         reports: list[ComponentReport] = []
@@ -79,6 +82,32 @@ class HealthService:
             reports.append(
                 ComponentReport("database", ComponentStatus.UNAVAILABLE,
                                 f"connection error: {exc}", critical=True)
+            )
+
+        # Mission queue (async jobs). Honest about what the API process can
+        # see: the queue TABLE, not the worker processes. Worker liveness is
+        # observable per job (leased_by + lease_expires_at); a running job
+        # with a long-expired lease indicates a dead worker.
+        try:
+            from ..worker.queue import queue_depth
+
+            depth = queue_depth(self._session_factory)
+            pending = depth.get("queued", 0) + depth.get("running", 0)
+            reports.append(
+                ComponentReport(
+                    "mission_queue", ComponentStatus.OPERATIONAL,
+                    f"queue table reachable; pending jobs: {pending} "
+                    "(depth by state: "
+                    + ", ".join(f"{k}={v}" for k, v in sorted(depth.items()))
+                    + ")",
+                )
+            )
+        except Exception as exc:  # noqa: BLE001 - health must never raise
+            reports.append(
+                ComponentReport(
+                    "mission_queue", ComponentStatus.UNAVAILABLE,
+                    f"queue query failed: {exc}",
+                )
             )
 
         # Auth - ephemeral secret keys are a degraded (dev-only) state.

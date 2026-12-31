@@ -58,6 +58,13 @@ class Settings(BaseSettings):
     tool_timeout_seconds: float = Field(default=5.0, gt=0)
     orchestrator_max_workers: int = Field(default=4, ge=1, le=32)
 
+    # Mission worker (durable async queue; see worker/ package).
+    worker_id: str = ""              # empty -> generated at worker start
+    worker_poll_interval_seconds: float = Field(default=1.0, gt=0)
+    worker_lease_seconds: float = Field(default=60.0, gt=0)
+    worker_max_attempts: int = Field(default=3, ge=1, le=10)
+    worker_backoff_base_seconds: float = Field(default=5.0, gt=0)
+
     # Cross-origin browser access. Empty (default) installs no CORS
     # middleware at all — behaviour is identical to before this setting
     # existed. Set a comma-separated list of exact origins (e.g.

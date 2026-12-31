@@ -28,6 +28,7 @@ dev = [
 
 [project.scripts]
 moneypulator = "moneypulator.__main__:main"
+moneypulator-worker = "moneypulator.worker.runner:main"
 
 [tool.setuptools.packages.find]
 where = ["src"]

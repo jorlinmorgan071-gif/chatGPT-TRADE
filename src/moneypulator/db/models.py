@@ -229,6 +229,56 @@ class ToolExecution(IdMixin, Base):
     created_at: Mapped[datetime] = mapped_column(DateTime(), default=utcnow, nullable=False)
 
 
+class MissionJob(IdMixin, Base):
+    """Durable asynchronous mission queue row (Mission 03 worker).
+
+    States: queued -> running -> succeeded | partial | failed | dead,
+    plus cancelled (user-initiated, only from queued). ``dead`` is the
+    terminal dead-letter state after bounded retries.
+
+    Claim safety: the claim is a single conditional UPDATE
+    (``status='queued' AND next_run_at<=now`` -> running + lease). SQLite
+    serializes writers and PostgreSQL row-locks the updated row, so two
+    workers can never hold the same job. Crash recovery: a worker
+    startup (and each poll) requeues ``running`` rows whose lease
+    expired.
+    """
+
+    __tablename__ = "mission_jobs"
+    __table_args__ = (
+        Index("ix_mission_jobs_claim", "status", "next_run_at"),
+        Index("ix_mission_jobs_user_created", "user_id", "created_at"),
+        UniqueConstraint(
+            "user_id", "idempotency_key",
+            name="uq_mission_jobs_user_idempotency",
+        ),
+    )
+
+    id: Mapped[str] = _id("mjb")
+    user_id: Mapped[str] = mapped_column(
+        ForeignKey("users.id", ondelete="CASCADE"), nullable=False
+    )
+    workflow: Mapped[str] = mapped_column(String(64), nullable=False)
+    input: Mapped[dict[str, Any] | None] = mapped_column(JSON(), nullable=True)
+    idempotency_key: Mapped[str | None] = mapped_column(String(128), nullable=True)
+
+    status: Mapped[str] = mapped_column(String(16), default="queued", nullable=False)
+    attempts: Mapped[int] = mapped_column(Integer, default=0, nullable=False)
+    max_attempts: Mapped[int] = mapped_column(Integer, default=3, nullable=False)
+
+    leased_by: Mapped[str | None] = mapped_column(String(64), nullable=True)
+    lease_expires_at: Mapped[datetime | None] = mapped_column(DateTime(), nullable=True)
+    next_run_at: Mapped[datetime] = mapped_column(DateTime(), default=utcnow, nullable=False)
+
+    trace_id: Mapped[str | None] = mapped_column(String(44), nullable=True)
+    mission_id: Mapped[str | None] = mapped_column(String(44), nullable=True, index=True)
+    failure: Mapped[dict[str, Any] | None] = mapped_column(JSON(), nullable=True)
+
+    created_at: Mapped[datetime] = mapped_column(DateTime(), default=utcnow, nullable=False)
+    started_at: Mapped[datetime | None] = mapped_column(DateTime(), nullable=True)
+    finished_at: Mapped[datetime | None] = mapped_column(DateTime(), nullable=True)
+
+
 # --------------------------------------------------------------------------- #
 # Event infrastructure
 # --------------------------------------------------------------------------- #
