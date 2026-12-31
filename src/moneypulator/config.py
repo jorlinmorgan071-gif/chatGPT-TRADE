@@ -86,6 +86,12 @@ class Settings(BaseSettings):
     oanda_account_id: str = ""
     #: Rows kept per (provider, instrument, timeframe) in market_observations.
     market_observations_retention: int = Field(default=2000, ge=100, le=100_000)
+    #: Comma-separated provider names tried (in order) when the primary
+    #: provider fails. Only KEYLESS providers are valid candidates, and a
+    #: candidate is only ever used when SEMANTICALLY compatible with the
+    #: request (same quote type + intraday semantics + timeframe support):
+    #: daily reference rates can never substitute intraday quotes.
+    market_data_failover_providers: str = ""
     #: WebSocket stream base for the binance stream manager (testing/mirrors).
     market_stream_base_url: str = ""
     #: Stale timeout: a silent stream socket is force-reconnected after this.

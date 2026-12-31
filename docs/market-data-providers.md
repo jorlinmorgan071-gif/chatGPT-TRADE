@@ -37,12 +37,58 @@ SIMULATED paper venue; the external broker registry ships empty).
 | Paper venue fills | **SIMULATED** | `execution_source=paper_simulated`, `paper_simulated_fill` |
 | External brokers | **unavailable** | registry empty; per-broker prerequisites in `docs/broker-research.md` |
 
+## Cross-provider semantics (Mission 05)
+
+An asset-class label alone cannot judge fitness for a purpose, so every
+provider also declares quote semantics, surfaced in `market.health`
+(`capability`):
+
+| | `binance` | `frankfurter` | `oanda` |
+|---|---|---|---|
+| `quote_type` | `two_sided_book` | `single_rate_reference` | `two_sided_book` |
+| `executable_pricing` | true | **false** | true |
+| `intraday` | true | false | true |
+
+- **Frankfurter is structurally barred from paper execution** (it declares
+  `executable_pricing: false`): the risk guardian denies any market order
+  whose reference price comes from it (`409 risk_limit_reached`, limit
+  `provider_not_executable`, exact reason), and the paper venue refuses to
+  price fills on it — a published daily middle rate is a reference number,
+  not executable pricing. Intraday FX paper practice belongs on `oanda`
+  (practice). The status/health surface explains exactly this.
+- **Executable observations are judged by their own truth**: a known
+  non-executable provider class, or an observation declaring
+  `reference_rate: true`, is refused; unknown provider names without the
+  reference-rate marker are treated as ordinary two-sided observations.
+
+## Semantic failover (Mission 05)
+
+`MONEYPULATOR_MARKET_DATA_FAILOVER_PROVIDERS` (comma-separated provider
+names) configures a failover chain tried when the primary provider FAILS
+(transport/HTTP errors — never for caller-input errors). Candidates must
+have drivers and must be keyless (per-provider failover credentials are
+not configurable today — honest config error otherwise; the primary's key
+is never routed to another provider). A candidate is only ever used when
+**semantically compatible** with the request:
+
+- same `quote_type` (a two-sided book is never substituted by a single
+  published reference rate),
+- same `intraday` semantics (intraday quotes are never substituted by
+  daily reference data),
+- the timeframe is genuinely supported by the candidate.
+
+**Daily reference rates can therefore never silently stand in for
+intraday quotes.** The substitution is always visible: the observation's
+`provider` field names the server that actually served it, and
+`market.health` reports the failover count, the candidate list and the
+last failover note. Candidates use their own documented default base URL
+(the primary's base-URL override does not silently redirect them).
+
 ## What this means for use
 
 - **Intraday FX paper practice belongs on `oanda` (practice) — never on
-  Frankfurter.** Frankfurter is a daily reference-rate source: the 60 s
-  market-order freshness gate treats a daily reference rate as stale by
-  design, so FX practice on `frankfurter` runs at 1d cadence only.
+  Frankfurter.** Frankfurter is a daily reference-rate source: it is
+  structurally barred from paper execution (`provider_not_executable`).
 - **OANDA quotes require the practice accountID**
   (`MONEYPULATOR_OANDA_ACCOUNT_ID`): the pricing endpoint is
   account-scoped; candles and instrument metadata work without it, and

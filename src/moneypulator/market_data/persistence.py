@@ -16,6 +16,7 @@ engine-specific JSON functions.
 from __future__ import annotations
 
 from datetime import datetime, timedelta
+from typing import NamedTuple
 
 from sqlalchemy import select
 from sqlalchemy.orm import Session
@@ -24,6 +25,19 @@ from ..db.models import MarketObservation
 from .contracts import CandleSeries, Quote
 
 _QUOTE_TIMEFRAME = ""
+
+
+class ReferencePrice(NamedTuple):
+    """Latest usable price for an instrument (see latest_reference_price).
+
+    Tuple-compatible with the historical (price, effective_at, kind) return;
+    ``provider`` names which provider actually produced it so execution
+    surfaces can enforce provider executability."""
+
+    price: float
+    effective_at: datetime
+    kind: str
+    provider: str
 
 
 def persist_quote(session: Session, quote: Quote, *, transport: str = "rest") -> bool:
@@ -193,15 +207,17 @@ def observation_payload(row: MarketObservation) -> dict[str, object]:
 
 def latest_reference_price(
     session: Session, instrument: str
-) -> tuple[float, datetime, str] | None:
+) -> ReferencePrice | None:
     """Newest usable price for an instrument: the latest quote (mid) or,
     lacking quotes, the latest CLOSED candle close.
 
-    Returns (price, effective_at, kind). ``effective_at`` is the time the
-    price was actually true: the observation time for a quote, or the
-    CLOSE time (open + timeframe) for a completed candle — freshness must
-    never be measured from a completed candle's open time. Staleness is
-    checked by the caller; stale data must be refused, not guessed from.
+    Returns ReferencePrice(price, effective_at, kind, provider) — tuple
+    indexable as (price, effective_at, kind) for historical callers.
+    ``effective_at`` is the time the price was actually true: the
+    observation time for a quote, or the CLOSE time (open + timeframe) for
+    a completed candle — freshness must never be measured from a
+    completed candle's open time. Staleness is checked by the caller;
+    stale data must be refused, not guessed from.
     """
     quote_row = session.scalar(
         select(MarketObservation)
@@ -215,7 +231,9 @@ def latest_reference_price(
     if quote_row is not None and quote_row.payload:
         mid = quote_row.payload.get("mid")
         if mid is not None:
-            return float(mid), quote_row.observed_at, "quote"
+            return ReferencePrice(
+                float(mid), quote_row.observed_at, "quote", quote_row.provider
+            )
     # Latest CLOSED candle: skip developing candles (the newest row can be
     # the still-forming one; the closed candle before it is the reference).
     candle_rows = list(
@@ -240,7 +258,9 @@ def latest_reference_price(
         close_time = _candle_close_time(candle_row)
         if close_time is None:
             continue
-        return float(close), close_time, "candle"
+        return ReferencePrice(
+            float(close), close_time, "candle", candle_row.provider
+        )
     return None
 
 

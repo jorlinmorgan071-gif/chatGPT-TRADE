@@ -124,11 +124,39 @@ class PaperBroker:
     def _reference_price(
         self, session: Session, instrument: str
     ) -> tuple[Decimal, dict[str, Any]]:
-        """Latest usable REAL observation: fresh quote mid, else the latest
-        closed candle close. Returns (price, provenance) or raises."""
-        from ..market_data.persistence import list_observations
+        """Latest usable REAL observation from an EXECUTABLE-pricing
+        provider: fresh quote mid, else the latest closed candle close.
 
-        quotes = list_observations(session, instrument=instrument, kind="quote", limit=1)
+        Reference-rate providers (frankfurter: published daily middle
+        rates) are structurally barred from pricing paper fills — a
+        reference number is not executable pricing. Returns
+        (price, provenance) or raises."""
+        from ..market_data.persistence import list_observations
+        from ..market_data.service import is_executable_observation
+
+        def _provider_refusal(rows: list) -> DemoBrokerError:
+            non_executable = sorted({
+                row.provider for row in rows
+                if not is_executable_observation(row.provider, row.payload)
+            })
+            if non_executable:
+                return DemoBrokerError(
+                    f"no executable pricing for {instrument!r}: the only "
+                    f"observations come from non-executable reference "
+                    f"provider(s) {non_executable} (published reference "
+                    "rates are not paper-execution prices); the paper venue "
+                    "refuses to price on them"
+                )
+            return DemoBrokerError(
+                f"no usable market observation for {instrument!r} within "
+                f"{self.assumptions.max_price_age_seconds:g}s; the paper venue "
+                "refuses to price on stale or missing data"
+            )
+
+        quotes = [
+            row for row in list_observations(session, instrument=instrument, kind="quote", limit=1)
+            if is_executable_observation(row.provider, row.payload)
+        ]
         if quotes:
             row = quotes[0]
             mid = (row.payload or {}).get("mid")
@@ -144,7 +172,8 @@ class PaperBroker:
                     }
         candles = [
             row for row in list_observations(session, instrument=instrument, limit=2)
-            if (row.payload or {}).get("kind") == "candle"
+            if is_executable_observation(row.provider, row.payload)
+            and (row.payload or {}).get("kind") == "candle"
             and (row.payload or {}).get("complete") is not False
             and row.timeframe
         ]
@@ -175,11 +204,9 @@ class PaperBroker:
                         "observation_id": row.id,
                         "age_seconds": round(age, 1),
                     }
-        raise DemoBrokerError(
-            f"no usable market observation for {instrument!r} within "
-            f"{self.assumptions.max_price_age_seconds:g}s; the paper venue "
-            "refuses to price on stale or missing data"
-        )
+        # Honest reason: stale/missing vs non-executable-provider data.
+        recent = list_observations(session, instrument=instrument, limit=3)
+        raise _provider_refusal(recent)
 
     # ------------------------------------------------------------------ #
     # Adapter surface (session-bound; fills join the caller's transaction)

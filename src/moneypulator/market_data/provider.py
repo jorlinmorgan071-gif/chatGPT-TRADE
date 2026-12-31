@@ -121,6 +121,24 @@ class MarketDataProvider(ABC):
     #: Honest intended-use statement from the provider's own docs.
     intended_use: ClassVar[str] = ""
 
+    # ------------------------------------------------------------------ #
+    # Cross-provider semantics (Mission 05): a provider's asset-class label
+    # is NOT enough to judge fitness for a purpose. Providers additionally
+    # declare what their quotes ARE and whether they may serve as PAPER
+    # execution price references.
+    # ------------------------------------------------------------------ #
+    #: What the provider's quotes actually are:
+    #: "two_sided_book" (real bid/ask) or "single_rate_reference"
+    #: (one published number; bid == ask == rate).
+    quote_type: ClassVar[str] = "two_sided_book"
+    #: Whether the provider's prices are acceptable as PAPER-execution
+    #: price references. Daily reference-rate providers declare False:
+    #: they are structurally barred from pricing paper orders.
+    executable_pricing: ClassVar[bool] = True
+    #: Whether prices actually move intraday (intraday FX quotes vs daily
+    #: published reference rates).
+    intraday: ClassVar[bool] = True
+
     def __init__(
         self,
         *,

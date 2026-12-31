@@ -99,9 +99,16 @@ class FrankfurterProvider(MarketDataProvider):
     symbol_convention = "BASEQUOTE (EURUSD; XAUUSD for troy-ounce metals)"
     official_docs = "https://frankfurter.dev/"
     intended_use = (
-        "reference/middle rates: analysis, backtesting, daily-cadence paper "
-        "practice; per the provider's FAQ NOT for live trading"
+        "reference/middle rates: analysis, backtesting, daily-cadence "
+        "observation; per the provider's FAQ NOT for live trading; "
+        "structurally barred from paper execution (non-executable pricing)"
     )
+
+    # Cross-provider semantics (Mission 05): a published daily middle rate
+    # is a reference number, not executable pricing.
+    quote_type = "single_rate_reference"
+    executable_pricing = False
+    intraday = False
 
     def __init__(self, **kwargs: object) -> None:
         super().__init__(**kwargs)  # type: ignore[arg-type]

@@ -177,6 +177,11 @@ class OandaProvider(MarketDataProvider):
         "environment is refused structurally"
     )
 
+    # Cross-provider semantics: a real two-sided practice book.
+    quote_type = "two_sided_book"
+    executable_pricing = True
+    intraday = True
+
     #: The provider's most recent RequestID response header, if any.
     last_request_id: str | None = None
 

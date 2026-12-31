@@ -8,7 +8,8 @@ it never returns fabricated data.
 
 from __future__ import annotations
 
-from typing import Any
+from collections.abc import Callable
+from typing import Any, TypeVar
 
 from ..config import Settings
 from ..errors import InvalidInputError, NotFoundError
@@ -46,6 +47,56 @@ _PROVIDER_EXTRA_FIELDS: dict[str, dict[str, str]] = {
 }
 
 
+_ObservationT = TypeVar("_ObservationT", Quote, CandleSeries)
+
+
+def executable_pricing_providers() -> frozenset[str]:
+    """Provider names whose prices may serve as PAPER-execution references.
+
+    Daily reference-rate providers (frankfurter) are structurally excluded:
+    a published middle rate is not executable pricing, so the paper venue
+    and the risk guardian refuse to price orders on it."""
+    return frozenset(
+        cls.name for cls in PROVIDER_CLASSES.values() if cls.executable_pricing
+    )
+
+
+def is_executable_observation(provider: str, payload: dict[str, object] | None) -> bool:
+    """May THIS observation price a paper fill?
+
+    Executable unless proven otherwise: a provider class that declares
+    non-executable pricing (daily reference rates), or an observation that
+    declares itself a reference rate (``reference_rate: true``). Unknown
+    provider names without the reference-rate marker are treated as
+    ordinary two-sided observations (the payload's own semantics decide)."""
+    cls = PROVIDER_CLASSES.get(provider)
+    if cls is not None:
+        return cls.executable_pricing
+    return not bool((payload or {}).get("reference_rate"))
+
+
+def semantically_compatible(
+    primary: type[MarketDataProvider],
+    candidate: type[MarketDataProvider],
+    *,
+    timeframe: Timeframe | None = None,
+) -> bool:
+    """May ``candidate`` serve a request that ``primary`` was asked for?
+
+    Failover is only allowed between SEMANTICALLY compatible providers:
+    same quote type (a two-sided book is never substituted by a single
+    published rate) and the same intraday semantics (intraday quotes are
+    never substituted by daily reference data). Daily reference rates can
+    therefore NEVER silently stand in for intraday quotes. Instrument and
+    timeframe acceptance stay the candidate's own validation (no name
+    guessing); an incompatible candidate is simply not tried."""
+    if candidate.quote_type != primary.quote_type:
+        return False
+    if candidate.intraday != primary.intraday:
+        return False
+    return not (timeframe is not None and timeframe not in candidate.supported_timeframes)
+
+
 class MarketDataService:
     """Facade used by the market tools: status resolution + guarded fetches."""
 
@@ -56,6 +107,11 @@ class MarketDataService:
         self._tracker: ProviderHealthTracker | None = None
         self._driver_missing = False
         self._key_missing = False
+        self._failover_candidates: list[MarketDataProvider] = []
+        self._failover_classes: list[type[MarketDataProvider]] = []
+        #: Requests served by a semantically compatible failover candidate.
+        self.failovers = 0
+        self._failover_note: str | None = None
         if self._provider_name:
             provider_cls = PROVIDER_CLASSES.get(self._provider_name)
             if provider_cls is None:
@@ -79,6 +135,7 @@ class MarketDataService:
                     provider_cls.name,
                     supports_streaming=provider_cls.supports_streaming,
                 )
+                self._build_failover_candidates()
 
     # ------------------------------------------------------------------ #
     # Honest status
@@ -138,6 +195,10 @@ class MarketDataService:
             ),
             "streaming": bool(self._provider.supports_streaming),
             "transport": "websocket" if self._provider.supports_streaming else "rest polling",
+            # Cross-provider semantics (Mission 05)
+            "quote_type": self._provider.quote_type,
+            "executable_pricing": self._provider.executable_pricing,
+            "intraday": self._provider.intraday,
         }
 
     @property
@@ -154,6 +215,90 @@ class MarketDataService:
         if self._provider is None:  # pragma: no cover - guarded by tool_status
             raise NotFoundError("no market-data provider is configured")
         return self._provider
+
+    def _build_failover_candidates(self) -> None:
+        """Construct the configured failover chain (validated, keyless-only).
+
+        ``MONEYPULATOR_MARKET_DATA_FAILOVER_PROVIDERS`` is a comma-separated
+        list of provider names. A candidate must have a driver and must NOT
+        require an API key (per-provider failover credentials are not
+        configurable today; an honest error states it). Candidates are only
+        ever USED when semantically compatible with the request (see
+        ``semantically_compatible``) - daily reference rates can never
+        substitute intraday quotes.
+        """
+        names = [
+            name.strip().lower()
+            for name in self._settings.market_data_failover_providers.split(",")
+            if name.strip()
+        ]
+        if not names:
+            return
+        type(self.provider)
+        for name in names:
+            if name == self._provider_name:
+                continue  # the primary is not its own failover
+            candidate_cls = PROVIDER_CLASSES.get(name)
+            if candidate_cls is None:
+                raise NotFoundError(
+                    f"failover provider {name!r} has no driver "
+                    "(MONEYPULATOR_MARKET_DATA_FAILOVER_PROVIDERS)"
+                )
+            if candidate_cls.requires_api_key:
+                # Per-provider credentials for failover are not configurable
+                # today: refuse honestly instead of sending the primary's key
+                # to another provider.
+                raise NotFoundError(
+                    f"failover provider {name!r} requires its own API key; "
+                    "per-provider failover credentials are not configured "
+                    "(only keyless providers are valid failover candidates)"
+                )
+            self._failover_classes.append(candidate_cls)
+            self._failover_candidates.append(candidate_cls(api_key="", base_url=None))
+
+    def _compatible_candidate(
+        self, *, timeframe: Timeframe | None
+    ) -> MarketDataProvider | None:
+        """The first candidate that is semantically compatible with this
+        request (quote type + intraday semantics + timeframe support)."""
+        primary_cls = type(self.provider)
+        for candidate_cls, candidate in zip(
+            self._failover_classes, self._failover_candidates, strict=True
+        ):
+            if semantically_compatible(
+                primary_cls, candidate_cls, timeframe=timeframe
+            ):
+                return candidate
+        return None
+
+    def _failover_fetch(
+        self,
+        fetch: Callable[[MarketDataProvider], _ObservationT],
+        *,
+        timeframe: Timeframe | None,
+        primary_error: Exception,
+    ) -> _ObservationT:
+        """Try a semantically compatible failover candidate after a primary
+        failure. The observation's provider field shows the ACTUAL server,
+        so the substitution is always visible in the data. Incompatible
+        candidates are never tried (no daily-reference-for-intraday swaps);
+        caller-input errors are never failed over (the caller must fix them)."""
+        if isinstance(primary_error, InvalidInputError):
+            raise primary_error  # caller's fault: no other provider may serve it
+        candidate = self._compatible_candidate(timeframe=timeframe)
+        if candidate is None:
+            raise primary_error
+        try:
+            result = fetch(candidate)
+        except Exception:  # noqa: BLE001 - candidate failed too: original error
+            raise primary_error from None
+        self.failovers += 1
+        self._failover_note = (
+            f"primary {self._provider_name!r} failed ({primary_error}); served "
+            f"by compatible failover {candidate.name!r} (visible in the "
+            "observation provider field)"
+        )
+        return result
 
     # ------------------------------------------------------------------ #
     # Guarded fetches
@@ -176,10 +321,18 @@ class MarketDataService:
             quote = provider.fetch_quote(instrument)
         except InvalidInputError:
             raise  # caller's fault (bad instrument) — the provider stays healthy
-        except Exception as exc:  # noqa: BLE001 - recorded honestly, re-raised
+        except Exception as exc:  # noqa: BLE001 - failover, else recorded + raised
             tracker.record_failure(str(exc) or exc.__class__.__name__)
-            raise
-        self._validated(quote, tracker)
+            quote = self._failover_fetch(
+                lambda alt: alt.fetch_quote(instrument),
+                timeframe=None,
+                primary_error=exc,
+            )
+            # A candidate served: validate WITHOUT recording a primary
+            # success (the primary DID fail; its streak stays visible).
+            self._validated(quote, tracker, record_success=False)
+        else:
+            self._validated(quote, tracker)
         return quote
 
     def fetch_candles(
@@ -199,13 +352,27 @@ class MarketDataService:
             series = provider.fetch_candles(instrument, timeframe, limit)
         except InvalidInputError:
             raise  # caller's fault (bad instrument/limit) — provider stays healthy
-        except Exception as exc:  # noqa: BLE001 - recorded honestly, re-raised
+        except Exception as exc:  # noqa: BLE001 - failover, else recorded + raised
             tracker.record_failure(str(exc) or exc.__class__.__name__)
-            raise
-        self._validated(series, tracker)
+            series = self._failover_fetch(
+                lambda alt: alt.fetch_candles(instrument, timeframe, limit),
+                timeframe=timeframe,
+                primary_error=exc,
+            )
+            # A candidate served: validate WITHOUT recording a primary
+            # success (the primary DID fail; its streak stays visible).
+            self._validated(series, tracker, record_success=False)
+        else:
+            self._validated(series, tracker)
         return series
 
-    def _validated(self, observation: Quote | CandleSeries, tracker: ProviderHealthTracker) -> None:
+    def _validated(
+        self,
+        observation: Quote | CandleSeries,
+        tracker: ProviderHealthTracker,
+        *,
+        record_success: bool = True,
+    ) -> None:
         """Validate normalized observations; malformed provider data is an
         honest provider failure (never stored, never returned as fresh)."""
         try:
@@ -218,8 +385,9 @@ class MarketDataService:
             raise ProviderFailureError(
                 f"provider returned a malformed observation: {exc}"
             ) from None
-        drift = getattr(self.provider, "last_clock_drift_seconds", None)
-        tracker.record_success(clock_drift_seconds=drift)
+        if record_success:
+            drift = getattr(self.provider, "last_clock_drift_seconds", None)
+            tracker.record_success(clock_drift_seconds=drift)
 
     # ------------------------------------------------------------------ #
     # Health + persistence helpers
@@ -239,6 +407,12 @@ class MarketDataService:
         result = health.to_dict()
         result["status"] = str(self.tool_status())
         result["capability"] = self.capability()
+        result["failovers"] = self.failovers
+        result["failover_providers"] = [
+            candidate.name for candidate in self._failover_candidates
+        ]
+        if self._failover_note:
+            result["failover_note"] = self._failover_note
         return result
 
     def enforce_retention(self, session: Any) -> int:

@@ -193,6 +193,7 @@ class RiskGuardian:
         now: datetime | None = None,
         max_reference_age_seconds: float = 60.0,
         stop_distance: float | None = None,
+        reference_provider: str | None = None,
     ) -> RiskDecision:
         """Evaluate every server-side limit for one order attempt.
 
@@ -202,7 +203,9 @@ class RiskGuardian:
         market data the order is refused: refusing beats guessing.
         ``max_reference_age_seconds`` defaults to the 60s quote window;
         callers working on slower timeframes (mission ticks) pass a
-        timeframe-scaled threshold.
+        timeframe-scaled threshold. ``reference_provider`` names the
+        provider that produced the reference; non-executable reference-rate
+        providers (daily middle rates) are refused as execution pricing.
         """
         now = now or utcnow()
         limits = self.limits_for(session, user_id)
@@ -220,6 +223,25 @@ class RiskGuardian:
                 "allowed_instruments",
                 f"instrument {instrument!r} is not in the allowed list",
             )
+
+        # Provider executability: a published daily reference rate is NOT
+        # executable pricing - the guardian refuses to risk-assess (and
+        # the paper venue refuses to fill) on it.
+        if order_type == "market" and reference_provider is not None:
+            # Deny only KNOWN non-executable providers (daily reference
+            # rates); other names carry their own observation semantics.
+            from ..market_data.service import PROVIDER_CLASSES
+
+            provider_cls = PROVIDER_CLASSES.get(reference_provider)
+            if provider_cls is not None and not provider_cls.executable_pricing:
+                return RiskDecision.deny(
+                    "provider_not_executable",
+                    f"reference provider {reference_provider!r} is a "
+                    "non-executable reference-rate source; paper execution "
+                    "requires executable pricing (intraday quotes), not "
+                    "published reference rates",
+                    {"provider": reference_provider},
+                )
 
         # Market data freshness: a market order needs a current reference
         # price to be risk-assessable at all.

@@ -509,7 +509,9 @@ def advance_mission(
         return {"mission_id": mission.id, "tick_id": tick_id,
                 "duplicate": False, **outcome}
 
-    reference_price, reference_age = _latest_reference(session, instrument)
+    reference_price, reference_age, reference_provider = _latest_reference(
+        session, instrument
+    )
     guardian = RiskGuardian()
     # Freshness threshold scaled to the mission's timeframe: the last
     # CLOSED candle is the honest reference for a market order between
@@ -529,6 +531,7 @@ def advance_mission(
         market_data_operational=True,
         max_reference_age_seconds=timeframe_window,
         stop_distance=float(stop_distance),
+        reference_provider=reference_provider,
     )
     _append_event(
         session, mission=mission, user_id=user_id, kind="risk_check",
@@ -750,15 +753,20 @@ def _timeframe(value: str) -> Any:
     return Timeframe(value)
 
 
-def _latest_reference(session: Session, instrument: str) -> tuple[float | None, float | None]:
+def _latest_reference(
+    session: Session, instrument: str
+) -> tuple[float | None, float | None, str | None]:
+    """(price, age_seconds, provider) of the latest usable reference; the
+    provider is passed to the guardian so non-executable reference-rate
+    providers are refused as execution pricing."""
     from ..market_data.persistence import latest_reference_price
 
     reference = latest_reference_price(session, instrument)
     if reference is None:
-        return None, None
+        return None, None, None
     from ..common import utcnow as _now
 
-    return reference[0], (_now() - reference[1]).total_seconds()
+    return reference[0], (_now() - reference[1]).total_seconds(), reference.provider
 
 
 def _find_tick(session: Session, mission_id: str, tick_id: str) -> DemoMissionEventRow | None:

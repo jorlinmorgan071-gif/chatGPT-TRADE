@@ -254,17 +254,20 @@ class DemoOrderSubmitTool(Tool[DemoOrderSubmitInput]):
                 return orders_service.order_view(existing, duplicate=True)
 
         # Reference price for risk assessment (effective-time freshness:
-        # quote time or completed-candle close time).
+        # quote time or completed-candle close time; provider named so the
+        # guardian can enforce provider executability).
         if payload.order_type == "market":
             reference = latest_reference_price(ctx.db, payload.instrument)
             reference_price = reference[0] if reference else None
             reference_age = (
                 (utcnow() - reference[1]).total_seconds() if reference else None
             )
+            reference_provider = reference.provider if reference else None
             market_operational = self._market.tool_status() is ToolStatus.OPERATIONAL
         else:
             reference_price = payload.limit_price
             reference_age = None
+            reference_provider = None
             market_operational = True  # limit notional is self-contained
 
         decision = self._guardian.check_order(
@@ -277,6 +280,7 @@ class DemoOrderSubmitTool(Tool[DemoOrderSubmitInput]):
             reference_price=reference_price,
             reference_price_age_seconds=reference_age,
             market_data_operational=market_operational,
+            reference_provider=reference_provider,
         )
         if not decision.allowed:
             ctx.bus.publish_new(
