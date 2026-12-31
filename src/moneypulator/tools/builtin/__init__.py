@@ -30,6 +30,11 @@ from .market_data import (
     MarketObservationsTool,
     MarketQuoteTool,
 )
+from .market_stream import (
+    MarketStreamStatusTool,
+    MarketStreamSubscribeTool,
+    MarketStreamUnsubscribeTool,
+)
 from .memory_tools import MemoryNoteTool, MemoryRecallTool
 from .missions_alerts import (
     AlertRuleSetTool,
@@ -48,7 +53,9 @@ from .missions_alerts import (
 from .trading import register_trading_tools
 
 
-def register_builtin_tools(registry: ToolRegistry, settings: Settings) -> None:
+def register_builtin_tools(
+    registry: ToolRegistry, settings: Settings, *, market_stream: object = None
+) -> None:
     market_service = MarketDataService(settings)
     registry.register(CalculatorTool())
     registry.register(ClockTool())
@@ -59,6 +66,9 @@ def register_builtin_tools(registry: ToolRegistry, settings: Settings) -> None:
     registry.register(MarketCandlesTool(market_service))
     registry.register(MarketHealthTool(market_service))
     registry.register(MarketObservationsTool(settings))
+    registry.register(MarketStreamSubscribeTool(settings, market_stream))
+    registry.register(MarketStreamUnsubscribeTool(settings, market_stream))
+    registry.register(MarketStreamStatusTool(settings, market_stream))
     registry.register(DemoAccountCreateTool(settings))
     registry.register(DemoAccountListTool(settings))
     registry.register(DemoOrderSubmitTool(settings, market_service))

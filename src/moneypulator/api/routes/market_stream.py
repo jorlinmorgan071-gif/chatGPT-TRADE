@@ -1,0 +1,113 @@
+"""Server-Sent Events stream: the stable subscription API for web/Android.
+
+``GET /api/v1/market/stream?instrument=BTCUSDT&timeframe=1m`` (bearer
+auth, ``market:read``) streams genuine WebSocket market updates from the
+in-process stream manager to the client as SSE ``data:`` events, with:
+
+- reference-counted subscriptions (the manager subscribes on connect and
+  releases the reference on disconnect; the stream only tears down when
+  its last holder leaves, so one client leaving never kills the feed of
+  the others);
+- heartbeat comments every 15 s (keeps proxies alive, proves liveness);
+- per-user concurrent-stream rate control (429 beyond the cap);
+- honest transport metadata: events carry ``transport: websocket``; if
+  the upstream socket is reconnecting, the heartbeat says so - never fake
+  data while disconnected.
+
+This endpoint CONSUMES the server feed; clients render their own charts.
+Auth is via the Authorization header. The browser ``EventSource`` API
+cannot set headers, so web/Android clients should use ``fetch()``-based
+streaming (headers work there); query-string token auth is deliberately
+NOT offered - URLs leak into logs.
+"""
+
+from __future__ import annotations
+
+import asyncio
+import json
+import queue
+from typing import Annotated, Any
+
+from fastapi import APIRouter, Depends, Query, Request
+from fastapi.responses import StreamingResponse
+
+from ...errors import RateLimitedError
+from ...market_data.contracts import Timeframe
+from ...security.permissions import Permission
+from ..deps import require
+
+router = APIRouter(prefix="/api/v1/market", tags=["market-stream"])
+
+#: Concurrent SSE streams per user (rate control).
+MAX_CONCURRENT_STREAMS_PER_USER = 5
+
+#: Heartbeat comment interval (seconds).
+HEARTBEAT_SECONDS = 15.0
+
+_user_stream_counts: dict[str, int] = {}
+
+
+@router.get(
+    "/stream",
+    summary="Server-Sent Events feed of genuine WebSocket market updates.",
+    dependencies=[Depends(require(Permission.MARKET_READ))],
+)
+async def market_stream(
+    request: Request,
+    instrument: str = Query(min_length=1, max_length=32),
+    timeframe: Annotated[Timeframe | None, Query()] = None,
+) -> StreamingResponse:
+    principal = request.state.principal
+    user_id = principal.user_id or "anonymous"
+
+    # Rate control: cap concurrent SSE streams per user.
+    if _user_stream_counts.get(user_id, 0) >= MAX_CONCURRENT_STREAMS_PER_USER:
+        raise RateLimitedError(retry_after_seconds=1.0)
+
+    manager = request.app.state.market_stream
+    listener_id, listener_queue = manager.add_listener()
+    subscription = manager.subscribe(instrument.strip().upper(), timeframe)
+
+    _user_stream_counts[user_id] = _user_stream_counts.get(user_id, 0) + 1
+
+    async def event_source() -> Any:
+        try:
+            # Initial event: subscription metadata (honest transport state).
+            initial = json.dumps(
+                {"type": "subscribed", "stream": subscription, "transport": "websocket"}
+            )
+            yield f"data: {initial}\n\n".encode()
+            loop = asyncio.get_running_loop()
+            while True:
+                if await request.is_disconnected():
+                    break
+                try:
+                    payload = await loop.run_in_executor(
+                        None, listener_queue.get, True, HEARTBEAT_SECONDS
+                    )
+                except queue.Empty:
+                    yield (
+                        f": heartbeat {subscription.get('stream', '')} "
+                        f"connected={manager.health.connected}\n\n"
+                    ).encode()
+                    continue
+                yield f"data: {json.dumps(payload)}\n\n".encode()
+        finally:
+            manager.remove_listener(listener_id)
+            remaining = manager.unsubscribe(instrument.strip().upper(), timeframe)
+            _user_stream_counts[user_id] = max(
+                0, _user_stream_counts.get(user_id, 0) - 1
+            )
+            if _user_stream_counts.get(user_id) == 0:
+                _user_stream_counts.pop(user_id, None)
+            del remaining  # unsubscribe outcome only matters to the manager
+
+    return StreamingResponse(
+        event_source(),
+        media_type="text/event-stream",
+        headers={
+            "Cache-Control": "no-cache",
+            "X-Accel-Buffering": "no",
+            "X-Transport": "websocket-upstream",
+        },
+    )

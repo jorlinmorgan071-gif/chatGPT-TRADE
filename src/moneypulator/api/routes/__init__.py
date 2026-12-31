@@ -9,6 +9,7 @@ from . import (
     auth,
     conversations,
     health,
+    market_stream,
     memories,
     mission_jobs,
     missions,
@@ -23,6 +24,7 @@ api_router.include_router(conversations.router)
 api_router.include_router(memories.router)
 api_router.include_router(agents.router)
 api_router.include_router(tools.router)
+api_router.include_router(market_stream.router)
 api_router.include_router(missions.router)
 api_router.include_router(mission_jobs.router)
 api_router.include_router(telemetry.router)

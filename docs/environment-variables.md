@@ -29,6 +29,9 @@ invalid configuration refuses to boot with a precise error.
 | `MONEYPULATOR_MARKET_DATA_API_KEY` | *(empty)* | Provider credential. Never logged. Binance public market data needs NO key. |
 | `MONEYPULATOR_MARKET_DATA_BASE_URL` | *(empty)* | REST base override for the provider (proxies/mirrors/tests; default `https://api.binance.com` for binance). |
 | `MONEYPULATOR_MARKET_OBSERVATIONS_RETENTION` | `2000` | Rows kept per (provider, instrument, timeframe) in `market_observations` (bounded retention; 100–100000). |
+| `MONEYPULATOR_MARKET_STREAM_BASE_URL` | *(empty ⇒ `wss://stream.binance.com:9443`)* | Binance combined-stream WebSocket base (tests/mirrors). Binance only — no other provider supports streaming. |
+| `MONEYPULATOR_MARKET_STREAM_STALE_SECONDS` | `90` | Force-reconnect a stream socket that received NO frames (pings included) for this long; >5 s. |
+| `MONEYPULATOR_MARKET_STREAM_QUEUE_BOUND` | `2000` | Bound for the persister/listener queues; overflow drops the OLDEST events and counts them (10–100000). |
 | `MONEYPULATOR_DEMO_BROKER` | *(empty)* | Demo execution venue. **`paper-simulated`** selects Eurelia's internal PAPER venue (Mission 03): genuine deterministic simulator — SIMULATED labels everywhere, fills `paper_simulated_fill`, priced from real observations. Empty ⇒ `unconfigured`; any other name ⇒ `unavailable` (no EXTERNAL driver ships; HFM/FxPro have no official public/demo REST API — see integration guide). Real money is structurally out of this seam. |
 | `MONEYPULATOR_DEMO_BROKER_API_KEY` | *(empty)* | Demo-broker credential. Never logged. |
 | `MONEYPULATOR_DEMO_BROKER_API_SECRET` | *(empty)* | Demo-broker secret. Never logged. |

@@ -124,6 +124,11 @@ class MarketDataService:
         return self._provider_name or None
 
     @property
+    def has_provider(self) -> bool:
+        """True when a provider instance exists (constructible + keyed)."""
+        return self._provider is not None
+
+    @property
     def provider(self) -> MarketDataProvider:
         if self._provider is None:  # pragma: no cover - guarded by tool_status
             raise NotFoundError("no market-data provider is configured")

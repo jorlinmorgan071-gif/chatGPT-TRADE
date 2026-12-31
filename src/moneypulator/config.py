@@ -83,6 +83,13 @@ class Settings(BaseSettings):
     market_data_base_url: str = ""
     #: Rows kept per (provider, instrument, timeframe) in market_observations.
     market_observations_retention: int = Field(default=2000, ge=100, le=100_000)
+    #: WebSocket stream base for the binance stream manager (testing/mirrors).
+    market_stream_base_url: str = ""
+    #: Stale timeout: a silent stream socket is force-reconnected after this.
+    market_stream_stale_seconds: float = Field(default=90.0, gt=5.0)
+    #: Bound for the stream persister/listener queues (backpressure: drops
+    #: are counted and surfaced, never hidden).
+    market_stream_queue_bound: int = Field(default=2000, ge=10, le=100_000)
 
     # Demo broker adapter (DEMO order routing only; real trading is forbidden
     # in this scope). No driver ships with this milestone: the seam honestly

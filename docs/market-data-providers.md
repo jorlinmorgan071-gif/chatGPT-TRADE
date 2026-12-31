@@ -56,3 +56,52 @@ SIMULATED paper venue; the external broker registry ships empty).
 
 `MONEYPULATOR_MARKET_DATA_BASE_URL` overrides the REST base for either
 (tests, mirrors). Any other provider name ⇒ honest `unavailable`.
+
+## Streaming layer (Binance WebSocket — the only stream)
+
+The genuine streaming transport: a combined-stream socket
+(`wss://stream.binance.com:9443/stream?streams=…`, public, no key)
+consumed by `BinanceStreamManager` with a stdlib RFC 6455 client. It
+starts lazily on the first subscription and idles to a stop when the last
+holder of the last stream leaves. Reliability contract (each item tested
+against a local stub server in `tests/test_market_streaming.py`):
+
+- **reconnect with capped exponential backoff** (0.5 s → 30 s) and
+  automatic **resubscription** (streams are re-requested in the
+  handshake URL, so nothing is silently lost);
+- **heartbeat**: server pings are answered; every received frame —
+  pings included — refreshes the liveness clock, so a quiet-but-alive
+  socket is not force-reconnected. True silence past
+  `MONEYPULATOR_MARKET_STREAM_STALE_SECONDS` (default 90 s) is a
+  force-reconnect; never fabricated data;
+- **sequence-gap detection**: bookTicker `u` update ids (duplicates and
+  late updates dropped, skipped ids counted) and kline interval
+  continuity; kline gaps trigger an honest **REST backfill** persisted
+  with provenance `rest_backfill_after_gap`;
+- **backpressure**: bounded queues between the reader and both the
+  persister and every listener; overflow drops the OLDEST events and
+  counts them (`dropped_events` in `market.stream.status`), never hidden;
+- **developing candles** fan out labelled `complete=false` but only
+  closed candles persist.
+
+Observations persist with `transport: websocket` provenance
+(idempotently, like the REST tools). Streaming configuration:
+`MONEYPULATOR_MARKET_STREAM_BASE_URL` (override for tests/mirrors),
+`MONEYPULATOR_MARKET_STREAM_QUEUE_BOUND` (queue bound, default 2000).
+
+### Consuming the stream
+
+- **Tools** (`market:read`): `market.stream.subscribe` (instrument, optional
+  timeframe), `market.stream.unsubscribe` (reference-counted: each
+  subscribe holds one reference; the stream tears down at the last
+  holder), `market.stream.status` (honest counters: messages, gaps,
+  backfills, drops, last error). For non-Binance providers the subscribe
+  tools report `unavailable` and refuse to start anything.
+- **SSE endpoint** (the stable subscription API for web/Android):
+  `GET /api/v1/market/stream?instrument=BTCUSDT&timeframe=1m` — bearer
+  auth (`market:read`), per-user concurrent-stream cap (429 beyond 5),
+  heartbeat comments every 15 s, `data:` JSON events carrying
+  `transport: "websocket"` and candles labelled `complete: false` while
+  developing. Browser `EventSource` cannot set headers, so clients
+  should use `fetch()`-based streaming (headers work there); query-string
+  token auth is deliberately not offered (URLs leak into logs).

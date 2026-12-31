@@ -26,7 +26,7 @@ from .contracts import CandleSeries, Quote
 _QUOTE_TIMEFRAME = ""
 
 
-def persist_quote(session: Session, quote: Quote) -> bool:
+def persist_quote(session: Session, quote: Quote, *, transport: str = "rest") -> bool:
     """Insert a quote observation. Returns False when the exact observation
     (same provider/instrument/timestamp) already exists — idempotent skip."""
     existing = session.scalar(
@@ -53,6 +53,7 @@ def persist_quote(session: Session, quote: Quote) -> bool:
                 "spread": round(quote.ask - quote.bid, 10),
                 "reference_rate": quote.reference_rate,
                 "quality": str(quote.quality),
+                "transport": transport,
                 "received_at": quote.received_at.isoformat(),
             },
         )
@@ -61,7 +62,9 @@ def persist_quote(session: Session, quote: Quote) -> bool:
     return True
 
 
-def persist_candles(session: Session, series: CandleSeries) -> tuple[int, int]:
+def persist_candles(
+    session: Session, series: CandleSeries, *, transport: str = "rest"
+) -> tuple[int, int]:
     """Insert candle observations. Returns (inserted, skipped) — candles that
     already exist for the same open timestamp are skipped idempotently."""
     if not series.candles:
@@ -97,6 +100,7 @@ def persist_candles(session: Session, series: CandleSeries) -> tuple[int, int]:
                     "volume": candle.volume,
                     "complete": candle.complete,
                     "quality": str(series.quality),
+                    "transport": transport,
                 },
             )
         )

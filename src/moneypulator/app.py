@@ -86,6 +86,7 @@ class PlatformServices:
         agents: AgentRegistry,
         security: SecurityService,
         memory: MemoryService,
+        market_stream: Any,
         orchestrator: Orchestrator,
         health: HealthService,
         rate_limiter: RateLimiter,
@@ -99,6 +100,7 @@ class PlatformServices:
         self.agents = agents
         self.security = security
         self.memory = memory
+        self.market_stream = market_stream
         self.orchestrator = orchestrator
         self.health = health
         self.rate_limiter = rate_limiter
@@ -126,11 +128,29 @@ def build_platform(settings: Settings) -> PlatformServices:
     event_store = EventStore(session_factory)
 
     # ---- Registries & services -------------------------------------------- #
+    # Market stream manager (Eurelia, Mission 04): the genuine WebSocket
+    # layer. Lazily started on the first subscription; honest idle state.
+    # Built BEFORE tool registration so stream tools receive the instance.
+    from .market_data.service import MarketDataService
+    from .market_data.streaming import BinanceStreamManager
+
+    market_service = MarketDataService(settings)
+    market_stream = BinanceStreamManager(
+        rest_provider=(
+            market_service.provider if market_service.has_provider else None
+        ),
+        stream_base=settings.market_stream_base_url,
+        stale_seconds=settings.market_stream_stale_seconds,
+        queue_bound=settings.market_stream_queue_bound,
+        session_factory=session_factory,
+        bus=bus,
+    )
+
     tools = ToolRegistry(
         default_timeout_seconds=settings.tool_timeout_seconds,
         session_factory=session_factory,
     )
-    register_builtin_tools(tools, settings)
+    register_builtin_tools(tools, settings, market_stream=market_stream)
 
     agents = AgentRegistry(session_factory, bus)
     register_builtin_agents(agents, tools)
@@ -161,6 +181,7 @@ def build_platform(settings: Settings) -> PlatformServices:
         agents=agents,
         security=security,
         memory=memory,
+        market_stream=market_stream,
         orchestrator=orchestrator,
         health=health,
         rate_limiter=rate_limiter,
@@ -189,6 +210,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
             extra={"config": settings.summary(), "version": __version__},
         )
         yield
+        platform.market_stream.stop()
         engine.dispose()
         log.info("moneypulator stopped (database connections disposed)")
 
@@ -216,6 +238,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     app.state.orchestrator = platform.orchestrator
     app.state.health = platform.health
     app.state.rate_limiter = platform.rate_limiter
+    app.state.market_stream = platform.market_stream
 
     app.add_middleware(RateLimitMiddleware)
     app.add_middleware(RequestContextMiddleware)
