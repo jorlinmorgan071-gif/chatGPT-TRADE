@@ -173,10 +173,11 @@ class TestStrategyTools:
     def test_strategy_list(self, client, alice):
         response = invoke(client, alice, "strategy.list", {})
         output = response.json()["output"]
-        assert output["count"] == 4
+        assert output["count"] == 6
         kinds = {s["kind"] for s in output["strategies"]}
         assert kinds == {"trend_following", "mean_reversion",
-                         "momentum_breakout", "breakout_retest"}
+                         "momentum_breakout", "breakout_retest",
+                         "volatility_squeeze", "ema_pullback"}
 
     def test_strategy_evaluate_buy(self, client, alice):
         response = invoke(client, alice, "strategy.evaluate", {

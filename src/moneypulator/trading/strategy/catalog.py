@@ -238,9 +238,112 @@ BREAKOUT_RETEST = StrategyDefinition(
     tags=["baseline", "breakout", "retest"],
 )
 
+VOLATILITY_SQUEEZE = StrategyDefinition(
+    kind="volatility_squeeze",
+    name="Volatility squeeze breakout (BB bandwidth contraction -> expansion)",
+    version="1.0.0",
+    description=(
+        "Detects a Bollinger-bandwidth squeeze (bandwidth percentile below the "
+        "squeeze threshold within the lookback window) followed by bandwidth "
+        "expansion and a close beyond the band: BUY on expansion above the "
+        "upper band, SELL below the lower band. Fades when no squeeze "
+        "preceded the break - expansion without contraction is not the setup. "
+        "Stop beyond the squeeze extreme; target = target_r * risk."
+    ),
+    regime_fit={
+        "ranging": "designed regime (squeezes form inside consolidation)",
+        "up": "possible (continuation squeeze)",
+        "down": "possible (breakdown squeeze)",
+        "insufficient": "insufficient structure evidence",
+    },
+    data_requirements={
+        "min_closed_candles": 65,
+        "requires_volume": False,
+        "indicators": ["Bollinger", "bandwidth percentile", "ATR", "structure trend"],
+    },
+    parameters={
+        "bb_period": ParameterSpec("bb_period", 20, 5, 200, True,
+                                    "Bollinger period"),
+        "bb_dev": ParameterSpec("bb_dev", 2.0, 0.5, 5.0, False,
+                                "Bollinger deviations"),
+        "bandwidth_lookback": ParameterSpec("bandwidth_lookback", 100, 20, 400, True,
+                                            "bars of bandwidth history for the percentile"),
+        "squeeze_pct": ParameterSpec("squeeze_pct", 0.2, 0.01, 0.5, False,
+                                      "bandwidth percentile below which a squeeze is in effect"),
+        "expansion_ratio": ParameterSpec("expansion_ratio", 1.3, 1.0, 5.0, False,
+                                         "bandwidth must multiply by this to count as expansion"),
+        "atr_period": ParameterSpec("atr_period", 14, 2, 100, True, "ATR period"),
+        "stop_atr": ParameterSpec("stop_atr", 1.0, 0.1, 10.0, False,
+                                   "stop beyond the squeeze extreme in ATR multiples"),
+        "target_r": ParameterSpec("target_r", 2.0, 0.5, 10.0, False,
+                                  "target as multiple of risk distance"),
+    },
+    costs_assumption="evaluation is cost-free; execution costs are modelled in backtest.run",
+    evaluation_criteria=(
+        "recent squeeze AND expansion AND close beyond the band must agree; a "
+        "band break without a preceding squeeze is WAIT with conflicting "
+        "evidence"
+    ),
+    tags=["baseline", "volatility", "squeeze", "breakout"],
+)
+
+EMA_PULLBACK = StrategyDefinition(
+    kind="ema_pullback",
+    name="Trend continuation on EMA pullback (buy-the-dip in a trend)",
+    version="1.0.0",
+    description=(
+        "In an established trend (structure trend + EMA alignment + momentum): "
+        "BUY when price pulled back to the pullback EMA within the lookback "
+        "(a bar's low reached the EMA) and has resumed above it; SELL mirrored "
+        "below in downtrends. Stop beyond the pullback extreme plus a buffer; "
+        "target = target_r * risk. The pullback must actually touch the EMA - "
+        "a shallow dip that does not reach it is not the setup."
+    ),
+    regime_fit={
+        "up": "designed regime",
+        "down": "designed regime",
+        "ranging": "unfit - pullback entries need a trend to continue",
+        "insufficient": "insufficient structure evidence",
+    },
+    data_requirements={
+        "min_closed_candles": 65,
+        "requires_volume": False,
+        "indicators": ["EMA(trend filter)", "EMA(pullback)", "ATR", "structure trend",
+                       "momentum"],
+    },
+    parameters={
+        "trend_ema_fast": ParameterSpec("trend_ema_fast", 20, 2, 200, True,
+                                         "trend-filter fast EMA"),
+        "trend_ema_slow": ParameterSpec("trend_ema_slow", 50, 3, 400, True,
+                                         "trend-filter slow EMA"),
+        "pullback_ema": ParameterSpec("pullback_ema", 20, 5, 200, True,
+                                       "EMA the pullback must touch"),
+        "pullback_lookback": ParameterSpec("pullback_lookback", 5, 2, 30, True,
+                                            "bars within which the touch must have happened"),
+        "atr_period": ParameterSpec("atr_period", 14, 2, 100, True, "ATR period"),
+        "stop_buffer_atr": ParameterSpec("stop_buffer_atr", 0.25, 0.0, 10.0, False,
+                                         "stop buffer beyond the pullback extreme in ATR"),
+        "target_r": ParameterSpec("target_r", 2.0, 0.5, 10.0, False,
+                                   "target as multiple of risk distance"),
+    },
+    costs_assumption="evaluation is cost-free; execution costs are modelled in backtest.run",
+    evaluation_criteria=(
+        "trend alignment AND a real EMA touch AND resumption must agree; a "
+        "trend without a pullback touch is WAIT (no entry), not a signal"
+    ),
+    tags=["baseline", "trend", "pullback", "continuation"],
+)
+
 CATALOG: dict[str, StrategyDefinition] = {
     definition.kind: definition
-    for definition in (TREND_FOLLOWING, MEAN_REVERSION, MOMENTUM_BREAKOUT, BREAKOUT_RETEST)
+    for definition in (
+        TREND_FOLLOWING,
+        MEAN_REVERSION,
+        MOMENTUM_BREAKOUT,
+        BREAKOUT_RETEST,
+        VOLATILITY_SQUEEZE,
+        EMA_PULLBACK,
+    )
 }
 
 

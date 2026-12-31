@@ -240,7 +240,8 @@ class TestFramework:
         definitions = list_definitions()
         kinds = {d["kind"] for d in definitions}
         assert kinds == {"trend_following", "mean_reversion",
-                         "momentum_breakout", "breakout_retest"}
+                         "momentum_breakout", "breakout_retest",
+                         "volatility_squeeze", "ema_pullback"}
         for d in definitions:
             assert d["version"] == "1.0.0"
             assert d["parameters"] and d["regime_fit"]

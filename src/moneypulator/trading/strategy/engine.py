@@ -348,8 +348,9 @@ def _broken_zone(ctx: _Context, direction: str) -> dict[str, Any] | None:
 
 
 def _rr_calc(params: dict[str, float | int]) -> list[str]:
+    stop_key = "stop_buffer_atr" if "stop_buffer_atr" in params else "stop_atr"
     return [
-        f"stop beyond the zone by {float(params['stop_buffer_atr']):g} * ATR",
+        f"stop beyond the reference extreme by {float(params[stop_key]):g} * ATR",
         f"target = {float(params['target_r']):g} * risk distance",
     ]
 
@@ -567,6 +568,293 @@ def _breakout_retest(ctx: _Context) -> Decision:
             "retest identification uses the documented zone-touch rule",
         ],
         invalidation="a close back through the zone boundary (or the stop) invalidates the entry",
+        notes=notes,
+    )
+
+
+@_register("volatility_squeeze")
+def _volatility_squeeze(ctx: _Context) -> Decision:
+    """BB bandwidth squeeze -> expansion breakout (catalog version 1.0.0)."""
+    params = ctx.params
+    closes = ctx.closes
+    close = closes[-1]
+    atr = _atr_value(ctx)
+    trend = ctx.structure["trend"]
+    assert isinstance(trend, dict)
+    trend_state = str(trend["state"])
+
+    bands = bollinger(closes, period=int(params["bb_period"]),
+                      std_devs=float(params["bb_dev"]))
+    middle_all = bands.middle
+    upper_all = bands.upper
+    lower_all = bands.lower
+
+    def bandwidth(i: int) -> float | None:
+        mid, up, low = middle_all[i], upper_all[i], lower_all[i]
+        if mid is None or up is None or low is None or mid <= 0:
+            return None
+        return (up - low) / mid
+
+    lookback = int(params["bandwidth_lookback"])
+    n = len(closes)
+    start = max(int(params["bb_period"]) - 1, n - lookback)
+    history: list[float] = []
+    for i in range(start, n - 1):          # exclude the current bar
+        bw = bandwidth(i)
+        if bw is not None:
+            history.append(bw)
+    current_bw = bandwidth(n - 1)
+    previous_bw = bandwidth(n - 2)
+
+    facts: list[str] = [
+        f"last close {close}",
+        f"structure trend {trend_state}",
+        f"ATR {atr:.6g}",
+        f"bandwidth percentile window {len(history)} readings",
+    ]
+    interpretations: list[str] = []
+    conflicts: list[str] = []
+    missing: list[str] = []
+    action: Action = "WAIT"
+    strength: EvidenceStrength = "weak"
+    reason = "no squeeze-expansion setup"
+    entry: float | None = None
+    stop: float | None = None
+    target: float | None = None
+
+    if current_bw is None or previous_bw is None or len(history) < 10:
+        missing.append(
+            "bandwidth history insufficient to classify a squeeze "
+            f"({len(history)} readings, need >= 10 within the lookback)"
+        )
+    else:
+        rank = sum(1 for b in history if b <= current_bw) / len(history)
+        squeeze_threshold = float(params["squeeze_pct"])
+        facts.append(f"bandwidth percentile {rank:.3f} vs squeeze threshold "
+                     f"{squeeze_threshold:g}")
+        squeeze_recent = False
+        squeeze_bars: list[int] = []
+        for i in range(n - 1, max(start, n - 1 - 20), -1):
+            bw = bandwidth(i)
+            if bw is not None:
+                threshold_value = sorted(history)[
+                    min(len(history) - 1, int(squeeze_threshold * len(history)))
+                ]
+                if bw <= threshold_value:
+                    squeeze_recent = True
+                    squeeze_bars.append(i)
+        expansion_ratio = float(params["expansion_ratio"])
+        expanding = current_bw > previous_bw * expansion_ratio
+        facts.append(f"bandwidth expanding={expanding} "
+                     f"(now {current_bw:.4g} vs previous {previous_bw:.4g})")
+        upper_now, lower_now = upper_all[-1], lower_all[-1]
+        assert upper_now is not None and lower_now is not None
+        above_band = close > upper_now
+        below_band = close < lower_now
+
+        if not squeeze_recent:
+            interpretations.append(
+                "no squeeze within the recent window - a band break without "
+                "prior contraction is not this setup"
+            )
+        elif not expanding:
+            interpretations.append("squeeze present but bandwidth not expanding")
+        elif above_band:
+            action, strength, reason = "BUY", "strong", (
+                "squeeze then expansion with a close above the upper band"
+            )
+        elif below_band:
+            action, strength, reason = "SELL", "strong", (
+                "squeeze then expansion with a close below the lower band"
+            )
+        else:
+            interpretations.append("expansion without a close beyond either band")
+
+    if action != "WAIT":
+        entry = close
+        buffer = float(params["stop_atr"])
+        squeeze_low = min(c.low for c in ctx.closed[max(0, len(ctx.closed) - 20):])
+        squeeze_high = max(c.high for c in ctx.closed[max(0, len(ctx.closed) - 20):])
+        if action == "BUY":
+            stop = squeeze_low - buffer * atr
+        else:
+            stop = squeeze_high + buffer * atr
+        risk = abs(entry - stop)
+        target = entry + float(params["target_r"]) * risk if action == "BUY" \
+            else entry - float(params["target_r"]) * risk
+
+    vol_note = _volume_limitation(ctx.series)
+    notes: list[str] = []
+    if vol_note:
+        notes.append(vol_note)
+
+    return Decision(
+        action=action,
+        strategy_kind=ctx.definition.kind,
+        strategy_version=ctx.definition.version,
+        regime_assessment=trend_state,
+        entry=entry,
+        stop=stop,
+        target=target,
+        parameters=dict(ctx.params),
+        window=_window(ctx.series, len(ctx.closed)),
+        evidence=Evidence(
+            observed_facts=facts,
+            calculations=_rr_calc(ctx.params) if action != "WAIT" else [],
+            interpretations=interpretations,
+            conflicting_evidence=conflicts,
+            missing_inputs=missing,
+            evidence_strength=strength,
+            evidence_strength_reason=reason,
+        ),
+        limitations=[
+            "market-on-close entry assumption (backtests fill at next-bar open)",
+            "squeeze detection uses the bandwidth percentile within the supplied window",
+        ],
+        invalidation=(
+            "a close back inside the bands after the expansion bar invalidates "
+            "the breakout"
+        ),
+        notes=notes,
+    )
+
+
+@_register("ema_pullback")
+def _ema_pullback(ctx: _Context) -> Decision:
+    """Trend continuation on a pullback that touched the EMA (catalog 1.0.0)."""
+    params = ctx.params
+    closes = ctx.closes
+    close = closes[-1]
+    atr = _atr_value(ctx)
+    trend = ctx.structure["trend"]
+    assert isinstance(trend, dict)
+    trend_state = str(trend["state"])
+    momentum = ctx.structure["momentum"]
+    assert isinstance(momentum, dict)
+    momentum_direction = str(momentum["direction"])
+
+    ema_fast = ema(closes, int(params["trend_ema_fast"]))[-1]
+    ema_slow = ema(closes, int(params["trend_ema_slow"]))[-1]
+    pullback_period = int(params["pullback_ema"])
+    ema_pullback_series = ema(closes, pullback_period)
+    ema_now = ema_pullback_series[-1]
+    if ema_fast is None or ema_slow is None or ema_now is None:
+        raise InvalidInputError("EMA window longer than the candle series")
+
+    facts: list[str] = [
+        f"last close {close}",
+        f"structure trend {trend_state}, momentum {momentum_direction}",
+        f"EMA({int(params['trend_ema_fast'])}) {ema_fast:.6g} vs "
+        f"EMA({int(params['trend_ema_slow'])}) {ema_slow:.6g}",
+        f"pullback EMA({pullback_period}) now {ema_now:.6g}",
+        f"ATR {atr:.6g}",
+    ]
+    interpretations: list[str] = []
+    conflicts: list[str] = []
+    action: Action = "WAIT"
+    strength: EvidenceStrength = "weak"
+    reason = "no trend-pullback setup"
+    entry: float | None = None
+    stop: float | None = None
+    target: float | None = None
+
+    bull_trend = trend_state == "up" and ema_fast > ema_slow
+    bear_trend = trend_state == "down" and ema_fast < ema_slow
+    if not bull_trend and not bear_trend:
+        if trend_state == "ranging":
+            conflicts.append(
+                "pullback entries require a trend; structure reports ranging"
+            )
+        elif trend_state == "insufficient":
+            interpretations.append("structure evidence insufficient for a trend")
+        else:
+            conflicts.append(
+                f"structure trend {trend_state} conflicts with EMA alignment"
+            )
+
+    lookback = int(params["pullback_lookback"])
+    touched_index: int | None = None
+    if bull_trend or bear_trend:
+        for j in range(len(closes) - 1, max(pullback_period - 2, len(closes) - 1 - lookback), -1):
+            ema_j = ema_pullback_series[j]
+            candle_j = ctx.closed[j]
+            if ema_j is None:
+                continue
+            if bull_trend and candle_j.low <= ema_j:
+                touched_index = j
+                break
+            if bear_trend and candle_j.high >= ema_j:
+                touched_index = j
+                break
+        if touched_index is None:
+            interpretations.append(
+                f"no pullback touched the EMA within {lookback} bars - the dip "
+                "did not reach the mean (not this setup)"
+            )
+        else:
+            facts.append(f"pullback touched the EMA at bar {touched_index}")
+            resumed = close > ema_now if bull_trend else close < ema_now
+            if not resumed:
+                interpretations.append(
+                    "pullback touched but price has not resumed beyond the EMA"
+                )
+            elif bull_trend and momentum_direction == "falling":
+                conflicts.append("momentum falling while resuming a long pullback")
+            elif bear_trend and momentum_direction == "rising":
+                conflicts.append("momentum rising while resuming a short pullback")
+            else:
+                action = "BUY" if bull_trend else "SELL"
+                strength = "strong"
+                reason = (
+                    "established trend with a real EMA touch and resumption"
+                )
+
+    if action != "WAIT":
+        entry = close
+        buffer = float(params["stop_buffer_atr"])
+        window = ctx.closed[max(0, len(ctx.closed) - 1 - lookback):]
+        if action == "BUY":
+            extreme = min(c.low for c in window)
+            stop = extreme - buffer * atr
+            risk = entry - stop
+            target = entry + float(params["target_r"]) * risk
+        else:
+            extreme = max(c.high for c in window)
+            stop = extreme + buffer * atr
+            risk = stop - entry
+            target = entry - float(params["target_r"]) * risk
+
+    vol_note = _volume_limitation(ctx.series)
+    notes: list[str] = []
+    if vol_note:
+        notes.append(vol_note)
+
+    return Decision(
+        action=action,
+        strategy_kind=ctx.definition.kind,
+        strategy_version=ctx.definition.version,
+        regime_assessment=trend_state,
+        entry=entry,
+        stop=stop,
+        target=target,
+        parameters=dict(ctx.params),
+        window=_window(ctx.series, len(ctx.closed)),
+        evidence=Evidence(
+            observed_facts=facts,
+            calculations=_rr_calc(ctx.params) if action != "WAIT" else [],
+            interpretations=interpretations,
+            conflicting_evidence=conflicts,
+            evidence_strength=strength,
+            evidence_strength_reason=reason,
+        ),
+        limitations=[
+            "market-on-close entry assumption (backtests fill at next-bar open)",
+            "the EMA touch uses the EMA value of the touching bar (not the current EMA)",
+        ],
+        invalidation=(
+            "a close beyond the pullback extreme against the position, or "
+            "trend invalidation"
+        ),
         notes=notes,
     )
 
