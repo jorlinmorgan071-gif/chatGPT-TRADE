@@ -14,7 +14,7 @@ All deterministic and offline (stub providers; test doubles clearly named):
 
 from __future__ import annotations
 
-from datetime import UTC, datetime
+from datetime import UTC, datetime, timedelta
 from decimal import Decimal
 
 import pytest
@@ -148,14 +148,16 @@ class TestClockDrift:
                 invoke(client, alice, "demo.mission.start",
                        {"mission_id": mission["id"]})
 
+                # Absolute timestamps (never hour-mod arithmetic, which
+                # breaks across midnight): six hours ending 3h in the
+                # future, strictly increasing, all marked complete by the
+                # provider so they reach the drift guard.
                 now = datetime.now(UTC)
                 future_open = (now.replace(minute=0, second=0, microsecond=0)
-                               .replace(hour=(now.hour + 3) % 24))
+                               + timedelta(hours=3))
                 rows = []
                 for i in range(6):
-                    opened = future_open.replace(
-                        hour=(future_open.hour - 6 + i) % 24
-                    )
+                    opened = future_open - timedelta(hours=5 - i)
                     rows.append({
                         "time": opened.strftime("%Y-%m-%dT%H:00:00Z"),
                         "volume": 10, "complete": True,

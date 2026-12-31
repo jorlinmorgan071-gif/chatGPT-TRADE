@@ -54,6 +54,21 @@ Exceeded ⇒ `429 rate_limited` with `Retry-After` and
 |---|---|
 | Health | `GET /health/live` · `GET /health/ready` (200 ready/degraded, 503 not_ready, with per-component status) |
 | Auth | `GET /auth/whoami` · `POST /auth/api-keys` (admin) · `GET /auth/api-keys` · `DELETE /auth/api-keys/{key_id}` (owner/admin) · `POST /auth/sessions` (api-key only) · `GET /auth/sessions` · `DELETE /auth/sessions/{id}` |
+
+**`DELETE /auth/api-keys/{key_id}` — corrected contract (B7, Mission
+08, published for Lin and MORGÆN):** the OWNER (matching `user_id`) or
+an authorised ADMIN (`admin:users` in the effective permission set —
+full admin role, or a session minted from it) may revoke any key;
+the audit row records the acting principal. Outcomes: owner/admin ⇒
+`204` (idempotent — an already-revoked key is `204` again); a
+non-owner, non-admin principal (including an admin-role key NARROWED
+below `admin:users`) ⇒ `403` before service invocation; unknown key_id
+⇒ `404`; unauthenticated ⇒ `401`. **No principal ever receives an
+unexplained 500:** transient SQLite write-lock contention during the
+request maps to `503 unavailable` with `Retry-After: 1` (retryable;
+the same request succeeds after contention clears). The route executes
+in the request threadpool (synchronous handlers), so lock waits never
+block the event loop.
 | Users | `POST /users` (admin) · `GET /users` (admin) |
 | Conversations | `POST /conversations` · `GET /conversations` · `GET /conversations/{id}` · `POST /conversations/{id}/messages` · `GET /conversations/{id}/messages` |
 | Memories | `POST /memories` · `GET /memories?q=&kind=&tag=` · `GET /memories/export` · `GET /memories/{id}` · `PATCH /memories/{id}` · `DELETE /memories/{id}` |

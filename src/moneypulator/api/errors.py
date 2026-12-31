@@ -4,6 +4,7 @@ from __future__ import annotations
 
 from fastapi import FastAPI, Request
 from fastapi.exceptions import RequestValidationError
+from sqlalchemy.exc import OperationalError
 from starlette.exceptions import HTTPException as StarletteHTTPException
 from starlette.responses import JSONResponse
 
@@ -59,6 +60,26 @@ def install_error_handlers(app: FastAPI) -> None:
             details=exc.details,
             trace_id=request_id_var.get(),
             headers=exc.headers,
+        )
+
+    @app.exception_handler(OperationalError)
+    async def _database_busy(_: Request, exc: OperationalError) -> JSONResponse:
+        """SQLite write-lock contention (e.g. 'database is locked') is an
+        EXPECTED transient state under concurrent writers, not an internal
+        bug: surfaced as an honest retryable 503 (never a raw 500) with
+        the engine error class logged server-side only."""
+        log.warning(
+            "database busy (retryable)",
+            extra={"path": _.url.path, "exception_class": exc.__class__.__name__},
+        )
+        return _problem(
+            http_status=503,
+            code=ErrorCode.UNAVAILABLE,
+            message=(
+                "the database is busy under concurrent writes; retry shortly"
+            ),
+            trace_id=request_id_var.get(),
+            headers={"Retry-After": "1"},
         )
 
     @app.exception_handler(RequestValidationError)
