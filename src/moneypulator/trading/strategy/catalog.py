@@ -9,6 +9,7 @@ the engine enforces and explains.
 
 from __future__ import annotations
 
+from collections.abc import Mapping
 from dataclasses import dataclass, field
 from typing import Any
 
@@ -38,7 +39,7 @@ class StrategyDefinition:
     evaluation_criteria: str
     tags: list[str] = field(default_factory=list)
 
-    def merged_parameters(self, overrides: dict[str, object] | None) -> dict[str, float | int]:
+    def merged_parameters(self, overrides: Mapping[str, object] | None) -> dict[str, float | int]:
         """Defaults merged with caller overrides; bounds validated."""
         merged: dict[str, float | int] = {}
         for name, spec in self.parameters.items():

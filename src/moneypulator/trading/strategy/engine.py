@@ -14,7 +14,7 @@ the two assumptions are stated so they cannot be conflated.
 
 from __future__ import annotations
 
-from collections.abc import Callable
+from collections.abc import Callable, Mapping
 from dataclasses import dataclass
 from typing import Any
 
@@ -57,7 +57,7 @@ def _volume_limitation(series: CandleSeries) -> str | None:
 
 
 def evaluate_strategy(kind: str, series: CandleSeries,
-                      overrides: dict[str, object] | None = None) -> Decision:
+                      overrides: Mapping[str, object] | None = None) -> Decision:
     """Evaluate one catalog strategy over a validated candle series."""
     definition = get_definition(kind)
     params = definition.merged_parameters(overrides)

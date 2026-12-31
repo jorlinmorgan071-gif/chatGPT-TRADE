@@ -30,6 +30,11 @@ platform schema).
 
 ### Path A (recommended): register tools + agents in-process
 
+**DELIVERED on branch `agent/zhimski-intelligence`** — 19 trading tools
+(`math.*`, `ta.*`, `strategy.*`, `backtest.run`, `risk.sizing`), the
+`zhimski-quant` agent (capabilities `strategy` + `backtesting`) and the
+`strategy_research` workflow. Full contract: `docs/trading-intelligence.md`.
+
 1. Implement each capability as a `Tool[YourInputModel]` (see
    `docs/tool-contract.md` for the full pipeline the registry enforces).
    Suggested names: `ta.rsi`, `ta.macd`, `ta.atr`, `strategy.register`,

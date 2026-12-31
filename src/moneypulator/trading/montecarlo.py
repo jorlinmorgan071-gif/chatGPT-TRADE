@@ -10,6 +10,7 @@ are labelled accordingly and are never used as default sizing inputs (see
 from __future__ import annotations
 
 import math
+from collections.abc import Sequence
 from decimal import Decimal
 from random import Random
 
@@ -21,7 +22,7 @@ _MIN_ITERATIONS = 100
 _MAX_ITERATIONS = 20_000
 
 
-def bootstrap_equity(initial_equity: Decimal | float, pnls: list[Decimal | float],
+def bootstrap_equity(initial_equity: Decimal | float, pnls: Sequence[Decimal | float],
                       *, iterations: int = 2000, seed: int = 7,
                       percentiles: tuple[int, ...] = (5, 25, 50, 75, 95)) -> dict[str, object]:
     """Bootstrap-resample the observed trade sequence and compound each draw.

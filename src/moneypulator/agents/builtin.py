@@ -12,6 +12,7 @@ from typing import TYPE_CHECKING, Any
 
 from ..tools.types import ToolContext
 from .types import AgentCapability, AgentDefinition
+from .zhimski import ZhimskiQuantAgent
 
 if TYPE_CHECKING:
     from ..tools.registry import ToolRegistry
@@ -77,3 +78,5 @@ def register_builtin_agents(registry, tools: ToolRegistry) -> None:
     registry.register(analyst.definition, client=analyst, builtin=True)
     archivist = ArchivistAgent(tools)
     registry.register(archivist.definition, client=archivist, builtin=True)
+    zhimski = ZhimskiQuantAgent(tools)
+    registry.register(zhimski.definition, client=zhimski, builtin=True)

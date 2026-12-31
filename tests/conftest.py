@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+from datetime import datetime, timedelta
+
 import pytest
 from fastapi.testclient import TestClient
 
@@ -106,6 +108,41 @@ def usdjpy_spec(**overrides) -> dict:
     }
     spec.update(overrides)
     return spec
+
+
+def seg(a: float, b: float, steps: int) -> list[float]:
+    """Linear close path from a to b (exclusive of a, inclusive of b)."""
+    return [a + (b - a) * (i + 1) / steps for i in range(steps)]
+
+
+def candle_dicts(closes: list[float], *, wick: float = 0.05,
+                 volumes: float | None = 100.0,
+                 complete_last: bool = True) -> list[dict]:
+    """Candle JSON payloads with midpoint opens (deterministic test paths)."""
+    base = datetime(2024, 1, 1)
+    out: list[dict] = []
+    prev = closes[0]
+    for i, close in enumerate(closes):
+        opened = round((prev + close) / 2, 6)
+        out.append({
+            "opened_at": (base + timedelta(hours=i)).isoformat(),
+            "open": opened,
+            "high": round(max(opened, close) + wick, 6),
+            "low": round(min(opened, close) - wick, 6),
+            "close": close,
+            "volume": volumes,
+            "complete": complete_last or i < len(closes) - 1,
+        })
+        prev = close
+    return out
+
+
+UP_CLOSES = (
+    seg(10.0, 11.0, 10) + seg(11.0, 10.4, 6)
+    + seg(10.4, 11.5, 11) + seg(11.5, 11.0, 5)
+    + seg(11.0, 12.0, 10) + seg(12.0, 11.6, 4)
+    + seg(11.6, 12.4, 20) + seg(12.4, 12.5, 5)
+)
 
 
 @pytest.fixture()
