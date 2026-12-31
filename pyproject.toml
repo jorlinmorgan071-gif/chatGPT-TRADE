@@ -25,6 +25,13 @@ dev = [
     "ruff>=0.4",
     "mypy>=1.10",
 ]
+# Optional feature seams: install to enable chart OCR (tesseract binary also
+# required on the system) and XLSX dataset import. Without them the
+# chart.analyze / dataset.xlsx tools honestly report UNCONFIGURED.
+intake = [
+    "pytesseract>=0.3",
+    "openpyxl>=3.1",
+]
 
 [project.scripts]
 moneypulator = "moneypulator.__main__:main"
