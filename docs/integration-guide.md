@@ -218,11 +218,14 @@ apply to the side-aware position ledger exactly once (realised P&L with
 instrument-spec conversion, position flips, commission debits). Every
 account/order/fill/event/view is labelled SIMULATED; fill status is the
 distinct `paper_simulated_fill` — never "broker-confirmed". The EXTERNAL
-`BROKER_ADAPTERS` registry stays separate and EMPTY; HFM/FxPro research
-(official sites, 2026-12): automation is via MT terminals / cTrader
-Automate; no official public/demo REST API is documented for either —
-the external seam stays honestly `unavailable` with that exact
-prerequisite recorded. The Binance market-data driver remains read-only
+`BROKER_ADAPTERS` registry stays separate and EMPTY; the broker
+research was RE-VERIFIED from official primary sources on 2026-12-31
+(see `docs/broker-research.md`): HFM and FxPro document no first-party
+public REST API (MT terminals / cTrader Automate only), OANDA's REST-v20
+has a genuine practice environment and is the recommended first verified
+target should demo execution move beyond the internal simulator, IBKR
+has official TWS/Web/FIX APIs — each entry records its exact
+credential prerequisites. The Binance market-data driver remains read-only
 and is never used as a broker. **Real-money operations are forbidden in
 this scope**: the `real:trade` permission is runtime-gated off by
 configuration; do not build against it in this milestone.
