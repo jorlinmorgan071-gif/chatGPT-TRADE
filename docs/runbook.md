@@ -118,6 +118,25 @@ the environment's z-ai CLI (chat: glm-4-plus, vision: glm-5.3-flash).
 - Agent turns: POST /api/v1/ai/conversations/{id}/agent-turn (201)
   runs plan -> specialists -> tools -> evidence-aware answer with
   per-user concurrency limits (429 above the configured cap).
+- Circuit breaker: consecutive model failures (threshold 3, see env
+  table) open a per-model circuit for a bounded cooldown - rate-limited
+  models get the longer observed backoff. Open circuits are skipped by
+  routing; GET /api/v1/ai/models shows circuit_state, last_error_code
+  and last_success_at per model.
+- Active probes (recovery): POST /api/v1/ai/probe runs ONE minimal
+  real request per provider, server-side cooldown-bounded (300s
+  default) - within the window the cached result returns and NO quota
+  is consumed. Probe success closes circuits, failures open them with
+  classified codes.
+- Stale roster: models not live-verified within the configured window
+  show stale: true in the roster view - staleness never blocks routing,
+  it flags verification debt.
+- Capability negotiation: task kinds (planner, tool_calling, vision,
+  long_context, document_synthesis) are negotiated BEFORE any provider
+  call; unsatisfiable tasks fail fast with the typed
+  ai_capability_unavailable error whose details carry the sanctioned
+  fallback (local extraction / deterministic tools - never a paid
+  model).
 
 ## File intake (Mission 04)
 
@@ -146,12 +165,50 @@ and concurrent cross-session writes are verified against real
 PostgreSQL by tests/test_postgres.py (opt-in via
 pip install pgserver "psycopg[binary]").
 
+## Metrics and traces
+
+GET /api/v1/metrics (TOOLS_READ) reports per-process structured
+metrics: AI provider attempts/outcomes/latency per model, model
+selections, tool executions/failures per tool, and (worker process)
+queue depth by state + oldest queued job age (worker lag). Counts and
+timings only - never user content, prompts or secrets. Trace
+correlation: request_id/trace_id propagate through API -> agent turns
+-> tool executions -> ai_turns -> events; agent-turn responses return
+trace_ids[].
+
+## Worker: executable vs DEPLOYED (honest operation boundary)
+
+`moneypulator-worker` is the worker EXECUTABLE; nothing in this
+repository deploys or supervises it. A worker that is not running
+means queued jobs stay queued - the API stays honest about it (job
+status `queued`, health `mission_queue` reports depth). Overnight
+autonomy requires a persistent deployment (systemd/supervisor/container
+with restart policy) AND observed heartbeats: each held job shows
+`leased_by` + `lease_expires_at`, and the worker's polls are visible
+in its metrics (`worker.polls` gauge increments per cycle) and its
+JSON logs. Example systemd unit (DOCUMENTED EXAMPLE - not a claim of
+deployment):
+
+    [Unit]
+    Description=Moneypulator mission worker
+    After=network.target
+    [Service]
+    ExecStart=/opt/moneypulator/.venv/bin/moneypulator-worker
+    Environment=MONEYPULATOR_DATABASE_URL=postgresql://...
+    Restart=always
+    RestartSec=5
+    [Install]
+    WantedBy=multi-user.target
+
 ## Incident response quick reference
 
 | Symptom | First response |
 |---|---|
 | Health freezes under load | confirm the M04 deadlock fix is deployed (sync routes + committing writes); tests/test_concurrency.py must pass |
 | ai_provider_failure bursts | check ai_providers in /health/ready; provider may be rate-limiting or down - turns fail honestly |
+| model circuit stuck open | GET /api/v1/ai/models shows circuit_state; wait out the cooldown or POST /api/v1/ai/probe?force=true to trial recovery now |
+| `ai_capability_unavailable` on agent turns | no free model satisfies the task kind (e.g. long_context with unverified windows) - the typed error names the sanctioned local fallback |
+| worker seems idle | check /api/v1/metrics worker gauges + job leased_by/lease_expires_at; a `queued` job with no lease means NO worker process is deployed - start one (see the systemd example) |
 | Agent turns 429 for one user | per-user concurrency cap reached; finish in-flight turns first |
 | File upload 422 signature mismatch | content does not match its declared type - by design |
 | tool_budget_exhausted in answers | specialist exceeded its per-turn tool budget; the partial failure is already exposed in the response |

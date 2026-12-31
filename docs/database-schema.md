@@ -3,7 +3,12 @@
 Default engine: SQLite (WAL, foreign keys ON, busy timeout 5 s). Any
 SQLAlchemy URL works — money uses `Numeric(20, 8)`, never floats. The schema
 lives in `src/moneypulator/db/models.py` and is created exclusively by
-Alembic migration `7ea7be7dc5ee` (initial platform schema). A test enforces
+Alembic migration chain `7ea7be7dc5ee` → `fdd0a4f2b791` →
+`1c9198287f6e` → `f9897e0e42ab` → `ffc887dbbea6` (ai_turns +
+stored_files) → `a7c94e2bd301` (widen stored_files.mime_type to 255 -
+found by the Mission 05 PostgreSQL suite: OOXML mime types exceed
+String(64), which SQLite never enforces but PostgreSQL does).
+A test enforces
 that the migrated database equals the models.
 
 ## Identity and security

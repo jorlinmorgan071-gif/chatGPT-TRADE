@@ -41,6 +41,11 @@ invalid configuration refuses to boot with a precise error.
 | `MONEYPULATOR_AI_MAX_TOOL_CALLS_PER_TURN` | `6` | Per-specialist tool-call budget per turn. |
 | `MONEYPULATOR_AI_MAX_PARALLEL_AGENTS` | `4` | Bound on parallel specialists per turn. |
 | `MONEYPULATOR_AI_PER_USER_CONCURRENCY` | `2` | Concurrent agent turns per user (429 above). |
+| `MONEYPULATOR_AI_CIRCUIT_FAILURE_THRESHOLD` | `3` | Consecutive failures before a model's circuit opens. |
+| `MONEYPULATOR_AI_CIRCUIT_OPEN_SECONDS` | `60` | Cooldown for a generic-failure open circuit. |
+| `MONEYPULATOR_AI_RATE_LIMIT_COOLDOWN_SECONDS` | `120` | Longer observed backoff for rate-limited models (no official reset window is documented). |
+| `MONEYPULATOR_AI_PROBE_COOLDOWN_SECONDS` | `300` | Minimum seconds between ACTIVE provider probes (quota protection; `force=true` bypasses for operators). |
+| `MONEYPULATOR_AI_ROSTER_STALE_DAYS` | `30` | Roster entries not live-verified for this many days show `stale: true`. |
 | `MONEYPULATOR_FILES_ROOT` | `/tmp/moneypulator-files` | Secure file-intake storage root (per-user dirs, random keys). |
 | `MONEYPULATOR_FILES_MAX_BYTES` | `10485760` | Upload size limit (10 MiB). |
 | `MONEYPULATOR_FILES_MAX_PAGES` | `200` | PDF page limit at extraction. |
