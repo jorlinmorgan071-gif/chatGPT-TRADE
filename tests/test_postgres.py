@@ -329,6 +329,31 @@ class TestPostgreSQLAIAndFiles:
             t.join(timeout=60)
         assert errors == []
 
+    def test_clean_upgrade_yields_exactly_one_intended_head(self, pg_url):
+        """Acceptance (Mission 06): a clean PostgreSQL upgrade ends at
+        the ONE intended head for the integration candidate, and the
+        database's alembic_version equals it."""
+        from alembic import command
+        from alembic.script import ScriptDirectory
+        from sqlalchemy import text
+
+        from moneypulator.db.session import build_engine
+
+        cfg = _alembic_config()
+        cfg.attributes["db_url"] = pg_url
+        command.upgrade(cfg, "head")
+
+        script = ScriptDirectory.from_config(cfg)
+        heads = script.get_heads()
+        assert heads == ["a7c94e2bd301"], (
+            f"migration graph must have exactly one intended head, got {heads}"
+        )
+        engine = build_engine(pg_url)
+        with engine.connect() as conn:
+            version = conn.execute(text("SELECT version_num FROM alembic_version"))
+            assert [row[0] for row in version] == ["a7c94e2bd301"]
+        engine.dispose()
+
     def test_upgrade_from_previous_supported_schema_and_back(
         self, pg_url
     ):
