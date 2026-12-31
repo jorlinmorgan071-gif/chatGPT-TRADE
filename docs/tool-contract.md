@@ -78,6 +78,28 @@ Rules:
 | `market.quote` | unconfigured (no provider) / unavailable (no driver) | `market:read` | Provider seam reserved for Eurelia; refuses to serve otherwise. |
 | `market.candles` | same | `market:read` | Same policy as `market.quote`. |
 
+### Zhimski trading-intelligence tools (branch `agent/zhimski-intelligence`)
+
+All deterministic and operational; see `docs/trading-intelligence.md` for
+formulas, assumptions and limitations. Money math is Decimal-based.
+
+| Tool | Permissions | Notes |
+|---|---|---|
+| `math.pips` | `tools:invoke` | Pip/tick distance and value; requires full contract metadata. |
+| `math.trade` | `tools:invoke` | Single-trade arithmetic: P&L, RR, notional, margin, costs. |
+| `math.stats` | `tools:invoke` | Performance statistics; minimum-sample enforced, undefined -> null + reason. |
+| `math.montecarlo` | `tools:invoke` | Seeded, reproducible bootstrap; projection, not measurement. |
+| `math.kelly` | `tools:invoke` | Capped, labelled assumption-sensitive; never a default sizing input. |
+| `risk.sizing` | `tools:invoke` | Volume from equity + risk% + stop distance, snapped DOWN to the lot grid. |
+| `ta.ohlcv` | `tools:invoke` | Candle series validation with honest quality issues. |
+| `ta.sma` / `ta.ema` / `ta.rsi` / `ta.macd` / `ta.bollinger` / `ta.atr` | `tools:invoke` | Causal indicators over closed candles; warmup values are null. |
+| `ta.structure` | `tools:invoke` | Swings, trend, zones, breakout/retest, regimes, optional MTF. |
+| `ta.fibonacci` | `tools:invoke` | Retracement/extensions with explicit or auto anchors. |
+| `strategy.list` | `tools:invoke` | Versioned catalog descriptors. |
+| `strategy.evaluate` | `tools:invoke` | BUY/SELL/WAIT with separated evidence classes. |
+| `strategy.register` | `tools:invoke`, `demo:trade` | Persists to the `strategies` table (user-scoped). |
+| `backtest.run` | `tools:invoke`, `demo:trade` | No-look-ahead backtest; optional walk-forward, sweep, IS/OOS, persistence. |
+
 ## HTTP surface
 
 | Method & path | Permission |

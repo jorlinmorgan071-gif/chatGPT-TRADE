@@ -13,6 +13,7 @@ from .calculator import CalculatorTool
 from .clock import ClockTool
 from .market_data import MarketCandlesTool, MarketQuoteTool
 from .memory_tools import MemoryNoteTool, MemoryRecallTool
+from .trading import register_trading_tools
 
 
 def register_builtin_tools(registry: ToolRegistry, settings: Settings) -> None:
@@ -22,3 +23,4 @@ def register_builtin_tools(registry: ToolRegistry, settings: Settings) -> None:
     registry.register(MemoryNoteTool())
     registry.register(MarketQuoteTool(settings))
     registry.register(MarketCandlesTool(settings))
+    register_trading_tools(registry, settings)

@@ -40,7 +40,7 @@ Part 9).
 | `logging` | JSON lines to stdout; request/trace correlation via contextvars; sensitive keys redacted. |
 | `errors` | Central `AppError` taxonomy with stable codes; every failure maps to one problem envelope. |
 | `db` | 22-table schema covering identity, memory, orchestration, events, audit, notifications and the trading domain; SQLite hardened (WAL, FKs on, busy timeout). |
-| `events` | Closed event-name catalogue, Pydantic-validated envelopes, in-process bus with subscriber isolation, transactional persistence, user notification fan-out. |
+| `events` | Closed event-name catalogue, Pydantic-validated envelopes, in-process bus with subscriber isolation, transactional persistence, user notification fan-out. | Zhimski addition: the `zhimski-quant` agent emits the catalogue's `ANALYSIS_COMPLETED` (producer `agent:zhimski-quant`) on analysis dispatches; no new event names were needed.
 | `security` | API keys and sessions (hash-only storage), fail-closed authentication, roles/permissions/scopes, independent-transaction audit trail, token-bucket rate limiting, bootstrap admin. |
 | `memory` | User-isolated conversations, messages and long-term memories (inspect/correct/delete/export). |
 | `tools` | Registry enforcing validation → permission → honest-status → timeout → recording; built-in deterministic tools. |
