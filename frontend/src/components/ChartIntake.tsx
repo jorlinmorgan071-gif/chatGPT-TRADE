@@ -86,13 +86,38 @@ export function ChartIntakePanel() {
         </div>
       )}
 
-      <div style={{ marginTop: "var(--space-4)" }}>
+      <div style={{ marginTop: "var(--space-4)", display: "flex", flexDirection: "column", gap: "var(--space-3)" }}>
         <UnavailableBanner title="Chart analysis not connected">
-          The platform has no chart-image analysis service yet (not part of
-          Mission 01). Your file stays in this browser — it is not uploaded.
-          When the analysis endpoint ships, this panel will submit the
-          validated image to it and render real results.
+          The platform has no chart-image analysis service — there is no
+          upload or vision endpoint in the API. Your file stays in this
+          browser; it is not uploaded, and no values are extracted or
+          invented. Prerequisite: a real backend contract (image upload +
+          analysis with instrument/timeframe/levels as <em>unconfirmed
+          candidates</em> until verified against market data).
         </UnavailableBanner>
+
+        <details className="quality-guide">
+          <summary className="faint" style={{ cursor: "pointer" }}>
+            How to prepare a screenshot for analysis (for when the service
+            ships)
+          </summary>
+          <ul className="faint" style={{ margin: "var(--space-3) 0 0", paddingLeft: "1.1rem" }}>
+            <li>capture the full chart area — <strong>cropped axes cannot be read</strong></li>
+            <li>keep the <strong>symbol and timeframe visible</strong> in the frame</li>
+            <li>use a sharp, high-resolution capture — <strong>blurry or low-resolution images hide labels</strong></li>
+            <li>make sure the <strong>price scale is not hidden or clipped</strong></li>
+            <li>avoid dense indicator panels overlapping price — <strong>overlays obscure the candles</strong></li>
+            <li>include <strong>enough candles</strong> for structure (a handful of bars is not analysable)</li>
+          </ul>
+          <p className="faint" style={{ marginTop: "var(--space-2)" }}>
+            These are exactly the warnings a real analysis service would
+            return (blurry, low resolution, cropped axes, hidden timeframe,
+            unreadable labels, overlays, too few candles). They are listed
+            as preparation guidance only — no analysis is performed here,
+            and any instrument/timeframe/levels would remain unconfirmed
+            candidates until verified against real market data.
+          </p>
+        </details>
       </div>
     </section>
   );

@@ -545,3 +545,10 @@ svg:focus-visible {
   outline-offset: 2px;
   border-radius: var(--radius-md);
 }
+
+.quality-guide {
+  border: 1px solid var(--line);
+  border-radius: var(--radius-md);
+  padding: var(--space-3);
+  background: var(--bg-inset);
+}

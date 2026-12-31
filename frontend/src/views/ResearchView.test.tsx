@@ -257,3 +257,36 @@ describe("ResearchView", () => {
     expect(screen.getByLabelText("Tick size")).toBeInTheDocument();
   });
 });
+
+describe("ResearchView honest unavailable states (Mission 04 §2-§3)", () => {
+  it("states chart analysis unavailability with the exact prerequisite", async () => {
+    renderWithProviders(<ResearchView />);
+    await waitFor(() =>
+      expect(screen.getByText("Chart analysis not connected")).toBeInTheDocument(),
+    );
+    expect(screen.getByText(/no upload or vision endpoint/i)).toBeInTheDocument();
+    expect(screen.getByText(/not uploaded/i)).toBeInTheDocument();
+  });
+
+  it("lists the real quality-warning categories as preparation guidance", async () => {
+    renderWithProviders(<ResearchView />);
+    await waitFor(() =>
+      expect(screen.getByText(/How to prepare a screenshot/i)).toBeInTheDocument(),
+    );
+    expect(screen.getByText(/cropped axes cannot be read/i)).toBeInTheDocument();
+    expect(screen.getByText(/symbol and timeframe visible/i)).toBeInTheDocument();
+    expect(screen.getAllByText(/too few candles|not analysable/i).length).toBeGreaterThan(0);
+  });
+
+  it("states document reading unavailability without any upload UI", async () => {
+    renderWithProviders(<ResearchView />);
+    await waitFor(() =>
+      expect(screen.getByText("Document reading is not available")).toBeInTheDocument(),
+    );
+    expect(screen.getByText(/no document-processing contracts/i)).toBeInTheDocument();
+    expect(screen.getByText(/never uploaded or routed/i)).toBeInTheDocument();
+    // No file input for documents exists (only the chart screenshot one).
+    const fileInputs = document.querySelectorAll('input[type="file"]');
+    expect(fileInputs.length).toBe(1); // chart screenshot only
+  });
+});

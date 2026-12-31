@@ -6,10 +6,16 @@ real platform API (`/api/v1`, see `docs/api-conventions.md` and
 `/openapi.json`). Every active control in this app performs a real API
 call; every unavailable capability is displayed as exactly that.
 
-**Mission 03** integrates the workstation with the real platform stack:
+**Mission 03** integrated the workstation with the real platform stack:
 Binance market data (through the platform's provider), Zhimski strategy
 research with separated evidence, Eurelia price alerts, and explicitly
 simulated paper accounts/missions.
+
+**Mission 04** made it a coherent conversational multi-agent workspace:
+agent activity timelines, the live agent registry, background research
+jobs on the worker queue (progress/cancel/retries), keyboard- and
+touch-operable charts with local drawing drafts, battery-aware polling,
+and WCAG-verified contrast in both themes.
 
 Stack: React 18 · TypeScript · Vite · Vitest + Testing Library. No UI
 framework — a hand-rolled design system (`src/styles/`) keeps the surface
@@ -28,7 +34,7 @@ npm run lint           # eslint on src
 npm run typecheck      # tsc --noEmit
 npm run test           # vitest run (unit/integration, jsdom)
 npm run e2e            # boots the REAL backend + dev server + a local
-                       # deterministic Binance-shaped mirror and drives 29
+                       # deterministic Binance-shaped mirror and drives 34
                        # steps through chromium (needs `npx playwright
                        # install chromium` once, and the backend installed:
                        # pip install -e ".[dev]" from the repo root). Market
@@ -51,13 +57,15 @@ src/
   state/      SessionProvider (auth lifecycle), notification polling,
               UI preferences (the only localStorage data)
   views/      one view per destination: conversation (notes / math /
-              strategy research), market (health, candles, quote, price
-              alerts), research (catalog -> strategy_research), paper
-              (SIMULATED accounts/missions/risk), missions (+ async jobs),
-              memory, notifications, system, settings, login
-  components/ candle chart (SVG, zoom/pan/crosshair), evidence card,
-              research result card, risk calculator, chart intake,
-              error banners, modal, chips
+              strategy research / background jobs), market (health,
+              candles, quote, price alerts), research (catalog ->
+              strategy_research, chart intake + documents honest states),
+              paper (SIMULATED accounts/missions/risk), missions (+
+              async jobs), memory, notifications, system, settings, login
+  components/ candle chart (SVG: zoom/pan/pinch/crosshair/keyboard,
+              local drawings), agent timeline, agents panel, job tracker,
+              inference notice, evidence card, research result card,
+              risk calculator, chart intake, error banners, modal, chips
   styles/     design tokens (dark-first + light), base primitives, shell
 e2e/          smoke.mjs — 29-step end-to-end path against the real
               platform + local Binance-shaped mirror
@@ -124,6 +132,12 @@ so the UI never fabricates an assistant reply. Instead:
 | Conversation create/list/open, message persistence, history restore | implemented and tested |
 | Math research missions (`research_question`) | implemented and tested |
 | Strategy research missions (`strategy_research`): catalog, candles fetch, evidence card, backtest, levels | implemented and tested (unit + real-backend E2E) |
+| Background research jobs (worker queue: enqueue, poll, cancel, retries, failure history) | implemented and tested |
+| Agent activity timeline (tasks, agents, tools, statuses, retries) + live agent registry | implemented and tested |
+| Chart keyboard operation, pinch-zoom, local drawing drafts (level/trendline) | implemented and tested — drawings are tab-local drafts, honestly labelled, never synced |
+| Battery-aware polling (pauses when the tab is hidden) | implemented and tested |
+| WCAG contrast (both themes) | verified by test (light-theme faint text fixed 3.63→5.26) |
+| Conversational AI replies | **not implemented — no platform LLM API exists**; honest notice with integration seam, never a fabricated reply |
 | Market provider health (provider, state, circuit breaker, clock drift) | implemented and tested — honestly labelled REST polling, never a stream |
 | Candle chart from real `market.candles` (zoom/pan/crosshair, forming-candle marker) | implemented and tested |
 | Bid/ask/mid/spread from real `market.quote` | implemented and tested |
@@ -138,7 +152,8 @@ so the UI never fabricates an assistant reply. Instead:
 | Sessions/API-key management in settings | implemented and tested |
 | Risk calculator via `math.evaluate` | implemented and tested |
 | Order submission (paper or real) | **not available**: the platform ships no demo broker driver (`BROKER_ADAPTERS` is empty) and real-money trading is forbidden — no order controls exist in this app |
-| Chart screenshot analysis | interface only — local validation + preview; no backend analysis endpoint exists |
+| Chart screenshot analysis | interface only — local validation + preview + quality-preparation guidance; no backend analysis endpoint exists |
+| Document reading (PDF/TXT/MD/DOCX/CSV/XLSX) | **intentionally unavailable** — no backend contracts; explicit prerequisite stated, nothing uploaded |
 | Conversational LLM replies | **not implemented** (platform has none) — stated plainly |
 | Google OIDC | **not implemented** (reserved in platform schema) — no fake button |
 | Live market streaming | **does not exist** — the platform polls REST; every surface says so |
@@ -146,21 +161,26 @@ so the UI never fabricates an assistant reply. Instead:
 
 ## Testing
 
-- 92 unit/integration tests (Vitest + Testing Library) cover the API
+- 134 unit/integration tests (Vitest + Testing Library) cover the API
   client (envelope handling, request serialization), session lifecycle,
-  conversation lifecycle incl. math and strategy mission runs and failure
-  paths, chart geometry math, candle-chart interaction, evidence-card
-  honesty (including the verbatim no-probability note), market/research/
-  paper views, memory CRUD with confirmations, navigation routing and
-  keyboard accessibility, and API-failure rendering.
+  conversation lifecycle incl. math, strategy and background-job runs
+  and failure paths, chart geometry math (incl. pinch factor and price
+  round-trip), candle-chart interaction (keyboard, drawings, provenance),
+  agent timeline/registry, evidence-card honesty (verbatim
+  no-probability note), market/research/paper views, memory CRUD,
+  honest unavailable states, WCAG contrast verification for both themes,
+  navigation routing and keyboard accessibility, and API-failure
+  rendering.
 - The E2E smoke drives the real app in real chromium against the real
   backend (real migrations, real tools/workflows) with market data
   through the real provider code path backed by a local deterministic
-  Binance-shaped mirror: 29 steps across login, conversation, market,
-  alerts, research, paper lifecycle, notifications, mobile-responsive
-  layout, reload persistence and sign-out. Live-Binance variants of the
-  platform tests exist behind `MONEYPULATOR_LIVE_TESTS=1` (not runnable
-  from this sandbox: its shared IP is currently banned by Binance).
+  Binance-shaped mirror: 34 steps across login, conversation, market,
+  alerts, research, paper lifecycle, notifications, chart drawing +
+  keyboard operation, 390×844 and 360×640 viewports, reduced-motion
+  emulation, reload persistence and sign-out. Live-Binance variants of
+  the platform tests exist behind `MONEYPULATOR_LIVE_TESTS=1` (not
+  runnable from this sandbox: its shared IP is currently banned by
+  Binance).
 - Accessibility: semantic landmarks, focus-visible styles, keyboard
   operation, Escape-to-close modals with focus moved to the first form
   field (never a button), `prefers-reduced-motion` + in-app override,
