@@ -1,4 +1,4 @@
-# Zhimski Trading Intelligence (Mission 02)
+# Zhimski Trading Intelligence (Missions 02 + 03)
 
 Branch `agent/zhimski-intelligence`. This document is the engineering
 contract for the trading-intelligence layer: what is implemented, how it
@@ -25,6 +25,11 @@ end.
 | Market-data fetching / live feeds / broker adapters | **not implemented** (Eurelia's scope) |
 | Harmonic patterns, Elliott Wave | **not implemented** (optional per directive) |
 | Parameter optimisation inside walk-forward | **not implemented** (v1 measures fixed-parameter stability) |
+| ZhimskiStrategyEngine (Eurelia StrategyEngine protocol) | implemented and tested (Mission 03) |
+| Forward observation/evaluation engine + statistics | implemented and tested (Mission 03) |
+| Backtest fast path (exact, parity-tested) | implemented and tested (Mission 03) |
+| Volatility-scaled (ATR) spread/slippage costs | implemented and tested (Mission 03) |
+| Probability calibration | **not implemented** — the exact evidence needed is listed below |
 
 ## Precision policy
 
@@ -185,3 +190,89 @@ in-sample selection.
 - Supply/demand zones use the simplified base+impulse definition.
 - Walk-forward measures fixed-parameter stability, not optimisation bias.
 - Kelly/Monte Carlo projections are assumption-sensitive by construction.
+
+
+---
+
+# Mission 03 additions
+
+## StrategyEngine adapter (Eurelia's demo-mission seam)
+
+`src/moneypulator/trading/strategy/adapter.py` implements Eurelia's
+`StrategyEngine` protocol exactly (`trading/missions.py`):
+
+- `ZhimskiStrategyEngine.evaluate(mission_config, observations)` maps the
+  mission config (strict `EngineConfig`: instrument, canonical timeframe,
+  allowlist, per-strategy params, window bounds, freshness, risk inputs)
+  onto the Zhimski engines and returns a `StrategyEvaluation`.
+- The candle window loads from the platform's PERSISTED normalized
+  observations (Eurelia's seam) through a read-only session factory
+  (NullPool: zero open connections between evaluations). Zhimski never
+  queries providers and never fabricates data.
+- Decision mapping: strategy BUY/SELL -> `buy`/`sell` ONLY with a real
+  computed quantity (instrument contract metadata + demo-account equity,
+  currency-matched); WAIT -> `hold`; invalid config -> `pause_mission`;
+  insufficient/stale/malformed data -> `hold` with the exact reason.
+- Selection is deterministic with a trace: catalog order over the
+  allowlist, regime fit checked per candidate, first actionable signal
+  wins; no historical-performance consultation.
+- Registration hook: `register_zhimski_strategy_engine(engines,
+  session_factory=...)`. Wired today in `register_trading_tools` (every
+  platform build registers it under the name `zhimski`); Eurelia may call
+  the same hook from their own wiring - it imports nothing from the tools
+  layer (no circular dependency).
+
+## Forward observation and evaluation
+
+`src/moneypulator/trading/forward/` — pre-registered decisions evaluated at
+their horizons, strictly separate from backtests and paper execution.
+
+- Records are append-only and immutable (`forward_decisions`); no mutable
+  status column - pending-vs-evaluated derives from evaluation presence.
+- Evaluation uses ONLY observations strictly after the decision time and
+  within the pre-registered horizon; the horizon guard rejects early
+  evaluation; a unique constraint makes evaluation idempotent (repeated
+  worker ticks are visible no-ops, never double evaluations).
+- BUY/SELL scenarios walk closed candles stop-before-target (pessimistic,
+  matching the backtest engine). Outcomes: target_hit / invalidated /
+  neither / unevaluable. WAIT is an abstention baseline (hypothetical
+  long/short excursions only) and is NEVER counted as a trade.
+- MFE/MAE in price and percent until the terminal event; elapsed bars and
+  seconds; the used observation range is recorded for audit. The pure
+  `evaluate_scenario` function gives deterministic replay.
+- Statistics group by strategy/version, instrument, timeframe and regime:
+  raw hit rate with a Wilson 95% interval, small-sample warnings (<30),
+  WAIT kept separate, and an explicit disclaimer that neither the hit rate
+  nor the interval is a calibrated probability.
+- Tools: `forward.observe` / `forward.evaluate` / `forward.stats` /
+  `forward.export` (observe/evaluate: `tools:invoke` + `demo:trade`;
+  stats/export read-only: `tools:invoke`).
+
+## Backtest fast path and cost expansion
+
+- `BacktestConfig.fast_path` (default true) precomputes the full-series
+  structure inputs once; decisions are bit-identical to the reference path
+  (per-prefix parity tests cover all prefixes x strategies x fixtures).
+  Measured on 600 candles: 0.73s -> 0.26s.
+- `CostModel` gains `spread_atr_fraction` / `slippage_atr_fraction`:
+  volatility-scaled spread/slippage using the fill-bar ATR (documented
+  proxy, period 14). Every result carries a `cost_model` decomposition and
+  the assumptions text names the scaling. No order-book depth or partial
+  fills are modelled anywhere.
+- Trades record the regime assessment at decision time; results carry
+  `regime_splits` (counts, wins, P&L per regime) with small-sample
+  warnings - a robustness view, not an optimisation picker.
+- `strategy.evaluate` outputs include a `freshness` block (age of the last
+  closed candle at evaluation time).
+
+## Evidence needed before any probability calibration
+
+No probability claims are made anywhere. Before any future calibration
+could be honest, this evidence is required and is currently absent:
+(1) a forward-decision corpus large enough per strategy/version/regime
+(>= 100 resolved scenarios per group minimum); (2) a defined calibration
+methodology (e.g. Platt/binomial with pinned parameters and code);
+(3) out-of-sample validation of the calibration itself with reported
+calibration metrics (reliability/ECE, per-bin counts); (4) documented
+sample limitations and version pinning; (5) a review sign-off. Until all
+five exist, outputs carry qualitative evidence strength only.

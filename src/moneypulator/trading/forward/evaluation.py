@@ -395,17 +395,23 @@ def evaluate_pending(
     loader: ObservationLoader = default_observation_loader,
     limit: int = 100,
 ) -> list[dict[str, Any]]:
-    """Evaluate every pending decision whose horizon has elapsed (idempotent)."""
+    """Evaluate every decision whose horizon has elapsed (idempotent).
+
+    Decisions at their horizon that were already evaluated are reported as
+    explicit ``already_evaluated`` entries so a repeated worker tick is a
+    visible no-op, never a double evaluation.
+    """
     from ...db.models import ForwardDecisionRow, ForwardEvaluationRow
 
     now = now or utcnow()
-    evaluated_ids = set(
-        session.scalars(
-            select(ForwardEvaluationRow.decision_id).where(
+    existing = {
+        row.decision_id: row
+        for row in session.scalars(
+            select(ForwardEvaluationRow).where(
                 ForwardEvaluationRow.user_id == user_id
             )
         )
-    )
+    }
     rows = list(
         session.scalars(
             select(ForwardDecisionRow)
@@ -419,7 +425,15 @@ def evaluate_pending(
     )
     results = []
     for row in rows:
-        if row.id in evaluated_ids:
+        evaluation = existing.get(row.id)
+        if evaluation is not None:
+            results.append({
+                "decision_id": row.id,
+                "already_evaluated": True,
+                "outcome": evaluation.outcome,
+                "evaluation_id": evaluation.id,
+                "evaluated_at": evaluation.evaluated_at.isoformat(),
+            })
             continue
         results.append(evaluate_forward_decision(
             session, user_id=user_id, row=row, now=now, loader=loader

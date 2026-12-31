@@ -55,6 +55,11 @@ Requirements: `pip install -e ".[dev]"`. Python 3.12.
 | `test_trading_tools.py` | HTTP contract: statuses, 422 envelopes, permissions (`demo:trade` tier), persistence, isolation, execution recording, lock-stall regression. |
 | `test_zhimski_agent.py` | Agent registration/dispatch whitelist; ANALYSIS_COMPLETED events; mission routing. |
 | `test_workflow_strategy_research.py` | `strategy_research` missions; deterministic consistency check; honest failed-mission semantics. |
+| `test_forward_engine.py` | Forward recording/evaluation: immutability, horizon guard, idempotency, temporal ordering, WAIT abstention, Wilson stats, persisted-loader window filtering, replay determinism. |
+| `test_strategy_engine_adapter.py` | ZhimskiStrategyEngine: protocol conformance, data honesty (insufficient/stale/invalid), selection traces, sizing paths, end-to-end mission tick with the real engine. |
+| `test_backtest_parity.py` | Fast-path parity: per-prefix decision equality and full-run equality across fixtures x strategies; regime splits; cost visibility. |
+| `test_property_invariants.py` | Seeded property tests: sizing/costs/P&L invariants, forward-evaluation invariants, random-walk backtest cost decomposition and no-look-ahead. |
+| `test_forward_tools.py` | `forward.*` over HTTP: permissions, idempotent evaluation, stats/disclaimer, export + isolation, execution recording. |
 
 ## Conventions for new tests
 

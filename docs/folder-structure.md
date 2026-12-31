@@ -43,7 +43,9 @@ moneypulator/
 │   │   ├── montecarlo.py         reproducible bootstrap + capped Kelly
 │   │   ├── risk/sizing.py        position sizing on the volume grid
 │   │   ├── ta/                   ohlcv, indicators, structure, fibonacci
-│   │   ├── strategy/             models, versioned catalog, engine
+│   │   ├── strategy/             models, versioned catalog, engine,
+│   │   │                          adapter.py (StrategyEngine seam)
+│   │   ├── forward/               recording, evaluation, stats (Mission 03)
 │   │   └── backtest/             costs, no-look-ahead engine, validation
 │   ├── tools/
 │   │   ├── types.py              Tool ABC (generic input), ToolContext

@@ -52,6 +52,13 @@ that the migrated database equals the models.
 | `positions` | `demo_account_id` FK, `instrument`, `side`, `quantity`, `avg_price`, `realized_pnl`, `status`, timings. |
 | `journal_entries` | Trading journal: `occurred_at`, `title`, `content`, `tags`, `trade_refs` JSON. |
 | `performance_metrics` | Named metrics per period: `metric_name`, `period_start/end`, `value`, `unit`, `source`. |
+
+## Forward observation & evaluation (Zhimski, Mission 03)
+
+| Table | Purpose / key columns |
+|---|---|
+| `forward_decisions` | Immutable pre-registered strategy decisions: `instrument`, `timeframe`, `strategy_kind`/`version`, `action` (BUY/SELL/WAIT), `decided_at`, market snapshot JSON, `data_source`, entry/stop/target, `horizon_bars`/`horizon_end_at`, evaluation rules JSON, evidence JSON. No mutable status column - "evaluated" derives from the evaluation row. |
+| `forward_evaluations` | One outcome per decision (UNIQUE `decision_id`): `outcome` (target_hit/invalidated/neither/unevaluable/abstained), terminal price, MFE/MAE (price + pct), elapsed bars/seconds, used-observation range, detail JSON. Written exactly once; idempotent. |
 | `risk_limits` (Eurelia) | Per-user server-enforced demo risk limits: per-trade risk pct, position value, aggregate exposure, open positions, daily loss pct, drawdown pct, min trade interval, allowed instruments JSON, emergency stop + reason/timestamp. |
 | `demo_missions` (Eurelia) | Persistent demo missions: account FK, strategy name/version, config JSON, state (paused/running/completed/failed/halted), state_reason, start/end/last-tick timings. |
 | `demo_mission_events` (Eurelia) | Append-only mission journal: state changes, checkpoints, observations, decisions (kind, payload, occurred_at). |

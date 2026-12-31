@@ -112,6 +112,10 @@ formulas, assumptions and limitations. Money math is Decimal-based.
 | `strategy.evaluate` | `tools:invoke` | BUY/SELL/WAIT with separated evidence classes. |
 | `strategy.register` | `tools:invoke`, `demo:trade` | Persists to the `strategies` table (user-scoped). |
 | `backtest.run` | `tools:invoke`, `demo:trade` | No-look-ahead backtest; optional walk-forward, sweep, IS/OOS, persistence. |
+| `forward.observe` | `tools:invoke`, `demo:trade` | Pre-register an immutable forward decision (levels, horizon, rules, evidence) before future candles exist. |
+| `forward.evaluate` | `tools:invoke`, `demo:trade` | Evaluate decisions at their horizons against persisted observations; idempotent; WAIT = abstention. |
+| `forward.stats` | `tools:invoke` | Forward statistics with Wilson 95% intervals and small-sample warnings; not calibrated probabilities. |
+| `forward.export` | `tools:invoke` | Auditable export of decisions + evaluations. |
 
 ## HTTP surface
 

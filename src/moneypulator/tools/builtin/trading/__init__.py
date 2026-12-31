@@ -6,6 +6,12 @@ from ....config import Settings
 from ....trading.missions import STRATEGY_ENGINES
 from ....trading.strategy import adapter as strategy_adapter
 from ...registry import ToolRegistry
+from .forward_tools import (
+    ForwardEvaluateTool,
+    ForwardExportTool,
+    ForwardObserveTool,
+    ForwardStatsTool,
+)
 from .math_tools import (
     KellyTool,
     MonteCarloTool,
@@ -55,6 +61,10 @@ def register_trading_tools(registry: ToolRegistry, settings: Settings) -> None:
         StrategyEvaluateTool(),
         StrategyRegisterTool(),
         BacktestRunTool(),
+        ForwardObserveTool(),
+        ForwardEvaluateTool(),
+        ForwardStatsTool(),
+        ForwardExportTool(),
     ):
         registry.register(tool)
     # Production StrategyEngine for Eurelia's demo-mission seam. The hook is

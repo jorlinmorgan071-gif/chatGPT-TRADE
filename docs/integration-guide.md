@@ -35,6 +35,19 @@ platform schema).
 `zhimski-quant` agent (capabilities `strategy` + `backtesting`) and the
 `strategy_research` workflow. Full contract: `docs/trading-intelligence.md`.
 
+**Mission 03 additions:** the production `ZhimskiStrategyEngine` is
+registered in `STRATEGY_ENGINES` under the name `zhimski` (wired in
+`register_trading_tools`, so the API server and the mission worker both
+get it). Missions created with `strategy_name="zhimski"` now evaluate for
+real: the engine loads its candle window from persisted observations,
+selects a strategy deterministically (regime + allowlist, explained trace)
+and returns honest decisions (insufficient/stale data -> hold with the
+reason; invalid config -> pause_mission; quantities only when sizing
+inputs exist). Eurelia-side wiring steps and the registration hook:
+`docs/trading-intelligence.md` (Mission 03 sections). Four `forward.*`
+tools record pre-registered decisions and evaluate them at their
+horizons against persisted observations.
+
 1. Implement each capability as a `Tool[YourInputModel]` (see
    `docs/tool-contract.md` for the full pipeline the registry enforces).
    Suggested names: `ta.rsi`, `ta.macd`, `ta.atr`, `strategy.register`,

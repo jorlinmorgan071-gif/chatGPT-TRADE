@@ -94,7 +94,26 @@ class StrategyEvaluateTool(Tool[EvaluateInput]):
             "catalog_version": definition.version,
             "evaluated_at": evaluated_at(),
             "source": "caller-supplied candles (no provider configured)",
+            "freshness": self._freshness(payload),
             "deterministic": True,
+        }
+
+    @staticmethod
+    def _freshness(payload: EvaluateInput) -> dict[str, object]:
+        """Data age of the decision window's last closed candle (honesty)."""
+        from ....common import utcnow
+        from .common import closed_candles
+        series = series_from(payload.candles)
+        last = closed_candles(series)[-1]
+        age_seconds = (utcnow() - last.opened_at).total_seconds()
+        return {
+            "last_closed_candle_opened_at": last.opened_at.isoformat(),
+            "age_seconds": age_seconds,
+            "source_type": "caller-supplied",
+            "note": (
+                "age of the last closed candle at evaluation time; callers "
+                "must judge fitness for their timeframe"
+            ),
         }
 
 
