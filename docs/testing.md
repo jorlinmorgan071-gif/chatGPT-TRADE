@@ -47,7 +47,10 @@ Requirements: `pip install -e ".[dev]"`. Python 3.12.
 | `test_agent_evidence.py` | Typed specialist evidence (runtime-derived quality, never model-claimed), one turn mixing provider failure + timeout + malformed call + allowlist block with durable partials, risk-guardian veto, registry permission denial audit, prompt-injection resistance (document/tool-output injections blocked and recorded), numeric-conflict disagreement with source attribution. |
 | `test_file_safety.py` | Decompression bombs (ratio/total/member caps from the ZIP directory), path traversal via declared names, cross-user isolation on every file tool, real mixed embedded/OCR PDF provenance, vision consent (default = zero AI calls) + routing disclosure, purge deletes physical bytes. |
 | `test_metrics_redaction.py` | Metrics registry aggregation + bounded rings, /api/v1/metrics contract, live tool counters, file content never in logs, metrics carry no user content. |
-| `test_integration_contracts.py` | Versioned integration contracts asserted against the real OpenAPI + tool registry; committed openapi-v1.json artifact drift guard. |
+| `test_integration_contracts.py` | Versioned integration contracts asserted against the real OpenAPI + tool registry; committed openapi-v1.json + tools-v1.json artifact drift guards (semantic projections). |
+| `test_integration_harness.py` | Unified integration harness (marker `harness`): boots the real candidate (real migrations, auth, tools, file bytes), checks startup/migrations/health/auth/tools/stream-surface/failure paths, reports exact component SHAs. The critical-suite acceptance run is this file twice consecutively. |
+| `test_migration_map.py` | Migration control plane: single intended head on this branch, the four-branch union graph (heads/branch point/shared prefix), synthetic conflict detection, head-merge reconciliation generator. |
+| `test_tenancy.py` | Cross-user isolation for jobs, alert rules, paper accounts (indistinguishability - no existence oracle), nested tool-call permission propagation with independent audit, combined isolation sweep. |
 | `test_agent_runtime.py` | With the clearly-named StubScriptedAI test double: plan parsing/dispatch, model tool calls executing through the registry (tool_executions + audit rows asserted), allowlist enforcement, duplicate-call loop detection, budget exhaustion as honest partial failure, malformed-plan retry, risk-guardian disagreement surfacing, permissions + cross-user isolation + user-scoped provenance. |
 | `test_ai_live.py` | OPT-IN (`MONEYPULATOR_LIVE_TESTS=1`), never in the default gate: real completion with provenance, roster health, real agent turn whose model-generated math tool call executes through the registry, real vision turn reading an uploaded chart. |
 | `test_postgres.py` | OPT-IN (needs `pgserver`): real-PostgreSQL migration upgrade + drift check, exactly-once multi-worker queue claims under row locks, concurrent cross-session writes. |
@@ -84,3 +87,35 @@ Requirements: `pip install -e ".[dev]"`. Python 3.12.
 
 `.github/workflows/ci.yml` runs on every push and pull request:
 `ruff check src tests alembic` → `mypy` → `pytest tests/ -q`.
+
+
+## Integration harness (Mission 06)
+
+Run the unified integration harness against the current tree:
+
+    python scripts/integration_harness.py          # human report
+    python scripts/integration_harness.py --json   # machine report
+
+It boots the REAL candidate on a fresh database (real migrations from
+clean, real auth, real tool executions, real file bytes) and reports
+exact component identity (branch, commit, dirty state, dependency
+versions). Absent surfaces are recorded honestly - e.g. the SSE market
+stream is a peer contract (Eurelia) and is reported `absent` with the
+reason on this branch. The critical-suite acceptance gate:
+
+    python -m pytest tests/test_integration_harness.py tests/test_integration_contracts.py -q
+    python -m pytest tests/test_integration_harness.py tests/test_integration_contracts.py -q
+
+(twice consecutively; both runs must be green).
+
+## Migration control plane (Mission 06)
+
+    python scripts/migration_map.py                # four-branch union graph
+    python scripts/migration_map.py --markdown docs/migration-map.md
+    python scripts/migration_map.py --emit-reconciliation alembic/versions
+
+The map inspects every branch read-only (duplicate revisions, divergent
+heads, conflicting table/column changes, downgrade data-loss risks).
+`--emit-reconciliation` generates the head-merge revision for the lead
+architect to run AFTER merging peer branches - it refuses when the graph
+already has one head.
