@@ -1,0 +1,140 @@
+"""Blocker register and candidate-aware gates tests (Mission 08 §5).
+
+- the machine-readable blocker register is well-formed and every
+  required blocker (B0, B7, R1, R2, strategy_name, observed_facts) is
+  present with owner/evidence/severity/acceptance-test/state;
+- B7's acceptance test is EXECUTABLE and green on this branch;
+- integration_gates is candidate-aware: a valid candidate is
+  identified by ONE full SHA; an invalid candidate FAILS CLOSED (no
+  gates run, nothing fabricated).
+"""
+
+from __future__ import annotations
+
+import json
+import subprocess
+import sys
+from pathlib import Path
+
+import pytest
+
+ROOT = Path(__file__).resolve().parents[1]
+REGISTER = ROOT / "docs" / "schemas" / "blocker-register.json"
+
+
+@pytest.fixture(scope="module")
+def register() -> dict:
+    return json.loads(REGISTER.read_text())
+
+
+class TestBlockerRegister:
+    REQUIRED_IDS = {"B0", "B7", "B8", "R1", "R2", "R3"}
+
+    def test_every_required_blocker_is_registered(self, register):
+        ids = {b["id"] for b in register["blockers"]}
+        assert ids >= self.REQUIRED_IDS, (
+            f"missing required blockers: {self.REQUIRED_IDS - ids}"
+        )
+
+    def test_every_blocker_has_the_required_fields(self, register):
+        for blocker in register["blockers"]:
+            for field in ("id", "owner", "severity", "state",
+                          "evidence", "acceptance_test"):
+                assert blocker.get(field), (
+                    f"{blocker['id']}: missing {field}"
+                )
+            assert blocker["state"] in register["vocabulary"], (
+                f"{blocker['id']}: state not in vocabulary"
+            )
+
+    def test_b7_is_closed_with_reproducible_evidence(self, register):
+        b7 = next(b for b in register["blockers"] if b["id"] == "B7")
+        assert b7["state"] == "closed-on-lin-branch"
+        assert "24.9" in b7["evidence"], (
+            "the Eurelia-build reproduction measurement must be recorded"
+        )
+        assert "TestAdminRevokeUnderStorm" in b7["acceptance_test"]
+
+    def test_b7_acceptance_test_is_green(self):
+        """The register's acceptance test is EXECUTABLE and passes."""
+        result = subprocess.run(  # noqa: S603 - fixed interpreter
+            [sys.executable, "-m", "pytest",
+             "tests/test_concurrency.py::TestAdminRevokeUnderStorm", "-q"],
+            cwd=str(ROOT), capture_output=True, text=True, timeout=300,
+        )
+        assert result.returncode == 0, (
+            f"B7 acceptance test failed:\n{result.stdout[-400:]}"
+        )
+
+    def test_r2_is_proven_with_an_executable_test(self, register):
+        r2 = next(b for b in register["blockers"] if b["id"] == "R2")
+        assert r2["state"] == "proven-not-a-blocker"
+        assert "TestEvidenceHistoricalPersistence" in r2["acceptance_test"]
+
+    def test_r1_is_proposal_only(self, register):
+        r1 = next(b for b in register["blockers"] if b["id"] == "R1")
+        assert r1["state"] == "proposal-published"
+        assert not any(
+            (ROOT / "alembic" / "versions").glob("*watchlist*")
+        ), "R1: no watchlist migration may exist on this branch"
+
+    def test_canonical_evidence_field_name_is_published(self, register):
+        b8 = next(b for b in register["blockers"] if b["id"] == "B8")
+        assert "observed_facts is the canonical field" in b8["canonical_rule"]
+
+
+class TestCandidateAwareGates:
+    def test_valid_candidate_is_identified_by_one_full_sha(self):
+        """One candidate = one full SHA + one database per gate. Uses the
+        lightweight identity helper (the full battery is the CLI's job -
+        running gates inside gates would double every gate)."""
+        from scripts.integration_gates import (
+            candidate_identity,
+            validate_candidate,
+        )
+
+        root = Path(__file__).resolve().parents[1]
+        assert validate_candidate(root) == []
+        identity = candidate_identity(root)
+        commit = identity["commit"]
+        assert commit and len(commit) == 40, (
+            "the candidate must be identified by ONE full SHA"
+        )
+        assert "single full SHA" in identity["one_sha_one_database"]
+        assert "throwaway database" in identity["one_sha_one_database"]
+
+    def test_invalid_candidate_fails_closed_without_running_gates(
+        self, tmp_path
+    ):
+        """Proven via the CLI end-to-end (fast: fail-closed runs NOTHING):
+        exit 1, no gates, exact missing modules."""
+        bogus = tmp_path / "not-a-candidate"
+        bogus.mkdir()
+        (bogus / "readme.txt").write_text("not a moneypulator checkout")
+        proc = subprocess.run(  # noqa: S603 - fixed interpreter+script
+            [sys.executable, str(ROOT / "scripts" / "integration_gates.py"),
+             "--candidate", str(bogus), "--json"],
+            capture_output=True, text=True, timeout=120,
+        )
+        assert proc.returncode == 1
+        report = json.loads(proc.stdout)
+        assert report["candidate_valid"] is False
+        assert report["ok"] is False
+        assert report["gates"] == [], (
+            "fail-closed: NO gates may run against an invalid candidate"
+        )
+        assert report["missing_modules"], "exact gaps must be named"
+
+    def test_partial_candidate_fails_closed_naming_exact_gaps(
+        self, tmp_path
+    ):
+        from scripts.integration_gates import validate_candidate
+
+        partial = tmp_path / "partial"
+        (partial / "src" / "moneypulator").mkdir(parents=True)
+        (partial / "pyproject.toml").write_text("{}")
+        missing = validate_candidate(partial)
+        assert "alembic/versions" in missing
+        assert "scripts/integration_harness.py" in missing
+        assert "tests" in missing
+        assert "src/moneypulator" not in missing

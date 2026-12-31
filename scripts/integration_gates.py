@@ -65,8 +65,59 @@ def _pg_available() -> bool:
     )
 
 
+#: Modules every integration candidate must carry. A missing module
+#: means the candidate is not a moneypulator checkout - the gates FAIL
+#: CLOSED with the precise missing list rather than running anything.
+REQUIRED_CANDIDATE_MODULES = (
+    "src/moneypulator",
+    "alembic/versions",
+    "scripts/integration_harness.py",
+    "tests",
+    "pyproject.toml",
+)
+
+
+def validate_candidate(candidate: Path) -> list[str]:
+    """Return the list of missing required modules ([] = valid)."""
+    return [
+        module for module in REQUIRED_CANDIDATE_MODULES
+        if not (candidate / module).exists()
+    ]
+
+
+def candidate_identity(candidate: Path) -> dict[str, Any]:
+    """Identify a candidate by ONE full SHA (cheap; runs no gates)."""
+    commit = subprocess.run(  # noqa: S603 - fixed args, read-only
+        ["git", "rev-parse", "HEAD"], cwd=str(candidate),
+        capture_output=True, text=True,
+    )
+    return {
+        "candidate": str(candidate),
+        "commit": commit.stdout.strip() if commit.returncode == 0 else None,
+        "one_sha_one_database": (
+            "the candidate is identified by this single full SHA; every "
+            "gate boots its own fresh throwaway database for that SHA "
+            "(no shared state, no cross-candidate reuse)"
+        ),
+    }
+
+
 def run_gates(candidate: Path) -> dict[str, Any]:
     results: list[dict[str, Any]] = []
+
+    # Fail closed FIRST: an invalid candidate runs no gates and is
+    # reported with the exact missing modules - never fabricated.
+    missing = validate_candidate(candidate)
+    identity = candidate_identity(candidate)
+    if missing:
+        return {
+            "identity": identity,
+            "candidate_valid": False,
+            "missing_modules": missing,
+            "gates": [],
+            "failed_required": ["candidate-validation"],
+            "ok": False,
+        }
 
     # 1. doctor - environment facts for THIS interpreter.
     doctor = _run([sys.executable, str(candidate / "scripts" / "doctor.py")],
@@ -187,7 +238,8 @@ def run_gates(candidate: Path) -> dict[str, Any]:
         r for r in results if r.get("required") and r["exit_code"] not in (0, None)
     ]
     return {
-        "candidate": str(candidate),
+        "identity": identity,
+        "candidate_valid": True,
         "gates": results,
         "failed_required": [r["gate"] for r in failed_required],
         "ok": not failed_required,
@@ -208,7 +260,15 @@ def main(argv: list[str] | None = None) -> int:
     if args.json:
         print(json.dumps(report, indent=1, sort_keys=True))
     else:
+        ident = report.get("identity", {})
         print(f"deterministic integration gates - candidate {candidate}")
+        print(f"candidate SHA: {ident.get('commit') or 'UNKNOWN'}")
+        if not report.get("candidate_valid", False):
+            print(f"CANDIDATE INVALID - missing required modules: "
+                  f"{report.get('missing_modules')}")
+            print("failing closed: no gates were run; nothing is fabricated")
+            return 1
+        print("candidate validation: PASS (one SHA, one database per gate)")
         for gate in report["gates"]:
             code = gate["exit_code"]
             label = (

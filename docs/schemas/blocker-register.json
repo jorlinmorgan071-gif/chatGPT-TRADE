@@ -1,0 +1,76 @@
+{
+  "register_version": "1.0",
+  "prepared_by": "lin",
+  "prepared_at_branch": "agent/lin-platform",
+  "prepared_at_commit": "1faef5f",
+  "date": "2027-01-01",
+  "vocabulary": ["open", "closed-on-lin-branch", "proposal-published", "proven-not-a-blocker", "open-request-to-peer", "lead-gated"],
+  "blockers": [
+    {
+      "id": "B0",
+      "title": "Unified integration candidate does not exist",
+      "owner": "lead-architect",
+      "state": "lead-gated",
+      "severity": "blocker",
+      "evidence": "No authorised merged tree exists; all four branches independent (verified: git ls-remote 2027-01-01 - main 667a7a5, lin 1faef5f/5c5b768 lineage, zhimski e9d5d86, eurelia 48607a0, morgaen a4e8911). The harness reports stream_surface absent on every branch's own component.",
+      "acceptance_test": "A merged candidate identified by ONE full SHA carries all four branches' work; python scripts/integration_gates.py --candidate <path> passes twice; the harness exercises the SSE surface (no longer absent).",
+      "remedy": "Lead executes docs/lead-execution-packet.md after reviewing all four Mission 08 reports. No agent may create the candidate (Mission 08 boundary)."
+    },
+    {
+      "id": "B7",
+      "title": "DELETE /auth/api-keys/{id} admin-principal service 500",
+      "owner": "lin",
+      "state": "closed-on-lin-branch",
+      "severity": "blocker",
+      "reported_by": "morgaen (Mission 07 report, observed live on Eurelia's build)",
+      "evidence": "REPRODUCED on Eurelia's actual exported tree (read-only git archive of 48607a0-lineage code): single-request admin revoke works (204 on both builds); under the Mission-04 8-writer storm HER build yields 5x500 writes and the admin revoke stalls 24.9s (async routes busy-wait the SQLite write lock on the event loop - OperationalError database-locked in the log). MY build: same scenario completes 204 in <5s with zero 500s (the M04 sync-route + committing fix already on this branch). The admin actor was incidental - whichever request coincided with the storm died.",
+      "acceptance_test": "tests/test_concurrency.py::TestAdminRevokeUnderStorm - admin revokes a foreign key mid-storm: all storm writes 201, revoke 204 < 5s, audit row attributes the acting admin. PASSES on this branch.",
+      "remedy": "Closes platform-wide when this branch (the integration base) lands. No UI hiding required anywhere; Eurelia's build inherits the fix at merge."
+    },
+    {
+      "id": "B8",
+      "title": "Specialist evidence field naming: consumer key 'observed' matches neither producer",
+      "owner": "morgaen",
+      "state": "open-request-to-peer",
+      "severity": "contract-mismatch",
+      "aka": "F1-evidence-field-naming (integration manifest)",
+      "evidence": "At a4e8911 (re-verified 2027-01-01) frontend/src/api/ai.ts types evidence as { observed?, calculations?, ... }. BOTH producers emit observed_facts: Lin's SpecialistEvidence (live schema asserted in tests/test_peer_compatibility.py) and Zhimski's research.chart (his source at e9d5d86 emits observed_facts/calculations). The consumer's 'observed' key reads undefined at runtime; his index signature hides it from TypeScript.",
+      "canonical_rule": "observed_facts is the canonical field (both producers agree). Second field is producer-specific: Lin emits deterministic_calculations (agent turns); Zhimski emits calculations (research.chart). Consumers must read observed_facts and treat the calculation field per the catalogue row they consume.",
+      "acceptance_test": "MORGÆN renames observed -> observed_facts in ai.ts; then tests/test_peer_compatibility.py::TestFindingF1 is updated to assert the fix (it currently pins the outlier accurately).",
+      "remedy": "Frontend-only rename on his branch. Lin deliberately adds NO alias: two consistent producers must not gain speculative keys for one consumer typo."
+    },
+    {
+      "id": "R1",
+      "title": "No server-side watchlist surface exists",
+      "owner": "lin",
+      "state": "proposal-published",
+      "severity": "feature-gap",
+      "evidence": "grep-verified: no watchlist code anywhere in src/ (the adjacent real surface is the price-alert rules). No migration added (Mission 08 boundary).",
+      "proposal": "docs/watchlist-memory-contract-proposal.md - minimal account-scoped CRUD (POST/GET/PATCH/DELETE /api/v1/watchlist/items + atomic whole-list reorder), user ownership with the platform's 404-indistinguishability, stable wli_ ids, symbol validation via the EXISTING InstrumentSpec pattern, dense integer ordering with last-write-wins-whole-list reorder semantics, one additive table (watchlist_items) chained after the head existing at lead-integration time.",
+      "acceptance_test": "Stage-2 suite (after lead authorisation): cross-user isolation on all five operations, reorder atomicity, symbol/spec rejection, tool-path permissions.",
+      "remedy": "Lead approves or amends the proposal; implementation is a follow-up mission. NOT implemented now."
+    },
+    {
+      "id": "R2",
+      "title": "Is per-specialist evidence persisted and historically retrievable?",
+      "owner": "lin",
+      "state": "proven-not-a-blocker",
+      "severity": "none",
+      "evidence": "Traced end-to-end with proof: DB model = assistant Message.metadata_json (JSON column); write path = agent-turn persists specialist_evidence + risk_veto + disagreement + partial_failures; historical reload = GET /api/v1/conversations/{id}/messages returns the full evidence; durability = a FRESH database session sees the same bytes (tests/test_agent_evidence.py::TestEvidenceHistoricalPersistence - API reload + fresh-session + tenancy). MORGÆN's Mission 07 commit 41274b4 already renders persisted specialist evidence from this surface.",
+      "scope_note": "The historical surface is message metadata. GET /api/v1/ai/turns carries turn-level provenance (routing/usage), not specialist evidence - an additive dedicated query surface is a future proposal if the lead wants it; not claimed, not a gap in persistence.",
+      "acceptance_test": "tests/test_agent_evidence.py::TestEvidenceHistoricalPersistence (passes)."
+    },
+    {
+      "id": "R3",
+      "title": "demo.mission.create.strategy_name optional in frontend types, required by the live tool",
+      "owner": "morgaen",
+      "state": "open-request-to-peer",
+      "severity": "consumer-looseness",
+      "evidence": "Live tool requires [demo_account_id, name, strategy_name] (asserted against the real input model in tests/test_peer_compatibility.py::TestDemoMissionConfigCompatibility); MORGÆN's demoMissions.create TypeScript marks strategy_name optional. Omitting it yields an honest 422. His UI paths supply it, so no runtime break is observed.",
+      "canonical_schema": "Required: demo_account_id, name, strategy_name (the live tool is the contract; see docs/contract-catalogue.md and docs/schemas/tools-v1.json).",
+      "acceptance_test": "MORGÆN marks strategy_name required in his types (or supplies it always); the compatibility test keeps pinning the live schema.",
+      "remedy": "Consumer-side fix on his branch. No producer change."
+    }
+  ],
+  "notes": "B7 and R2 carry executable acceptance tests on this branch. B8/R3 are precise requests to MORGÆN with canonical rules published. R1 is a design-only proposal. B0 is the lead's own gate with the full execution packet prepared (docs/lead-execution-packet.md)."
+}
