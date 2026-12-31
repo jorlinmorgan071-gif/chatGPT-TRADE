@@ -201,6 +201,12 @@ class TestMissionJobContracts:
 
 
 class TestPublishedSchemaArtifact:
+    #: Framework-owned components: FastAPI/pydantic generate the 422
+    #: `ValidationError` detail model themselves, and its shape changes
+    #: with the framework version (pydantic 2.14 added ctx/input) - it
+    #: is not a platform contract and is excluded from the guard.
+    _FRAMEWORK_OWNED_SCHEMAS = {"ValidationError"}
+
     @staticmethod
     def _project(spec: dict) -> dict:
         """Contract-relevant projection of an OpenAPI spec.
@@ -210,7 +216,9 @@ class TestPublishedSchemaArtifact:
         across toolchain versions false-positives. The CONTRACT is the
         set of paths, methods, operation ids, schema names, their
         property names and required sets: that is what this guard
-        protects.
+        protects. Framework-generated components (see
+        _FRAMEWORK_OWNED_SCHEMAS) are excluded - they belong to
+        FastAPI/pydantic, not to this platform.
         """
         paths = {}
         for path, item in spec["paths"].items():
@@ -224,6 +232,8 @@ class TestPublishedSchemaArtifact:
         for name, schema in spec.get("components", {}).get(
             "schemas", {}
         ).items():
+            if name in TestPublishedSchemaArtifact._FRAMEWORK_OWNED_SCHEMAS:
+                continue
             schemas[name] = {
                 "required": sorted(schema.get("required", [])),
                 "properties": sorted(schema.get("properties", {})),
