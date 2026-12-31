@@ -233,7 +233,14 @@ class TestRetryAndDeadLetter:
 
         from moneypulator.app import create_app
 
-        settings = worker_settings(tmp_path)
+        settings = worker_settings(
+            tmp_path,
+            # Generous backoff so the "not claimable YET" assertion below
+            # cannot lose a race against a loaded test machine (the test
+            # fast-forwards next_run_at explicitly afterwards, so the
+            # larger window does not lengthen the test).
+            worker_backoff_base_seconds=2.0,
+        )
         app = create_app(settings)
 
         class ExplodingOrchestrator:
