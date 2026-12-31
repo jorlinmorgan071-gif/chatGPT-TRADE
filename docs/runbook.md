@@ -180,8 +180,13 @@ trace_ids[].
 
 `moneypulator-worker` is the worker EXECUTABLE; nothing in this
 repository deploys or supervises it. A worker that is not running
-means queued jobs stay queued - the API stays honest about it (job
-status `queued`, health `mission_queue` reports depth). Overnight
+means queued jobs stay queued - and the API reports OBSERVABLE truth
+in `GET /health/ready` (mission_queue detail): active leases with
+unexpired `lease_expires_at`, the timestamp of the last completed job,
+or "no worker activity observed" - never a deployment claim. Overnight
+autonomy additionally requires a persistent deployment AND observed
+heartbeats over that window; the health detail gives you the evidence
+to check both. Overnight
 autonomy requires a persistent deployment (systemd/supervisor/container
 with restart policy) AND observed heartbeats: each held job shows
 `leased_by` + `lease_expires_at`, and the worker's polls are visible

@@ -89,20 +89,49 @@ class HealthService:
 
         # Mission queue (async jobs). Honest about what the API process can
         # see: the queue TABLE, not the worker processes. Worker liveness is
-        # observable per job (leased_by + lease_expires_at); a running job
-        # with a long-expired lease indicates a dead worker.
+        # OBSERVABLE, never claimed: active leases (running jobs with an
+        # unexpired lease) and the last completed job timestamp are facts;
+        # their absence is reported as "no worker activity observed" - the
+        # platform never labels a worker deployed or operational.
         try:
+            from sqlalchemy import select
+
+            from ..common import utcnow
+            from ..db.models import MissionJob
             from ..worker.queue import queue_depth
 
             depth = queue_depth(self._session_factory)
             pending = depth.get("queued", 0) + depth.get("running", 0)
+            with self._session_factory() as session:
+                active_leases = len(list(session.scalars(
+                    select(MissionJob.id).where(
+                        MissionJob.status == "running",
+                        MissionJob.lease_expires_at.isnot(None),
+                        MissionJob.lease_expires_at > utcnow(),
+                    )
+                )))
+                last_finished = session.scalar(
+                    select(MissionJob.finished_at)
+                    .where(MissionJob.finished_at.isnot(None))
+                    .order_by(MissionJob.finished_at.desc())
+                    .limit(1)
+                )
+            activity = (
+                f"worker activity observed: {active_leases} active lease(s)"
+                + (f", last completed job at {last_finished.isoformat()}"
+                   if last_finished is not None else "")
+                if active_leases or last_finished is not None
+                else "no worker activity observed (a worker EXECUTABLE "
+                     "exists; nothing on this machine is claimed as a "
+                     "DEPLOYED worker)"
+            )
             reports.append(
                 ComponentReport(
                     "mission_queue", ComponentStatus.OPERATIONAL,
                     f"queue table reachable; pending jobs: {pending} "
                     "(depth by state: "
                     + ", ".join(f"{k}={v}" for k, v in sorted(depth.items()))
-                    + ")",
+                    + f"); {activity}",
                 )
             )
         except Exception as exc:  # noqa: BLE001 - health must never raise
