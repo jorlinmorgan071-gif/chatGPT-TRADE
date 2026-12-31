@@ -77,12 +77,15 @@ class Orchestrator:
             for wf in self._workflows.values()
         ]
 
-    def run(
-        self,
-        workflow_name: str,
-        raw_input: dict[str, Any],
-        principal: Principal,
-    ) -> MissionRecord:
+    def validate_mission_input(
+        self, workflow_name: str, raw_input: dict[str, Any]
+    ) -> Any:
+        """Validate workflow name + input against the workflow's model.
+
+        Shared by ``run`` and the async-job enqueue endpoint so invalid
+        submissions fail fast (422) instead of failing later in the
+        worker. Returns the validated model.
+        """
         workflow = self._workflows.get(workflow_name)
         if workflow is None:
             raise NotFoundError(
@@ -90,7 +93,7 @@ class Orchestrator:
                 details={"available": sorted(self._workflows)},
             )
         try:
-            validated = workflow.input_model.model_validate(raw_input)
+            return workflow.input_model.model_validate(raw_input)
         except ValidationError as exc:
             errors = [
                 {"loc": [str(p) for p in e["loc"]], "message": e["msg"], "type": e["type"]}
@@ -99,6 +102,15 @@ class Orchestrator:
             raise InvalidInputError(
                 f"invalid input for workflow '{workflow_name}'", details=errors
             ) from exc
+
+    def run(
+        self,
+        workflow_name: str,
+        raw_input: dict[str, Any],
+        principal: Principal,
+    ) -> MissionRecord:
+        validated = self.validate_mission_input(workflow_name, raw_input)
+        workflow = self._workflows[workflow_name]
 
         mission_id = new_id("msn")
         trace_id = new_trace_id()

@@ -30,6 +30,7 @@ that the migrated database equals the models.
 | `agents` | Registry snapshot: capabilities JSON, version, status, `is_builtin`, `last_heartbeat_at`. |
 | `missions` | One orchestration run: `trace_id`, `workflow`, `requested_by_user_id`, `status` (running/succeeded/partial/failed), `input`/`summary` JSON, `error_count`, timings. |
 | `mission_tasks` | Per-task record: `task_key`, `capability`, `assigned_agent_id`, `status`, `attempts`, `input`/`output`/`error` JSON, `duration_ms`. |
+| `mission_jobs` | Durable async queue (Mission 03 worker): `user_id`, `workflow`, `input`, per-user unique `idempotency_key`, `status` (queued/running/succeeded/partial/failed/cancelled/dead), `attempts`/`max_attempts`, `leased_by`/`lease_expires_at`, `next_run_at`, `trace_id`, `mission_id`, structured `failure`, timestamps. Claims are conditional UPDATEs (exactly-once). |
 | `tool_executions` | Every invocation: `trace_id`, `mission_id?`, `tool_name`, `principal_user_id`, `input`, `status` (succeeded/failed/timed_out/unconfigured), `error`, `output`, `duration_ms`. |
 
 ## Events, audit, notifications
@@ -44,13 +45,17 @@ that the migrated database equals the models.
 
 | Table | Purpose |
 |---|---|
-| `market_observations` | Provider-sourced observations: `provider`, `instrument`, `timeframe`, `observed_at`, `payload` JSON. |
+| `market_observations` | Provider-sourced observations: `provider`, `instrument`, `timeframe`, `observed_at`, `payload` JSON. Quotes persist with the empty timeframe, candles with theirs — idempotent per (provider, instrument, timeframe, observed_at), bounded retention. |
 | `strategies` | Registered strategies: `user_id?`, `kind`, `parameters` JSON, `status` (draft/active/archived), `evidence` JSON. |
 | `demo_accounts` | Simulated accounts: `broker`, `currency`, `starting_balance`, `current_balance`, `status`. |
-| `orders` | `demo_account_id` FK, `instrument`, `side`, `order_type`, `quantity`, `limit_price?`, `status`, `broker_order_id`, timings. |
+| `orders` | `demo_account_id` FK, `instrument`, `side`, `order_type`, `quantity`, `limit_price?`, `status`, `broker_order_id`, `idempotency_key?` (duplicate-order protection, indexed per user), timings. |
 | `positions` | `demo_account_id` FK, `instrument`, `side`, `quantity`, `avg_price`, `realized_pnl`, `status`, timings. |
 | `journal_entries` | Trading journal: `occurred_at`, `title`, `content`, `tags`, `trade_refs` JSON. |
 | `performance_metrics` | Named metrics per period: `metric_name`, `period_start/end`, `value`, `unit`, `source`. |
+| `risk_limits` (Eurelia) | Per-user server-enforced demo risk limits: per-trade risk pct, position value, aggregate exposure, open positions, daily loss pct, drawdown pct, min trade interval, allowed instruments JSON, emergency stop + reason/timestamp. |
+| `demo_missions` (Eurelia) | Persistent demo missions: account FK, strategy name/version, config JSON, state (paused/running/completed/failed/halted), state_reason, start/end/last-tick timings. |
+| `demo_mission_events` (Eurelia) | Append-only mission journal: state changes, checkpoints, observations, decisions (kind, payload, occurred_at). |
+| `alert_rules` (Eurelia) | User-scoped alert rules: instrument, kind (price_above/price_below/percent_change), threshold, window, cooldown, status, last-triggered tracking. |
 
 ## Integrity rules
 

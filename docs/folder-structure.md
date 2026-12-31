@@ -36,18 +36,33 @@ moneypulator/
 │   │   ├── audit.py              in-transaction + independent audit writers
 │   │   └── rate_limit.py         token bucket
 │   ├── memory/service.py         conversations, messages, memories (isolated)
+│   ├── trading/                 Zhimski deterministic trading intelligence
+│   │   ├── instruments.py        typed, validated contract metadata
+│   │   ├── trade_math.py         Decimal trade arithmetic (pips, P&L, costs)
+│   │   ├── stats.py              descriptive + performance statistics
+│   │   ├── montecarlo.py         reproducible bootstrap + capped Kelly
+│   │   ├── risk/sizing.py        position sizing on the volume grid
+│   │   ├── ta/                   ohlcv, indicators, structure, fibonacci
+│   │   ├── strategy/             models, versioned catalog, engine
+│   │   └── backtest/             costs, no-look-ahead engine, validation
 │   ├── tools/
 │   │   ├── types.py              Tool ABC (generic input), ToolContext
 │   │   ├── registry.py           validation/permission/status/timeout/recording
 │   │   └── builtin/              calculator, clock, memory tools, market seam
+│   │       └── trading/          19 Zhimski tools (math/ta/strategy/backtest)
 │   ├── agents/
 │   │   ├── types.py              definitions, capabilities, statuses
 │   │   ├── registry.py           register/discover/heartbeat/persist snapshot
-│   │   └── builtin.py            analyst + archivist executors
+│   │   ├── builtin.py            analyst + archivist executors
+│   │   └── zhimski.py            zhimszki-quant dispatch agent
 │   ├── orchestration/
 │   │   ├── models.py             TaskSpec/TaskOutcome/MissionRecord
 │   │   ├── workflows.py          workflow definitions + planning/aggregation
 │   │   └── engine.py             parallel execution, per-task transactions
+│   ├── worker/                   mission job queue + worker process
+│   │   ├── queue.py              enqueue/claim/lease/retry/dead-letter
+│   │   ├── runner.py             poll loop, heartbeat, graceful shutdown, CLI
+│   │   ├── __init__.py │ __main__.py
 │   ├── observability/health.py   component health + readiness aggregation
 │   └── api/
 │       ├── deps.py               db session, principal, require(permission)
@@ -70,6 +85,13 @@ moneypulator/
     ├── test_orchestration.py     success/partial/failure, conflicts, history
     ├── test_events.py            contracts, persistence, access control
     └── test_rate_limit.py        429 + Retry-After behaviour
+
+    Zhimski additions (branch agent/zhimski-intelligence):
+    test_trading_instruments/trade_math/stats/montecarlo/sizing.py,
+    test_ta_ohlcv/indicators/structure/fibonacci.py,
+    test_strategy_engine.py, test_backtest_engine/validation.py,
+    test_trading_tools.py, test_zhimski_agent.py,
+    test_workflow_strategy_research.py
 ```
 
 Naming conventions:

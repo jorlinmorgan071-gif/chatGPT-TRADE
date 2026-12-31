@@ -205,6 +205,31 @@ async function main() {
   console.log("5/7  stopping services…");
   for (const child of children) child.kill("SIGTERM");
 
+  // Integration fix (Lin, Mission 03): wait (bounded) for the spawned
+  // services to actually exit. Without this the node process could
+  // outlive its inherited stdout pipes and hang nondeterministically -
+  // fatal for CI reliability. SIGKILL anything still alive after 5s.
+  await Promise.all(
+    children.map(
+      (child) =>
+        new Promise((resolve) => {
+          if (child.exitCode !== null) return resolve();
+          const timer = setTimeout(() => {
+            try {
+              child.kill("SIGKILL");
+            } catch {
+              /* already gone */
+            }
+            resolve();
+          }, 5_000);
+          child.on("exit", () => {
+            clearTimeout(timer);
+            resolve();
+          });
+        })
+    )
+  );
+
   console.log("6/7  result:");
   if (failures.length > 0) {
     console.error(`      SMOKE FAILED — ${failures.length} step(s) failed`);
@@ -217,6 +242,8 @@ async function main() {
   if (process.env.E2E_KEEP_DB !== "1") {
     rmSync(dbDir, { recursive: true, force: true });
   }
+  // Deterministic exit: no lingering handles can keep the process alive.
+  process.exit(process.exitCode ?? 0);
 }
 
 main()

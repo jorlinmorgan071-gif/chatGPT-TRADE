@@ -12,9 +12,12 @@ from enum import StrEnum
 from typing import TYPE_CHECKING, Any
 
 from ..common import utcnow
+from ..errors import NotFoundError
+from ..tools.types import ToolStatus
 
 if TYPE_CHECKING:
     from sqlalchemy.engine import Engine
+    from sqlalchemy.orm import Session, sessionmaker
 
     from ..agents.registry import AgentRegistry
     from ..config import Settings
@@ -50,11 +53,13 @@ class HealthService:
         settings: Settings,
         tools: ToolRegistry,
         agents: AgentRegistry,
+        session_factory: sessionmaker[Session],
     ) -> None:
         self._engine = engine
         self._settings = settings
         self._tools = tools
         self._agents = agents
+        self._session_factory = session_factory
 
     def components(self) -> list[ComponentReport]:
         reports: list[ComponentReport] = []
@@ -79,6 +84,32 @@ class HealthService:
                                 f"connection error: {exc}", critical=True)
             )
 
+        # Mission queue (async jobs). Honest about what the API process can
+        # see: the queue TABLE, not the worker processes. Worker liveness is
+        # observable per job (leased_by + lease_expires_at); a running job
+        # with a long-expired lease indicates a dead worker.
+        try:
+            from ..worker.queue import queue_depth
+
+            depth = queue_depth(self._session_factory)
+            pending = depth.get("queued", 0) + depth.get("running", 0)
+            reports.append(
+                ComponentReport(
+                    "mission_queue", ComponentStatus.OPERATIONAL,
+                    f"queue table reachable; pending jobs: {pending} "
+                    "(depth by state: "
+                    + ", ".join(f"{k}={v}" for k, v in sorted(depth.items()))
+                    + ")",
+                )
+            )
+        except Exception as exc:  # noqa: BLE001 - health must never raise
+            reports.append(
+                ComponentReport(
+                    "mission_queue", ComponentStatus.UNAVAILABLE,
+                    f"queue query failed: {exc}",
+                )
+            )
+
         # Auth - ephemeral secret keys are a degraded (dev-only) state.
         if self._settings.secret_key_ephemeral:
             reports.append(
@@ -94,7 +125,8 @@ class HealthService:
                                 "secret key configured")
             )
 
-        # Market data - unconfigured is the honest default state.
+        # Market data - derived from the live tool status (the source of
+        # truth). Unconfigured is the honest default state.
         if not self._settings.market_data_provider:
             reports.append(
                 ComponentReport(
@@ -102,21 +134,39 @@ class HealthService:
                     "no provider configured; market tools refuse to serve",
                 )
             )
-        elif not self._settings.market_data_api_key:
-            reports.append(
-                ComponentReport(
-                    "market_data", ComponentStatus.UNCONFIGURED,
-                    "provider selected but API key missing: "
-                    f"{self._settings.market_data_provider}",
-                )
-            )
         else:
-            reports.append(
-                ComponentReport(
-                    "market_data", ComponentStatus.PROVIDER_FAILURE,
-                    "provider configured but no driver implemented yet (planned: Eurelia)",
+            market_status = self._market_tool_status()
+            if market_status is ToolStatus.OPERATIONAL:
+                reports.append(
+                    ComponentReport(
+                        "market_data", ComponentStatus.OPERATIONAL,
+                        f"provider {self._settings.market_data_provider} active "
+                        "(REST polling; not a stream)",
+                    )
                 )
-            )
+            elif market_status is ToolStatus.UNAVAILABLE:
+                reports.append(
+                    ComponentReport(
+                        "market_data", ComponentStatus.PROVIDER_FAILURE,
+                        f"provider {self._settings.market_data_provider} configured "
+                        "but no driver is implemented",
+                    )
+                )
+            elif market_status is ToolStatus.DEGRADED:
+                reports.append(
+                    ComponentReport(
+                        "market_data", ComponentStatus.PROVIDER_FAILURE,
+                        "provider failing (circuit breaker open)",
+                    )
+                )
+            else:
+                reports.append(
+                    ComponentReport(
+                        "market_data", ComponentStatus.UNCONFIGURED,
+                        f"provider {self._settings.market_data_provider} requires "
+                        "an API key (MONEYPULATOR_MARKET_DATA_API_KEY)",
+                    )
+                )
 
         # Real trading boundary.
         if self._settings.real_trading_enabled:
@@ -157,6 +207,17 @@ class HealthService:
             )
 
         return reports
+
+    def _market_tool_status(self) -> ToolStatus:
+        """Live status of the market-data seam (source of truth for health)."""
+        try:
+            market_tool = self._tools.get("market.quote")
+        except NotFoundError:  # pragma: no cover - tool always registered
+            return ToolStatus.UNAVAILABLE
+        try:
+            return market_tool.status()
+        except Exception:  # noqa: BLE001 - health must never raise
+            return ToolStatus.UNAVAILABLE
 
     def readiness(self) -> tuple[int, dict[str, Any]]:
         """(http_status, payload) for GET /health/ready."""

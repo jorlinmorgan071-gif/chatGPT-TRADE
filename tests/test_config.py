@@ -15,8 +15,12 @@ class TestSettings:
         assert s.market_data_configured is False
         assert s.secret_key_ephemeral is False
 
-    def test_ephemeral_secret_key_in_development(self):
-        s = Settings()
+    def test_ephemeral_secret_key_in_development(self, monkeypatch):
+        # Hermetic: CI exports MONEYPULATOR_SECRET_KEY, which would
+        # otherwise leak into this bare Settings() and flip the assertion.
+        monkeypatch.delenv("MONEYPULATOR_SECRET_KEY", raising=False)
+        monkeypatch.delenv("MONEYPULATOR_ENVIRONMENT", raising=False)
+        s = Settings(_env_file=None)
         assert s.secret_key != ""
         assert s.secret_key_ephemeral is True
 

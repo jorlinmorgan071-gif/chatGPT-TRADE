@@ -31,11 +31,17 @@ class EventStore:
 
         Joins the caller's transaction when one is bound (see
         events/ambient.py); otherwise persists in its own short transaction.
+
+        The ambient insert is deliberately NOT flushed eagerly: an eager
+        flush would take the SQLite write lock at TOOL_EXECUTION_STARTED and
+        hold it for the whole tool computation, deadlocking the independent
+        audit writer on failure paths and blocking concurrent writers for
+        long-running tools. The row joins (and is flushed by) the caller's
+        transaction exactly as before - durability is unchanged.
         """
         ambient = current_session()
         if ambient is not None:
             ambient.add(EventRecord(**event.to_row()))
-            ambient.flush()
             return
         with self._session_factory() as session:
             session.add(EventRecord(**event.to_row()))
@@ -70,6 +76,7 @@ class NotificationFanout:
     _TITLES = {
         EventName.MISSION_COMPLETED: "Mission completed",
         EventName.RISK_LIMIT_REACHED: "Risk limit reached",
+        EventName.ALERT_TRIGGERED: "Alert triggered",
     }
 
     def __init__(self, session_factory: sessionmaker[Session]) -> None:
@@ -81,8 +88,8 @@ class NotificationFanout:
             return
         ambient = current_session()
         if ambient is not None:
+            # No eager flush: same write-lock discipline as EventStore.record.
             self._insert(ambient, event)
-            ambient.flush()
             return
         with self._session_factory() as session:
             self._insert(session, event)

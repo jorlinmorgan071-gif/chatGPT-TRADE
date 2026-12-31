@@ -59,7 +59,8 @@ Exceeded ⇒ `429 rate_limited` with `Retry-After` and
 | Memories | `POST /memories` · `GET /memories?q=&kind=&tag=` · `GET /memories/export` · `GET /memories/{id}` · `PATCH /memories/{id}` · `DELETE /memories/{id}` |
 | Agents | `GET /agents` · `GET /agents/{id}` · `POST /agents` (agents:write) · `DELETE /agents/{id}` · `POST /agents/{id}/heartbeat` |
 | Tools | `GET /tools` · `POST /tools/{name}/invoke` |
-| Orchestrator | `GET /missions/workflows` · `POST /missions` · `GET /missions` · `GET /missions/{id}` |
+| Orchestrator | `GET /missions/workflows` · `POST /missions` (synchronous, unchanged) · `GET /missions` · `GET /missions/{id}` |
+| Mission jobs (async) | `POST /mission-jobs` (202, non-blocking; `idempotency_key`?, `max_attempts`?) · `GET /mission-jobs` · `GET /mission-jobs/{job_id}` (includes linked mission) · `POST /mission-jobs/{job_id}/cancel` (queued only) |
 | Telemetry | `GET /events?name=&limit=` (events:read) · `GET /audit-events` (admin:audit) · `GET /notifications` · `POST /notifications/{id}/read` |
 
 ## Example: run a mission

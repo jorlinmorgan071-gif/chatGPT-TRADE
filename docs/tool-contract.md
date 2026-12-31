@@ -75,8 +75,43 @@ Rules:
 | `time.now` | operational | `tools:invoke` | UTC + any IANA timezone. |
 | `memory.recall` | operational | `memory:read`, `tools:invoke` | Search the **caller's own** memories. |
 | `memory.note` | operational | `memory:write`, `tools:invoke` | Store a memory for the caller. |
-| `market.quote` | unconfigured (no provider) / unavailable (no driver) | `market:read` | Provider seam reserved for Eurelia; refuses to serve otherwise. |
-| `market.candles` | same | `market:read` | Same policy as `market.quote`. |
+| `market.quote` | operational iff a provider driver is configured (`binance` works keyless); unconfigured when none; unavailable for unknown names; degraded while the circuit breaker is open | `market:read` | Real fetch → validation → idempotent persist → `MARKET_DATA_UPDATED` event. Timestamps are provider-truthful (server time). |
+| `market.candles` | same as `market.quote` | `market:read` | OHLCV with freshness metadata; the developing candle is explicitly `complete=false` and never treated as a final close. |
+| `market.health` | operational | `market:read` | Honest provider health: last success, failures, circuit breaker, clock drift; polling only (never a stream). |
+| `market.observations` | operational | `market:read` | Newest-first persisted observations with filters and retention info. |
+| `demo.account.create` | operational | `demo:trade` | Local simulated ledger (clearly labelled); execution state always reported. |
+| `demo.account.list` | operational | `demo:trade` | Caller's accounts only. |
+| `demo.order.submit` | unconfigured (no demo broker driver ships) / operational with a real driver | `demo:trade` | Validation → server-side risk guardian → broker adapter; idempotency keys return the original order; refusal emits `RISK_LIMIT_REACHED` + notification. |
+| `demo.order.status` | same as submit | `demo:trade` | Reconciles broker-confirmed status/fills (idempotent); a submission response is never treated as execution. |
+| `demo.order.cancel` | same | `demo:trade` | Cancellation requested; truth read back via reconciliation. |
+| `demo.orders.list` | operational | `demo:trade` | Caller's orders, newest first. |
+| `demo.positions.list` | operational | `demo:trade` | Broker-confirmed fills only. |
+| `risk.limits.get` / `risk.limits.set` | operational | `demo:trade` | Server-enforced limits with conservative defaults. |
+| `risk.emergency_stop` | operational | `demo:trade` | Halts (or clears) all demo order submission for the caller. |
+| `demo.mission.create/get/list/pause/resume/cancel/tick` | operational | `demo:trade` | Persistent missions with journal; tick-driven only (no scheduler); honest gates for missing strategy engine (Zhimski pending) and broker adapter. |
+| `alerts.rule.set` / `alerts.rules.list` / `alerts.evaluate` | operational | `market:read` | Rules evaluated ONLY against persisted observations; cooldowns dedupe; triggers emit `ALERT_TRIGGERED` + notification. |
+
+### Zhimski trading-intelligence tools (branch `agent/zhimski-intelligence`)
+
+All deterministic and operational; see `docs/trading-intelligence.md` for
+formulas, assumptions and limitations. Money math is Decimal-based.
+
+| Tool | Permissions | Notes |
+|---|---|---|
+| `math.pips` | `tools:invoke` | Pip/tick distance and value; requires full contract metadata. |
+| `math.trade` | `tools:invoke` | Single-trade arithmetic: P&L, RR, notional, margin, costs. |
+| `math.stats` | `tools:invoke` | Performance statistics; minimum-sample enforced, undefined -> null + reason. |
+| `math.montecarlo` | `tools:invoke` | Seeded, reproducible bootstrap; projection, not measurement. |
+| `math.kelly` | `tools:invoke` | Capped, labelled assumption-sensitive; never a default sizing input. |
+| `risk.sizing` | `tools:invoke` | Volume from equity + risk% + stop distance, snapped DOWN to the lot grid. |
+| `ta.ohlcv` | `tools:invoke` | Candle series validation with honest quality issues. |
+| `ta.sma` / `ta.ema` / `ta.rsi` / `ta.macd` / `ta.bollinger` / `ta.atr` | `tools:invoke` | Causal indicators over closed candles; warmup values are null. |
+| `ta.structure` | `tools:invoke` | Swings, trend, zones, breakout/retest, regimes, optional MTF. |
+| `ta.fibonacci` | `tools:invoke` | Retracement/extensions with explicit or auto anchors. |
+| `strategy.list` | `tools:invoke` | Versioned catalog descriptors. |
+| `strategy.evaluate` | `tools:invoke` | BUY/SELL/WAIT with separated evidence classes. |
+| `strategy.register` | `tools:invoke`, `demo:trade` | Persists to the `strategies` table (user-scoped). |
+| `backtest.run` | `tools:invoke`, `demo:trade` | No-look-ahead backtest; optional walk-forward, sweep, IS/OOS, persistence. |
 
 ## HTTP surface
 

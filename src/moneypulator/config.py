@@ -58,6 +58,13 @@ class Settings(BaseSettings):
     tool_timeout_seconds: float = Field(default=5.0, gt=0)
     orchestrator_max_workers: int = Field(default=4, ge=1, le=32)
 
+    # Mission worker (durable async queue; see worker/ package).
+    worker_id: str = ""              # empty -> generated at worker start
+    worker_poll_interval_seconds: float = Field(default=1.0, gt=0)
+    worker_lease_seconds: float = Field(default=60.0, gt=0)
+    worker_max_attempts: int = Field(default=3, ge=1, le=10)
+    worker_backoff_base_seconds: float = Field(default=5.0, gt=0)
+
     # Cross-origin browser access. Empty (default) installs no CORS
     # middleware at all — behaviour is identical to before this setting
     # existed. Set a comma-separated list of exact origins (e.g.
@@ -71,6 +78,17 @@ class Settings(BaseSettings):
     # `unconfigured`.
     market_data_provider: str = ""
     market_data_api_key: str = Field(default="", repr=False)
+    #: Optional REST base override for the provider (proxies/mirrors/tests).
+    market_data_base_url: str = ""
+    #: Rows kept per (provider, instrument, timeframe) in market_observations.
+    market_observations_retention: int = Field(default=2000, ge=100, le=100_000)
+
+    # Demo broker adapter (DEMO order routing only; real trading is forbidden
+    # in this scope). No driver ships with this milestone: the seam honestly
+    # reports unconfigured until a verified adapter + credentials exist.
+    demo_broker: str = ""
+    demo_broker_api_key: str = Field(default="", repr=False)
+    demo_broker_api_secret: str = Field(default="", repr=False)
 
     # Real-money trading - hard off by default, requires explicit acknowledgement.
     real_trading_enabled: bool = False

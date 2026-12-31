@@ -37,6 +37,18 @@ from .tools.registry import ToolRegistry
 if TYPE_CHECKING:
     from collections.abc import AsyncIterator
 
+    from sqlalchemy.engine import Engine
+    from sqlalchemy.orm import Session, sessionmaker
+
+    from .agents.registry import AgentRegistry
+    from .events.bus import EventBus
+    from .events.store import EventStore
+    from .memory.service import MemoryService
+    from .observability.health import HealthService
+    from .orchestration.engine import Orchestrator
+    from .security.auth import SecurityService
+    from .security.rate_limit import RateLimiter
+
 log = get_logger("moneypulator.app")
 
 _PROJECT_ROOT = Path(__file__).resolve().parents[2]
@@ -55,9 +67,49 @@ def run_migrations(database_url: str) -> None:
     alembic_command.upgrade(cfg, "head")
 
 
-def create_app(settings: Settings | None = None) -> FastAPI:
-    settings = settings or Settings()
+class PlatformServices:
+    """Fully wired platform services, independent of the HTTP layer.
 
+    ``create_app`` wraps this in FastAPI; the mission worker uses it
+    directly. Field types match ``app.state.*`` one-to-one.
+    """
+
+    def __init__(
+        self,
+        *,
+        settings: Settings,
+        engine: Engine,
+        session_factory: sessionmaker[Session],
+        bus: EventBus,
+        event_store: EventStore,
+        tools: ToolRegistry,
+        agents: AgentRegistry,
+        security: SecurityService,
+        memory: MemoryService,
+        orchestrator: Orchestrator,
+        health: HealthService,
+        rate_limiter: RateLimiter,
+    ) -> None:
+        self.settings = settings
+        self.engine = engine
+        self.session_factory = session_factory
+        self.bus = bus
+        self.event_store = event_store
+        self.tools = tools
+        self.agents = agents
+        self.security = security
+        self.memory = memory
+        self.orchestrator = orchestrator
+        self.health = health
+        self.rate_limiter = rate_limiter
+
+
+def build_platform(settings: Settings) -> PlatformServices:
+    """Wire the full platform WITHOUT the HTTP layer.
+
+    Used by ``create_app`` (API server) and by the mission worker CLI -
+    one wiring, two processes.
+    """
     # ---- Data layer ------------------------------------------------------- #
     engine = build_engine(settings.database_url)
     session_factory = build_session_factory(engine)
@@ -94,9 +146,25 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         settings=settings,
     )
     health = HealthService(
-        engine=engine, settings=settings, tools=tools, agents=agents
+        engine=engine, settings=settings, tools=tools, agents=agents,
+        session_factory=session_factory,
     )
     rate_limiter = RateLimiter(settings)
+
+    platform = PlatformServices(
+        settings=settings,
+        engine=engine,
+        session_factory=session_factory,
+        bus=bus,
+        event_store=event_store,
+        tools=tools,
+        agents=agents,
+        security=security,
+        memory=memory,
+        orchestrator=orchestrator,
+        health=health,
+        rate_limiter=rate_limiter,
+    )
 
     # ---- Bootstrap -------------------------------------------------------- #
     if settings.bootstrap_admin_token:
@@ -104,6 +172,14 @@ def create_app(settings: Settings | None = None) -> FastAPI:
             principal = security.bootstrap_admin(session, settings.bootstrap_admin_token)
             session.commit()
         log.info("bootstrap admin ready", extra={"admin_user_id": principal.user_id})
+
+    return platform
+
+
+def create_app(settings: Settings | None = None) -> FastAPI:
+    settings = settings or Settings()
+    platform = build_platform(settings)
+    engine = platform.engine
 
     # ---- HTTP application -------------------------------------------------- #
     @asynccontextmanager
@@ -128,18 +204,18 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         openapi_url="/openapi.json",
     )
 
-    app.state.settings = settings
-    app.state.engine = engine
-    app.state.session_factory = session_factory
-    app.state.bus = bus
-    app.state.event_store = event_store
-    app.state.tools = tools
-    app.state.agents = agents
-    app.state.security = security
-    app.state.memory = memory
-    app.state.orchestrator = orchestrator
-    app.state.health = health
-    app.state.rate_limiter = rate_limiter
+    app.state.settings = platform.settings
+    app.state.engine = platform.engine
+    app.state.session_factory = platform.session_factory
+    app.state.bus = platform.bus
+    app.state.event_store = platform.event_store
+    app.state.tools = platform.tools
+    app.state.agents = platform.agents
+    app.state.security = platform.security
+    app.state.memory = platform.memory
+    app.state.orchestrator = platform.orchestrator
+    app.state.health = platform.health
+    app.state.rate_limiter = platform.rate_limiter
 
     app.add_middleware(RateLimitMiddleware)
     app.add_middleware(RequestContextMiddleware)

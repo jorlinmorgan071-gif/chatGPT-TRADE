@@ -26,9 +26,17 @@ cp .env.example .env                  # adjust to taste; safe defaults
 # Run all migrations and start the API on 127.0.0.1:8000
 moneypulator                           # or: python -m moneypulator
 
+# Mission worker for async jobs (separate process, same database)
+moneypulator-worker                    # or: python -m moneypulator.worker
+
 # Interactive API docs
 open http://127.0.0.1:8000/docs
 ```
+
+Long-running missions are enqueued non-blocking via
+`POST /api/v1/mission-jobs` (202) and executed by the worker; short
+workflows stay synchronous on `POST /api/v1/missions`. Full operations
+guide: [docs/runbook.md](docs/runbook.md).
 
 The server runs `alembic upgrade head` on startup (disable with
 `MONEYPULATOR_RUN_MIGRATIONS=false`).
@@ -118,6 +126,7 @@ Full map: `docs/folder-structure.md`.
 - [Environment variables](docs/environment-variables.md)
 - [Error handling](docs/error-handling.md)
 - [Testing](docs/testing.md)
+- [Runbook: API, worker, market data, troubleshooting](docs/runbook.md)
 - [Integration guide for feature agents](docs/integration-guide.md)
 
 ## Contribution conventions

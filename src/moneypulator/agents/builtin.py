@@ -12,6 +12,7 @@ from typing import TYPE_CHECKING, Any
 
 from ..tools.types import ToolContext
 from .types import AgentCapability, AgentDefinition
+from .zhimski import ZhimskiQuantAgent
 
 if TYPE_CHECKING:
     from ..tools.registry import ToolRegistry
@@ -71,9 +72,38 @@ class ArchivistAgent(ToolBackedAgent):
         )
 
 
+class MarketWatcherAgent(ToolBackedAgent):
+    """Market-data executor (Eurelia): fetches a live, validated quote.
+
+    Honest like every built-in: when no provider is configured the wrapped
+    market.quote tool refuses (503 tool_unconfigured) and the task fails
+    with that recorded evidence — never with fabricated prices."""
+
+    def __init__(self, tools: ToolRegistry) -> None:
+        super().__init__(
+            definition=AgentDefinition(
+                agent_id="market-watcher",
+                name="Market Watcher",
+                description=(
+                    "Deterministic market-data agent. Fetches the latest "
+                    "validated provider quote via the market.quote tool."
+                ),
+                capabilities=[AgentCapability.MARKET_DATA],
+                version="1.0.0",
+                metadata={"deterministic": True},
+            ),
+            tool_name="market.quote",
+            tools=tools,
+        )
+
+
 def register_builtin_agents(registry, tools: ToolRegistry) -> None:
     """Register the built-in executors. Idempotent per process."""
     analyst = AnalystAgent(tools)
     registry.register(analyst.definition, client=analyst, builtin=True)
     archivist = ArchivistAgent(tools)
     registry.register(archivist.definition, client=archivist, builtin=True)
+    zhimski = ZhimskiQuantAgent(tools)
+    registry.register(zhimski.definition, client=zhimski, builtin=True)
+    market_watcher = MarketWatcherAgent(tools)
+    registry.register(market_watcher.definition, client=market_watcher, builtin=True)

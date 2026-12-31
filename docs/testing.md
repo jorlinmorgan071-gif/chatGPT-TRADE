@@ -38,6 +38,23 @@ Requirements: `pip install -e ".[dev]"`. Python 3.12.
 | `test_orchestration.py` | Workflow listing; unknown workflow 404; invalid input 422; success persists mission/tasks/events; partial and failed mission semantics; cross-check consistency; history/detail; conflict-detection unit tests on the aggregation contract. |
 | `test_events.py` | Envelope validation (unknown names/extra fields rejected); START/COMPLETED/FAILED events persisted; bus isolates failing subscribers; events API admin-only; audit API admin-only; mission → notification fan-out + mark-read. |
 | `test_rate_limit.py` | 429 with `Retry-After` after burst; liveness exempt; buckets per credential. |
+| `test_mission_worker.py` | Async job queue: idempotent duplicate enqueue (per-user keys); exactly-once claim under 4 concurrent claimers; full worker execution lifecycle with real mission records; failed-mission terminal semantics; infrastructure-failure backoff + dead-letter; crash -> expired-lease recovery -> re-execution; heartbeat lease extension; cancel semantics; permissions + cross-user isolation + inactive-owner refusal; honest queue health; graceful shutdown mid-job. |
+| `test_integration_acceptance.py` | Cross-module chains: session -> conversation -> strategy_research with truthful provenance limitations; market quote -> persisted observation -> MARKET_DATA_UPDATED -> alert rule -> ALERT_TRIGGERED event + notification (offline stub); opt-in live Binance candles -> real strategy mission. |
+| `test_trading_instruments.py` | Impossible instrument specs rejected; pip/tick grid; volume snapping; conversion rules. |
+| `test_trading_trade_math.py` | Hand-computed notional/margin/P&L/costs/compounding; Decimal exactness. |
+| `test_trading_stats.py` | Known-value statistics; minimum samples; undefined measures are null, never NaN. |
+| `test_trading_montecarlo.py` | Seed reproducibility; percentile ladders; Kelly cap + labels. |
+| `test_trading_sizing.py` | Risk-derived volume, snapping, infeasible-budget rejection, caps. |
+| `test_ta_ohlcv.py` | Candle model relations; ordering/duplicate/incomplete handling; volume honesty. |
+| `test_ta_indicators.py` | Hand-computed indicator values; lookback enforcement; causality (no future leakage). |
+| `test_ta_structure.py` | Exact swing indices; trend classification; zones; breakout/retest; regimes; MTF. |
+| `test_ta_fibonacci.py` | Golden-ratio levels; auto-anchoring; anchor honesty. |
+| `test_strategy_engine.py` | BUY/SELL/WAIT paths per baseline; evidence separation; determinism; no fabricated probabilities. |
+| `test_backtest_engine.py` | Next-open fills; no-look-ahead mutation guard; pessimistic stops; gap fills; cost decomposition; rejections; signal exits. |
+| `test_backtest_validation.py` | IS/OOS split; walk-forward folds; bounded sensitivity sweep. |
+| `test_trading_tools.py` | HTTP contract: statuses, 422 envelopes, permissions (`demo:trade` tier), persistence, isolation, execution recording, lock-stall regression. |
+| `test_zhimski_agent.py` | Agent registration/dispatch whitelist; ANALYSIS_COMPLETED events; mission routing. |
+| `test_workflow_strategy_research.py` | `strategy_research` missions; deterministic consistency check; honest failed-mission semantics. |
 
 ## Conventions for new tests
 

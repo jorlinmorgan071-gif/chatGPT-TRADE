@@ -9,12 +9,17 @@ from __future__ import annotations
 
 from collections.abc import Callable
 from dataclasses import dataclass
+from decimal import Decimal
 from typing import Any
 
-from pydantic import BaseModel, ConfigDict, Field
+from pydantic import BaseModel, ConfigDict, Field, field_validator
 
 from ..agents.types import AgentCapability
 from ..common import utcnow
+from ..trading.backtest.costs import CostModel
+from ..trading.instruments import InstrumentSpec
+from ..trading.strategy.catalog import CATALOG
+from ..trading.ta.ohlcv import Candle
 from .models import TaskOutcome, TaskSpec, TaskStatus
 
 
@@ -121,6 +126,161 @@ class Workflow:
     aggregate: Callable[[Any, list[TaskOutcome]], dict[str, Any]]
 
 
+# --------------------------------------------------------------------------- #
+# Zhimski: strategy research workflow
+# --------------------------------------------------------------------------- #
+
+
+class StrategyResearchInput(BaseModel):
+    """Research mission: strategy signal + backtest (+ deterministic check)."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    kind: str
+    candles: list[Candle] = Field(min_length=2, max_length=400)
+    params: dict[str, float | int] | None = None
+    instrument: InstrumentSpec
+    initial_equity: Decimal = Field(default=Decimal("10000"), gt=0)
+    risk_pct: Decimal = Field(default=Decimal("0.01"), gt=0, le=1)
+    costs: CostModel = Field(default_factory=CostModel)
+    cross_check: bool = Field(
+        default=False,
+        description="Evaluate the signal twice and verify deterministic consistency.",
+    )
+
+    @field_validator("kind")
+    @classmethod
+    def _validate_kind(cls, value: str) -> str:
+        if value not in CATALOG:
+            raise ValueError(
+                f"unknown strategy kind {value!r}; available: {sorted(CATALOG)}"
+            )
+        return value
+
+
+def _plan_strategy_research(input_model: StrategyResearchInput) -> list[TaskSpec]:
+    evaluate_input: dict[str, Any] = {
+        "kind": input_model.kind,
+        "candles": [c.model_dump(mode="json") for c in input_model.candles],
+        "params": input_model.params,
+    }
+    tasks = [
+        TaskSpec(
+            task_key="signal",
+            capability=AgentCapability.STRATEGY,
+            description=f"Evaluate strategy {input_model.kind} on the supplied window",
+            input={"tool": "strategy.evaluate", "input": evaluate_input},
+        )
+    ]
+    if input_model.cross_check:
+        tasks.append(
+            TaskSpec(
+                task_key="signal-check",
+                capability=AgentCapability.STRATEGY,
+                description="Deterministic consistency check of the same evaluation",
+                input={"tool": "strategy.evaluate", "input": dict(evaluate_input)},
+            )
+        )
+    tasks.append(
+        TaskSpec(
+            task_key="backtest",
+            capability=AgentCapability.BACKTESTING,
+            description=f"Backtest {input_model.kind} with the supplied cost model",
+            input={
+                "tool": "backtest.run",
+                "input": {
+                    "kind": input_model.kind,
+                    "candles": [c.model_dump(mode="json") for c in input_model.candles],
+                    "instrument": input_model.instrument.model_dump(mode="json"),
+                    "params": input_model.params,
+                    "initial_equity": str(input_model.initial_equity),
+                    "risk_pct": str(input_model.risk_pct),
+                    "costs": input_model.costs.model_dump(mode="json"),
+                },
+            },
+        )
+    )
+    return tasks
+
+
+def _aggregate_strategy_research(
+    input_model: StrategyResearchInput, outcomes: list[TaskOutcome]
+) -> dict[str, Any]:
+    by_key = {o.task_key: o for o in outcomes}
+
+    signal_outcome = by_key.get("signal")
+    check_outcome = by_key.get("signal-check")
+    backtest_outcome = by_key.get("backtest")
+    signal_output = signal_outcome.output if signal_outcome is not None else None
+    check_output = check_outcome.output if check_outcome is not None else None
+    backtest_output = (
+        backtest_outcome.output if backtest_outcome is not None else None
+    )
+
+    consistency: bool | None = None
+    if check_output is not None and signal_output is not None:
+        consistency = signal_output.get("decision") == check_output.get("decision")
+
+    slim_backtest: dict[str, Any] | None = None
+    if backtest_output:
+        slim_backtest = {
+            "trade_count": backtest_output.get("trade_count"),
+            "rejected_orders": len(backtest_output.get("rejected_orders") or []),
+            "final_equity": backtest_output.get("final_equity"),
+            "initial_equity": backtest_output.get("initial_equity"),
+            "metrics": backtest_output.get("metrics"),
+            "benchmark_buy_hold_pct": backtest_output.get("benchmark_buy_hold_pct"),
+            "catalog_version": backtest_output.get("catalog_version"),
+        }
+
+    conflicts: list[dict[str, Any]] = []
+    for key in ("signal", "signal-check", "backtest"):
+        outcome = by_key.get(key)
+        if outcome is None or outcome.status is not TaskStatus.FAILED:
+            continue
+        error = outcome.error
+        code = str(error.get("code")) if error else None
+        conflicts.append({"task": key, "code": code})
+    if consistency is False:
+        conflicts.append({
+            "task": "signal-check",
+            "code": "deterministic_consistency",
+            "detail": "identical inputs produced different evaluation outputs",
+        })
+
+    decision = signal_output.get("decision") if signal_output else None
+    return {
+        "kind": input_model.kind,
+        "signal": decision,
+        "deterministic_consistency": consistency,
+        "backtest": slim_backtest,
+        "task_failures": conflicts,
+        "limitations": [
+            # Integration honesty fix: this mission never attests data
+            # liveness. Candles arrive from the requesting client (fetched
+            # via market.candles when a provider is configured); the
+            # previous text wrongly asserted the provider state.
+            "candles are caller-supplied; the mission does not attest their liveness",
+            "signal and backtest share the same deterministic engines",
+        ],
+        "completed_at": utcnow().isoformat(timespec="seconds"),
+    }
+
+
+STRATEGY_RESEARCH = Workflow(
+    name="strategy_research",
+    description=(
+        "Zhimski strategy research mission: evaluate a catalog strategy over a "
+        "candle window and backtest it with a cost model, via the trading "
+        "tools behind the zhimski-quant agent. Deterministic - an optional "
+        "cross-check verifies consistency."
+    ),
+    input_model=StrategyResearchInput,
+    plan=_plan_strategy_research,
+    aggregate=_aggregate_strategy_research,
+)
+
+
 RESEARCH_QUESTION = Workflow(
     name="research_question",
     description=(
@@ -133,4 +293,7 @@ RESEARCH_QUESTION = Workflow(
     aggregate=_aggregate_research,
 )
 
-WORKFLOWS: dict[str, Workflow] = {RESEARCH_QUESTION.name: RESEARCH_QUESTION}
+WORKFLOWS: dict[str, Workflow] = {
+    RESEARCH_QUESTION.name: RESEARCH_QUESTION,
+    STRATEGY_RESEARCH.name: STRATEGY_RESEARCH,
+}

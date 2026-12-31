@@ -229,6 +229,56 @@ class ToolExecution(IdMixin, Base):
     created_at: Mapped[datetime] = mapped_column(DateTime(), default=utcnow, nullable=False)
 
 
+class MissionJob(IdMixin, Base):
+    """Durable asynchronous mission queue row (Mission 03 worker).
+
+    States: queued -> running -> succeeded | partial | failed | dead,
+    plus cancelled (user-initiated, only from queued). ``dead`` is the
+    terminal dead-letter state after bounded retries.
+
+    Claim safety: the claim is a single conditional UPDATE
+    (``status='queued' AND next_run_at<=now`` -> running + lease). SQLite
+    serializes writers and PostgreSQL row-locks the updated row, so two
+    workers can never hold the same job. Crash recovery: a worker
+    startup (and each poll) requeues ``running`` rows whose lease
+    expired.
+    """
+
+    __tablename__ = "mission_jobs"
+    __table_args__ = (
+        Index("ix_mission_jobs_claim", "status", "next_run_at"),
+        Index("ix_mission_jobs_user_created", "user_id", "created_at"),
+        UniqueConstraint(
+            "user_id", "idempotency_key",
+            name="uq_mission_jobs_user_idempotency",
+        ),
+    )
+
+    id: Mapped[str] = _id("mjb")
+    user_id: Mapped[str] = mapped_column(
+        ForeignKey("users.id", ondelete="CASCADE"), nullable=False
+    )
+    workflow: Mapped[str] = mapped_column(String(64), nullable=False)
+    input: Mapped[dict[str, Any] | None] = mapped_column(JSON(), nullable=True)
+    idempotency_key: Mapped[str | None] = mapped_column(String(128), nullable=True)
+
+    status: Mapped[str] = mapped_column(String(16), default="queued", nullable=False)
+    attempts: Mapped[int] = mapped_column(Integer, default=0, nullable=False)
+    max_attempts: Mapped[int] = mapped_column(Integer, default=3, nullable=False)
+
+    leased_by: Mapped[str | None] = mapped_column(String(64), nullable=True)
+    lease_expires_at: Mapped[datetime | None] = mapped_column(DateTime(), nullable=True)
+    next_run_at: Mapped[datetime] = mapped_column(DateTime(), default=utcnow, nullable=False)
+
+    trace_id: Mapped[str | None] = mapped_column(String(44), nullable=True)
+    mission_id: Mapped[str | None] = mapped_column(String(44), nullable=True, index=True)
+    failure: Mapped[dict[str, Any] | None] = mapped_column(JSON(), nullable=True)
+
+    created_at: Mapped[datetime] = mapped_column(DateTime(), default=utcnow, nullable=False)
+    started_at: Mapped[datetime | None] = mapped_column(DateTime(), nullable=True)
+    finished_at: Mapped[datetime | None] = mapped_column(DateTime(), nullable=True)
+
+
 # --------------------------------------------------------------------------- #
 # Event infrastructure
 # --------------------------------------------------------------------------- #
@@ -333,6 +383,7 @@ class DemoAccount(IdMixin, TimestampMixin, Base):
 
 class Order(IdMixin, Base):
     __tablename__ = "orders"
+    __table_args__ = (Index("ix_orders_user_idempotency", "user_id", "idempotency_key"),)
 
     id: Mapped[str] = _id("ord")
     demo_account_id: Mapped[str] = mapped_column(
@@ -348,6 +399,8 @@ class Order(IdMixin, Base):
     limit_price: Mapped[float | None] = mapped_column(Numeric(20, 8), nullable=True)
     status: Mapped[str] = mapped_column(String(16), default="pending", nullable=False)
     broker_order_id: Mapped[str | None] = mapped_column(String(64), nullable=True)
+    #: Caller-supplied duplicate-order protection key (unique per user).
+    idempotency_key: Mapped[str | None] = mapped_column(String(64), nullable=True)
     submitted_at: Mapped[datetime | None] = mapped_column(DateTime(), nullable=True)
     confirmed_at: Mapped[datetime | None] = mapped_column(DateTime(), nullable=True)
     metadata_json: Mapped[dict[str, Any] | None] = mapped_column("metadata", JSON(), nullable=True)
@@ -403,3 +456,120 @@ class PerformanceMetric(IdMixin, Base):
     unit: Mapped[str] = mapped_column(String(16), default="", nullable=False)
     source: Mapped[str] = mapped_column(String(64), default="", nullable=False)
     computed_at: Mapped[datetime] = mapped_column(DateTime(), default=utcnow, nullable=False)
+
+
+class RiskLimitsRow(IdMixin, TimestampMixin, Base):
+    """Server-enforced demo risk limits per user (conservative defaults).
+
+    Eurelia: the RiskGuardian reads/writes this row immediately before any
+    demo order submission; nothing bypasses it because all order routing is
+    a tool that runs the check first. The emergency stop halts all demo
+    order submission for the user until explicitly cleared.
+    """
+
+    __tablename__ = "risk_limits"
+
+    id: Mapped[str] = _id("rsk")
+    user_id: Mapped[str] = mapped_column(
+        ForeignKey("users.id", ondelete="CASCADE"), nullable=False, unique=True
+    )
+    max_risk_per_trade_pct: Mapped[float] = mapped_column(
+        Numeric(6, 4), default=1.0, nullable=False
+    )
+    max_position_value: Mapped[float] = mapped_column(
+        Numeric(20, 8), default=5000, nullable=False
+    )
+    max_aggregate_exposure: Mapped[float] = mapped_column(
+        Numeric(20, 8), default=20000, nullable=False
+    )
+    max_open_positions: Mapped[int] = mapped_column(Integer, default=5, nullable=False)
+    max_daily_loss_pct: Mapped[float] = mapped_column(
+        Numeric(6, 4), default=3.0, nullable=False
+    )
+    max_equity_drawdown_pct: Mapped[float] = mapped_column(
+        Numeric(6, 4), default=10.0, nullable=False
+    )
+    min_trade_interval_seconds: Mapped[int] = mapped_column(
+        Integer, default=60, nullable=False
+    )
+    allowed_instruments: Mapped[list[Any] | None] = mapped_column(JSON(), nullable=True)
+    emergency_stop: Mapped[bool] = mapped_column(Boolean(), default=False, nullable=False)
+    emergency_stop_at: Mapped[datetime | None] = mapped_column(DateTime(), nullable=True)
+    emergency_stop_reason: Mapped[str | None] = mapped_column(String(255), nullable=True)
+
+
+class DemoMissionRow(IdMixin, TimestampMixin, Base):
+    """Persistent autonomous demo mission (Eurelia).
+
+    Stores configuration, strategy reference, state, checkpoints and the
+    decision/observation journal. Missions advance ONLY when explicitly
+    driven (tick/resume tools or an orchestrator workflow): the platform has
+    no background scheduler, and nothing here promises overnight autonomy.
+    Execution additionally requires an operational demo broker adapter and
+    a registered strategy engine (Zhimski's interface — not yet available);
+    both gaps gate the mission honestly instead of fabricating decisions.
+    """
+
+    __tablename__ = "demo_missions"
+
+    id: Mapped[str] = _id("dmi")
+    user_id: Mapped[str] = mapped_column(
+        ForeignKey("users.id", ondelete="CASCADE"), nullable=False
+    )
+    demo_account_id: Mapped[str] = mapped_column(
+        ForeignKey("demo_accounts.id", ondelete="CASCADE"), nullable=False
+    )
+    name: Mapped[str] = mapped_column(String(128), nullable=False)
+    strategy_name: Mapped[str] = mapped_column(String(128), nullable=False)
+    strategy_version: Mapped[str] = mapped_column(String(32), default="", nullable=False)
+    config: Mapped[dict[str, Any] | None] = mapped_column(JSON(), nullable=True)
+    state: Mapped[str] = mapped_column(String(16), default="paused", nullable=False)
+    state_reason: Mapped[str] = mapped_column(String(255), default="", nullable=False)
+    started_at: Mapped[datetime | None] = mapped_column(DateTime(), nullable=True)
+    ended_at: Mapped[datetime | None] = mapped_column(DateTime(), nullable=True)
+    last_tick_at: Mapped[datetime | None] = mapped_column(DateTime(), nullable=True)
+
+
+class DemoMissionEventRow(IdMixin, Base):
+    """Append-only mission journal: state changes, checkpoints, observations,
+    decisions, errors. The audit trail of what the mission actually did."""
+
+    __tablename__ = "demo_mission_events"
+    __table_args__ = (Index("ix_demo_mission_events_mission", "mission_id", "occurred_at"),)
+
+    id: Mapped[str] = _id("dme")
+    mission_id: Mapped[str] = mapped_column(
+        ForeignKey("demo_missions.id", ondelete="CASCADE"), nullable=False
+    )
+    user_id: Mapped[str] = mapped_column(
+        ForeignKey("users.id", ondelete="CASCADE"), nullable=False
+    )
+    kind: Mapped[str] = mapped_column(String(32), nullable=False)
+    payload: Mapped[dict[str, Any] | None] = mapped_column(JSON(), nullable=True)
+    occurred_at: Mapped[datetime] = mapped_column(DateTime(), default=utcnow, nullable=False)
+    created_at: Mapped[datetime] = mapped_column(DateTime(), default=utcnow, nullable=False)
+
+
+class AlertRuleRow(IdMixin, TimestampMixin, Base):
+    """User-scoped market alert rule (Eurelia).
+
+    Rules evaluate ONLY against persisted market observations (never invented
+    prices) with per-rule cooldowns; triggering notifies the owning user via
+    the platform's notification fanout (ALERT_TRIGGERED event).
+    """
+
+    __tablename__ = "alert_rules"
+    __table_args__ = (Index("ix_alert_rules_user", "user_id", "status"),)
+
+    id: Mapped[str] = _id("alr")
+    user_id: Mapped[str] = mapped_column(
+        ForeignKey("users.id", ondelete="CASCADE"), nullable=False
+    )
+    instrument: Mapped[str] = mapped_column(String(32), nullable=False)
+    kind: Mapped[str] = mapped_column(String(16), nullable=False)
+    threshold: Mapped[float] = mapped_column(Numeric(20, 8), nullable=False)
+    window_minutes: Mapped[int] = mapped_column(Integer, default=60, nullable=False)
+    cooldown_seconds: Mapped[int] = mapped_column(Integer, default=300, nullable=False)
+    status: Mapped[str] = mapped_column(String(16), default="active", nullable=False)
+    last_triggered_at: Mapped[datetime | None] = mapped_column(DateTime(), nullable=True)
+    last_value: Mapped[float | None] = mapped_column(Numeric(20, 8), nullable=True)

@@ -26,6 +26,7 @@ class ErrorCode:
     TOOL_EXECUTION_FAILED = "tool_execution_failed"
     NO_AGENT_AVAILABLE = "no_agent_available"
     PROVIDER_FAILURE = "provider_failure"
+    RISK_LIMIT_REACHED = "risk_limit_reached"
     UNAVAILABLE = "unavailable"
     INTERNAL = "internal_error"
 
@@ -128,6 +129,23 @@ class NoAgentAvailableError(AppError):
             code=ErrorCode.NO_AGENT_AVAILABLE,
             http_status=503,
             details={"capability": capability},
+        )
+
+
+class RiskRejectedError(AppError):
+    """An order was refused by the server-side risk guardian (409)."""
+
+    def __init__(
+        self,
+        limit: str,
+        reason: str,
+        observed: dict[str, object] | None = None,
+    ) -> None:
+        super().__init__(
+            f"order rejected by risk limit '{limit}': {reason}",
+            code=ErrorCode.RISK_LIMIT_REACHED,
+            http_status=409,
+            details={"limit": limit, "reason": reason, **(observed or {})},
         )
 
 
