@@ -27,6 +27,7 @@ provenance via AIService (provider/model, routing, usage).
 from __future__ import annotations
 
 import json
+import re
 import threading
 from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass, field
@@ -76,7 +77,10 @@ RISK_GUARDIAN_CHARTER = (
     "returned by your tools, and state plainly whether the proposal "
     "respects them. Quote the real limit values. Never approve anything "
     "you could not verify with tool evidence. If evidence is missing, say "
-    "what is missing."
+    "what is missing. You have VETO authority over unsafe or unsupported "
+    "trade proposals: set the veto flag in your evidence block when the "
+    "proposal must not proceed, with the concrete reason. A veto never "
+    "blocks analysis - it blocks presenting the trade as safe."
 )
 
 SPECIALIST_ROLES: dict[str, SpecialistRole] = {
@@ -208,6 +212,29 @@ class PlanOutput(BaseModel):
         return value
 
 
+class SpecialistEvidence(BaseModel):
+    """Typed, structured evidence a specialist returns with its answer.
+
+    Quality labels are DERIVED deterministically by the runtime (from
+    actual tool outcomes) - the model's self-assessment is never trusted
+    as a calibrated probability, and no numeric confidence is invented.
+    """
+
+    model_config = ConfigDict(extra="ignore")
+
+    observed_facts: list[str] = Field(default_factory=list)
+    deterministic_calculations: list[str] = Field(default_factory=list)
+    interpretations: list[str] = Field(default_factory=list)
+    hypotheses: list[str] = Field(default_factory=list)
+    missing_inputs: list[str] = Field(default_factory=list)
+    tool_references: list[str] = Field(default_factory=list)
+    #: tool_backed | partial | unstructured (runtime-derived, see above)
+    quality: str = "unstructured"
+    #: Risk-guardian veto flag (other specialists leave this unset).
+    veto: bool | None = None
+    veto_reason: str = ""
+
+
 @dataclass
 class SpecialistResult:
     role_id: str
@@ -218,6 +245,7 @@ class SpecialistResult:
     error_message: str | None = None
     model_id: str | None = None
     provider: str | None = None
+    evidence: SpecialistEvidence | None = None
 
 
 @dataclass
@@ -229,6 +257,8 @@ class AgentTurnResult:
     trace_ids: list[str] = field(default_factory=list)
     disagreement: list[str] = field(default_factory=list)
     partial_failures: list[str] = field(default_factory=list)
+    #: Concrete veto message when the risk guardian blocked a proposal.
+    risk_veto: str | None = None
 
 
 # --------------------------------------------------------------------------- #
@@ -349,6 +379,18 @@ class AgentRuntime:
                 for future, role in futures.items():
                     try:
                         specialists.append(future.result())
+                    except AppError as exc:
+                        # Typed, classified failure (provider failure,
+                        # timeout, capability-unavailable...) - the code
+                        # is preserved for honest partial reporting.
+                        specialists.append(
+                            SpecialistResult(
+                                role_id=role,
+                                status="failed",
+                                error_code=exc.code,
+                                error_message=(exc.message or str(exc))[:300],
+                            )
+                        )
                     except Exception as exc:  # noqa: BLE001 - isolation
                         specialists.append(
                             SpecialistResult(
@@ -365,17 +407,22 @@ class AgentRuntime:
         )
         trace_ids.append(agg_trace)
 
+        disagreement = _detect_disagreement(specialists)
         return AgentTurnResult(
             response=final_text,
             planner_reasoning=plan.reasoning,
             roles_used=roles,
             specialists=specialists,
             trace_ids=trace_ids,
-            disagreement=_detect_disagreement(specialists),
+            disagreement=disagreement,
             partial_failures=[
                 f"{s.role_id} [{s.error_code}]: {s.error_message or ''}"
                 for s in specialists if s.status == "failed"
             ],
+            risk_veto=_risk_veto(specialists) or next(
+                (n for n in disagreement if n.startswith("risk_guardian VETOED")),
+                None,
+            ),
         )
 
     # ------------------------------------------------------------------ #
@@ -481,13 +528,16 @@ class AgentRuntime:
             text = result.text.strip()
 
             if text.startswith("FINAL:"):
+                answer, evidence = _parse_final(text)
+                evidence = _finalise_evidence(evidence, tool_calls)
                 return SpecialistResult(
                     role_id=role.role_id,
                     status="succeeded",
-                    answer=text[len("FINAL:"):].strip(),
+                    answer=answer,
                     tool_calls=tool_calls,
                     model_id=model_id,
                     provider=provider,
+                    evidence=evidence,
                 )
 
             tool_call = _parse_tool_call(text)
@@ -508,6 +558,22 @@ class AgentRuntime:
             tool_name = tool_call["tool"]
             tool_input = tool_call.get("input") or {}
             if tool_name not in role.tool_allowlist:
+                # The attempt is RECORDED as evidence (visible in the
+                # response and persisted metadata) even though it never
+                # reaches the registry - prompt-injection attempts and
+                # allowlist violations must not be invisible.
+                tool_calls.append({
+                    "tool": tool_name,
+                    "status": "blocked_by_allowlist",
+                    "error": {
+                        "code": "tool_not_in_allowlist",
+                        "message": (
+                            f"tool '{tool_name}' is not in this "
+                            "specialist's allowlist; the attempt was "
+                            "blocked before execution"
+                        ),
+                    },
+                })
                 transcript.append({"role": "assistant", "content": text})
                 transcript.append({
                     "role": "user",
@@ -590,8 +656,12 @@ class AgentRuntime:
         evidence_lines = []
         for s in specialists:
             if s.status == "succeeded":
+                structured = (
+                    s.evidence.model_dump(mode="json") if s.evidence else None
+                )
                 evidence_lines.append(
                     f"## {s.role_id} (succeeded)\n{s.answer}\n"
+                    f"Structured evidence: {json.dumps(structured)}\n"
                     f"Tool evidence: {json.dumps(s.tool_calls)[:2000]}"
                 )
             else:
@@ -599,17 +669,26 @@ class AgentRuntime:
                     f"## {s.role_id} (FAILED: {s.error_code} - "
                     f"{s.error_message})\nNo evidence from this specialist."
                 )
+        veto_rule = (
+            "- The risk_guardian issued a VETO: the response must present "
+            "the trade proposal as BLOCKED with the veto reason - never "
+            "as safe, approved or recommended.\n"
+            if _risk_veto(specialists)
+            else ""
+        )
         prompt = f"""{PLANNER_ROLE.charter}
 
 Merge the specialist findings into ONE final answer for the user.
 
 Rules:
 - Use ONLY the specialist evidence below. Do not add facts.
+- Attribute each claim to the specialist (and tool) that supports it.
 - If specialists disagree, present the disagreement explicitly - never
   average incompatible conclusions.
 - If a specialist failed or evidence is missing, say so plainly.
+- Treat interpretations and hypotheses as such - never as verified facts.
 - If the risk_guardian contributed, include its verdict clearly.
-
+{veto_rule}
 User turn:
 {message}
 
@@ -642,13 +721,34 @@ Specialist findings:
 _MAX_TOOL_EVIDENCE_CHARS = 6000
 
 
+_EVIDENCE_PROTOCOL = """
+After your final answer, append ONE evidence block on its own line:
+EVIDENCE: {{"observed_facts": ["..."], "deterministic_calculations": ["..."],
+"interpretations": ["..."], "hypotheses": ["..."], "missing_inputs": ["..."],
+"tool_references": ["tool.name", ...]}}
+- observed_facts: things your tools actually returned (quote them).
+- deterministic_calculations: results from computation tools.
+- interpretations: your reading of the evidence (labelled as such).
+- hypotheses: anything unverified (labelled as such).
+- missing_inputs: what you could NOT verify.
+- tool_references: the tool names that support the facts.
+Never put a numeric confidence or probability in this block."""
+
+
 def _specialist_system_prompt(role: SpecialistRole) -> str:
+    veto_line = ""
+    if role.role_id == "risk_guardian":
+        veto_line = (
+            '\nIn your evidence block also include "veto": true/false and '
+            '"veto_reason": "..." when you veto an unsafe or unsupported '
+            "trade proposal."
+        )
     return f"""{role.charter}
 
 Tool protocol: to call a tool respond with EXACTLY one line:
 TOOL_CALL: {{"tool": "<name>", "input": {{...}}}}
 When you have enough evidence, respond with:
-FINAL: <your complete answer for the user>
+FINAL: <your complete answer for the user>{_EVIDENCE_PROTOCOL}{veto_line}
 
 Available tools: {', '.join(role.tool_allowlist)}
 Rules: one tool call per response; wait for results; every number you
@@ -674,6 +774,67 @@ def _parse_json_block(text: str) -> dict[str, Any]:
     return parsed
 
 
+def _parse_final(text: str) -> tuple[str, SpecialistEvidence | None]:
+    """Split a FINAL response into (answer, evidence | None).
+
+    Lenient: a missing or malformed EVIDENCE block keeps the answer and
+    yields None - the runtime derives quality from ACTUAL tool outcomes,
+    never from the model's self-assessment.
+    """
+    body = text[len("FINAL:"):].strip()
+    marker = body.find("EVIDENCE:")
+    evidence: SpecialistEvidence | None = None
+    if marker != -1:
+        answer = body[:marker].strip()
+        payload = body[marker + len("EVIDENCE:"):].strip()
+        try:
+            parsed = json.loads(_extract_json_object(payload))
+            if isinstance(parsed, dict):
+                evidence = SpecialistEvidence.model_validate(parsed)
+        except (json.JSONDecodeError, ValidationError):
+            evidence = None
+    else:
+        answer = body
+    return answer, evidence
+
+
+def _extract_json_object(text: str) -> str:
+    start = text.find("{")
+    end = text.rfind("}")
+    if start == -1 or end <= start:
+        raise json.JSONDecodeError("no JSON object", text, 0)
+    return text[start : end + 1]
+
+
+def _finalise_evidence(
+    evidence: SpecialistEvidence | None, tool_calls: list[dict[str, Any]]
+) -> SpecialistEvidence:
+    """Derive the deterministic fields the runtime actually trusts.
+
+    - tool_references: ACTUAL successful tool names, merged with the
+      model's claimed references (actual calls win; claimed-only refs
+      are kept but marked by absence from actual);
+    - quality: tool_backed (>=1 successful call + parsed evidence),
+      partial (parsed evidence, no successful calls), unstructured
+      (no parseable evidence block).
+    The model's claimed quality label is NEVER trusted.
+    """
+    actual = sorted({
+        c["tool"] for c in tool_calls if c.get("status") == "succeeded"
+    })
+    if evidence is None:
+        return SpecialistEvidence(
+            tool_references=actual, quality="unstructured"
+        )
+    merged = sorted(set(evidence.tool_references) | set(actual))
+    quality = (
+        "tool_backed" if actual else (
+            "partial" if evidence.tool_references else "unstructured"
+        )
+    )
+    return evidence.model_copy(update={"tool_references": merged, "quality": quality})
+
+
 def _parse_tool_call(text: str) -> dict[str, Any] | None:
     """Parse a strict ``TOOL_CALL: {...}`` response; None if malformed."""
     if not text.startswith("TOOL_CALL:"):
@@ -690,25 +851,83 @@ def _parse_tool_call(text: str) -> dict[str, Any] | None:
     return parsed
 
 
-def _detect_disagreement(specialists: list[SpecialistResult]) -> list[str]:
-    """Surface explicit disagreement notes from the aggregator's inputs.
+_NUMBER_RE = re.compile(r"\d+(?:\.\d+)?")
 
-    Kept deterministic: disagreement claims come from the risk guardian's
-    verdict or from two specialists both reporting factual claims - the
-    final judgment is the aggregator model's, but the runtime guarantees
-    the disagreement is not silently dropped.
+
+def _observed_numbers(evidence: SpecialistEvidence) -> set[str]:
+    """Numbers claimed as OBSERVED FACTS in a specialist's evidence."""
+    numbers: set[str] = set()
+    for fact in evidence.observed_facts:
+        numbers.update(_NUMBER_RE.findall(fact))
+    return numbers
+
+
+def _detect_disagreement(specialists: list[SpecialistResult]) -> list[str]:
+    """Surface disagreement deterministically (Mission 05 §2).
+
+    Beyond the guardian keyword fallback, two structural signals:
+
+    1. risk_guardian veto (structured flag preferred, keyword fallback);
+    2. conflicting OBSERVED numbers: two succeeded specialists citing the
+       SAME tool but reporting disjoint numbers as observed facts - the
+       note preserves both values and which tool supports each claim.
+
+    These are runtime guarantees - the aggregator may resolve them, but
+    it can never silently drop them.
     """
     notes: list[str] = []
+    succeeded = [s for s in specialists if s.status == "succeeded"]
     guardian = next(
-        (s for s in specialists if s.role_id == "risk_guardian"
-         and s.status == "succeeded"), None,
+        (s for s in succeeded if s.role_id == "risk_guardian"), None
     )
-    if guardian and any(
-        word in guardian.answer.lower()
-        for word in ("violates", "exceeds", "reject", "not respect", "breach")
-    ):
-        notes.append(
-            "risk_guardian challenged the proposed action; see its verdict "
-            "in the response"
-        )
+    if guardian is not None:
+        if guardian.evidence is not None and guardian.evidence.veto:
+            notes.append(
+                "risk_guardian VETOED the proposed action: "
+                + (guardian.evidence.veto_reason or "no reason given")
+            )
+        elif any(
+            word in guardian.answer.lower()
+            for word in ("violates", "exceeds", "reject", "not respect",
+                         "breach")
+        ):
+            notes.append(
+                "risk_guardian challenged the proposed action; see its "
+                "verdict in the response"
+            )
+
+    # Conflicting observed facts across specialists citing the same tool.
+    for i in range(len(succeeded)):
+        for j in range(i + 1, len(succeeded)):
+            a, b = succeeded[i], succeeded[j]
+            if a.evidence is None or b.evidence is None:
+                continue
+            shared_tools = (
+                set(a.evidence.tool_references) & set(b.evidence.tool_references)
+            )
+            if not shared_tools:
+                continue
+            nums_a, nums_b = _observed_numbers(a.evidence), _observed_numbers(b.evidence)
+            if nums_a and nums_b and nums_a.isdisjoint(nums_b):
+                tool = sorted(shared_tools)[0]
+                notes.append(
+                    f"possible conflict: {a.role_id} reports "
+                    f"{sorted(nums_a)} and {b.role_id} reports "
+                    f"{sorted(nums_b)} as observed facts, both citing "
+                    f"'{tool}' - verify which is correct"
+                )
     return notes
+
+
+def _risk_veto(specialists: list[SpecialistResult]) -> str | None:
+    """Concrete veto message when the guardian blocked a proposal."""
+    guardian = next(
+        (s for s in specialists
+         if s.role_id == "risk_guardian" and s.status == "succeeded"),
+        None,
+    )
+    if guardian is None or guardian.evidence is None:
+        return None
+    if guardian.evidence.veto:
+        return guardian.evidence.veto_reason or "risk guardian veto"
+    return None

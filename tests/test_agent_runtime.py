@@ -195,8 +195,12 @@ class TestToolProtocolThroughRegistry:
         _, response = run_turn(client, alice, "save this note")
         specialist = response.json()["specialists"][0]
         assert specialist["status"] == "succeeded"
-        # The blocked call never executed: no tool_calls recorded.
-        assert specialist["tool_calls"] == []
+        # The blocked call never executed - and since Mission 05 the
+        # ATTEMPT is recorded as visible evidence (blocked_by_allowlist).
+        calls = specialist["tool_calls"]
+        assert len(calls) == 1
+        assert calls[0]["tool"] == "memory.note"
+        assert calls[0]["status"] == "blocked_by_allowlist"
 
     def test_loop_detection_blocks_duplicate_calls(self, client, alice):
         install_runtime(client.app, [

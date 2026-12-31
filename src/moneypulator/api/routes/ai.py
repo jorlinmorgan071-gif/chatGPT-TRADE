@@ -82,6 +82,10 @@ class SpecialistOut(BaseModel):
     error_message: str | None = None
     model_id: str | None = None
     provider: str | None = None
+    #: Typed structured evidence (observed facts, calculations,
+    #: interpretations, hypotheses, missing inputs, tool references and
+    #: a runtime-derived quality label). None when the specialist failed.
+    evidence: dict[str, Any] | None = None
 
 
 class AgentTurnResponse(BaseModel):
@@ -94,6 +98,9 @@ class AgentTurnResponse(BaseModel):
     partial_failures: list[str]
     trace_ids: list[str]
     assistant_message_id: str
+    #: Concrete veto message when the risk guardian blocked a trade
+    #: proposal in this turn (None otherwise).
+    risk_veto: str | None = None
 
 
 @router.post(
@@ -160,6 +167,11 @@ def run_agent_turn(
             "disagreement": result.disagreement,
             "partial_failures": result.partial_failures,
             "trace_ids": result.trace_ids,
+            "risk_veto": result.risk_veto,
+            "specialist_evidence": {
+                s.role_id: s.evidence.model_dump(mode="json")
+                for s in result.specialists if s.evidence is not None
+            },
         },
     )
     return AgentTurnResponse(
@@ -177,6 +189,10 @@ def run_agent_turn(
                 error_message=s.error_message,
                 model_id=s.model_id,
                 provider=s.provider,
+                evidence=(
+                    s.evidence.model_dump(mode="json")
+                    if s.evidence is not None else None
+                ),
             )
             for s in result.specialists
         ],
@@ -184,4 +200,5 @@ def run_agent_turn(
         partial_failures=result.partial_failures,
         trace_ids=result.trace_ids,
         assistant_message_id=assistant.id,
+        risk_veto=result.risk_veto,
     )
