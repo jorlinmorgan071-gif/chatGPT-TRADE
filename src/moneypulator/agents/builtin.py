@@ -97,6 +97,47 @@ class MarketWatcherAgent(ToolBackedAgent):
         )
 
 
+class MissionRunnerAgent:
+    """Eurelia mission executor: advances demo missions through the worker.
+
+    Dispatches ``{"tool": "demo.mission.tick", "input": {...}}`` to the
+    tool registry — the full platform pipeline (validation, permissions,
+    recording, events) applies. The whitelist is closed."""
+
+    def __init__(self, tools: ToolRegistry) -> None:
+        self._tools = tools
+        self.definition = AgentDefinition(
+            agent_id="mission-runner",
+            name="Mission Runner",
+            description=(
+                "Deterministic demo-mission executor: advances persistent "
+                "missions (market data -> strategy -> risk -> SIMULATED "
+                "paper execution) via the demo.mission.tick tool."
+            ),
+            capabilities=[AgentCapability.TRADING],
+            version="1.0.0",
+            metadata={
+                "deterministic": True,
+                "dispatch_shape": '{"tool": "demo.mission.tick", "input": {...}}',
+                "dispatch_tools": ["demo.mission.tick"],
+            },
+        )
+
+    def execute(self, task_input: dict[str, Any], ctx: ToolContext) -> dict[str, Any]:
+        from ..errors import InvalidInputError
+        from ..events.ambient import bind_session
+
+        tool = task_input.get("tool")
+        payload = task_input.get("input")
+        if tool != "demo.mission.tick" or not isinstance(payload, dict):
+            raise InvalidInputError(
+                "mission-runner tasks must be "
+                "{'tool': 'demo.mission.tick', 'input': {...}}"
+            )
+        with bind_session(ctx.db):
+            return self._tools.invoke(tool, payload, ctx)
+
+
 def register_builtin_agents(registry, tools: ToolRegistry) -> None:
     """Register the built-in executors. Idempotent per process."""
     analyst = AnalystAgent(tools)
@@ -107,3 +148,5 @@ def register_builtin_agents(registry, tools: ToolRegistry) -> None:
     registry.register(zhimski.definition, client=zhimski, builtin=True)
     market_watcher = MarketWatcherAgent(tools)
     registry.register(market_watcher.definition, client=market_watcher, builtin=True)
+    mission_runner = MissionRunnerAgent(tools)
+    registry.register(mission_runner.definition, client=mission_runner, builtin=True)

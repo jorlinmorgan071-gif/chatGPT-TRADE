@@ -41,6 +41,7 @@ from .missions_alerts import (
     DemoMissionListTool,
     DemoMissionPauseTool,
     DemoMissionResumeTool,
+    DemoMissionStartTool,
     DemoMissionTickTool,
 )
 from .trading import register_trading_tools
@@ -72,6 +73,7 @@ def register_builtin_tools(registry: ToolRegistry, settings: Settings) -> None:
     registry.register(DemoMissionListTool(settings))
     registry.register(DemoMissionPauseTool(settings))
     registry.register(DemoMissionResumeTool(settings))
+    registry.register(DemoMissionStartTool(settings))
     registry.register(DemoMissionCancelTool(settings))
     registry.register(DemoMissionTickTool(settings, market_service))
     registry.register(AlertRuleSetTool())

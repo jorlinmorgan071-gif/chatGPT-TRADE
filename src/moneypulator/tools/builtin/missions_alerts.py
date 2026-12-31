@@ -20,6 +20,7 @@ from ...security.permissions import Permission
 from ...trading import alerts as alerts_service
 from ...trading import missions as missions_service
 from ...trading import orders as orders_service
+from ...trading import runner as runner_service
 from ...trading.accounts import get_account
 from ...trading.broker import resolve_broker
 from ...trading.missions import MissionError
@@ -59,6 +60,11 @@ class DemoMissionTransitionInput(BaseModel):
 
 class DemoMissionTickInput(BaseModel):
     mission_id: str = Field(min_length=8, max_length=44)
+
+
+class DemoMissionStartInput(BaseModel):
+    mission_id: str = Field(min_length=8, max_length=44)
+    reason: str = Field(default="started by user", max_length=255)
 
 
 class AlertRuleSetInput(BaseModel):
@@ -103,7 +109,9 @@ class _MissionMixin:
         return resolve_broker(self._settings).detail
 
     def _mission_view(self, mission, ctx: ToolContext) -> dict[str, Any]:
-        return missions_service.mission_view(mission, broker_detail=self._broker_detail())
+        view = missions_service.mission_view(mission, broker_detail=self._broker_detail())
+        view["runner"] = runner_service.runner_status(ctx.db, mission)
+        return view
 
 
 class DemoMissionCreateTool(_MissionMixin, Tool[DemoMissionCreateInput]):
@@ -188,11 +196,14 @@ class DemoMissionPauseTool(_MissionMixin, Tool[DemoMissionTransitionInput]):
 
     def invoke(self, payload: DemoMissionTransitionInput, ctx: ToolContext) -> dict[str, Any]:
         mission = self._own_mission(ctx, payload.mission_id)
+        cancelled = runner_service.cancel_scheduled_ticks(ctx.db, mission)
         try:
             missions_service.transition(ctx.db, mission, "paused", reason=payload.reason)
         except MissionError as exc:
             raise InvalidInputError(str(exc)) from None
-        return self._mission_view(mission, ctx)
+        view = self._mission_view(mission, ctx)
+        view["runner"]["cancelled_jobs"] = cancelled
+        return view
 
 
 class DemoMissionResumeTool(_MissionMixin, Tool[DemoMissionTransitionInput]):
@@ -256,12 +267,35 @@ class DemoMissionCancelTool(_MissionMixin, Tool[DemoMissionTransitionInput]):
 
     def invoke(self, payload: DemoMissionTransitionInput, ctx: ToolContext) -> dict[str, Any]:
         mission = self._own_mission(ctx, payload.mission_id)
+        cancelled = runner_service.cancel_scheduled_ticks(ctx.db, mission)
         reason = payload.reason or "cancelled by user"
         try:
             missions_service.transition(ctx.db, mission, "completed", reason=reason)
         except MissionError as exc:
             raise InvalidInputError(str(exc)) from None
-        return self._mission_view(mission, ctx)
+        view = self._mission_view(mission, ctx)
+        view["runner"]["cancelled_jobs"] = cancelled
+        return view
+
+
+class DemoMissionStartTool(_MissionMixin, Tool[DemoMissionStartInput]):
+    name = "demo.mission.start"
+    description = (
+        "Start a paused mission on Lin's durable worker queue: transition to "
+        "running and schedule the first tick job (idempotent - one queued job "
+        "per running mission). Ticks then execute via the mission worker "
+        "process; prerequisites are reported by demo.mission.get."
+    )
+    input_model = DemoMissionStartInput
+    required_permissions = _DEMO_PERMISSIONS
+    external = False
+    timeout_seconds = None
+
+    def invoke(self, payload: DemoMissionStartInput, ctx: ToolContext) -> dict[str, Any]:
+        mission = self._own_mission(ctx, payload.mission_id)
+        result = runner_service.start_mission(ctx.db, mission, reason=payload.reason)
+        result["runner"] = runner_service.runner_status(ctx.db, mission)
+        return result
 
 
 class DemoMissionTickTool(_MissionMixin, Tool[DemoMissionTickInput]):

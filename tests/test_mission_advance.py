@@ -166,7 +166,7 @@ def create_account(client, user, balance=10_000.0) -> dict:
     return response.json()["output"]
 
 
-def create_mission(client, user, account_id, config=None) -> dict:
+def create_mission(client, user, account_id, config=None, start=True) -> dict:
     response = invoke(
         client, user, "demo.mission.create",
         {
@@ -176,7 +176,13 @@ def create_mission(client, user, account_id, config=None) -> dict:
         },
     )
     assert response.status_code == 200, response.text
-    return response.json()["output"]
+    mission = response.json()["output"]
+    if start:
+        started = invoke(client, user, "demo.mission.start",
+                         {"mission_id": mission["id"]})
+        assert started.status_code == 200, started.text
+        assert started.json()["output"]["state"] == "running"
+    return mission
 
 
 def seed_klines(routes, rows, symbol="BTCUSDT", interval="1h", limit=100):
@@ -401,6 +407,11 @@ class TestAdvanceHonesty:
                     "strategy_name": "trend_following", "config": VALID_CONFIG,
                 }},
             ).json()["output"]
+            started = client.post(
+                "/api/v1/tools/demo.mission.start/invoke", headers=headers,
+                json={"input": {"mission_id": mission["id"]}},
+            ).json()["output"]
+            assert started["state"] == "running"
             result = client.post(
                 "/api/v1/tools/demo.mission.tick/invoke", headers=headers,
                 json={"input": {"mission_id": mission["id"]}},

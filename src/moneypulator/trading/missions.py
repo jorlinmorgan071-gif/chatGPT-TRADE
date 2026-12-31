@@ -70,6 +70,15 @@ class MissionConfig(BaseModel):
     #: Zhimski's instrument contract: required for volume sizing and
     #: account-currency P&L conversion; never guessed.
     instrument_spec: InstrumentSpec
+    #: Runner cadence override in seconds; None = data-driven (one tick per
+    #: candle close of the mission's timeframe + slack).
+    cadence_seconds: int | None = Field(default=None, ge=30, le=86_400)
+    #: Allowed trading hours (UTC); None = always allowed (crypto 24/7).
+    session_hours: list[int] | None = Field(default=None, max_length=24)
+    #: ISO timestamp at which the mission completes (runner stop time).
+    stop_at: str | None = Field(default=None, max_length=32)
+    #: Maximum runtime in seconds before the mission completes.
+    max_runtime_seconds: int | None = Field(default=None, ge=60, le=2_592_000)
 
 
 class MissionError(Exception):
@@ -312,6 +321,31 @@ def advance_mission(
     config = MissionConfig.model_validate(mission.config or {})
     instrument = config.instrument
 
+    # Only RUNNING missions execute ticks: a paused/cancelled mission's tick
+    # is a no-op with the precise reason recorded (never side effects).
+    if mission.state != "running":
+        _append_event(
+            session, mission=mission, user_id=user_id, kind="runner",
+            payload={
+                "note": f"tick skipped: mission is {mission.state!r}",
+            },
+        )
+        return {"mission_id": mission.id, "state": mission.state,
+                "skipped_reason": f"mission is {mission.state}"}
+
+    # Allowed market-session gate (UTC hours; None = always).
+    if config.session_hours is not None and utcnow().hour not in config.session_hours:
+        note = (
+            f"tick skipped: hour {utcnow().hour} outside allowed session hours "
+            f"{config.session_hours}"
+        )
+        _append_event(
+            session, mission=mission, user_id=user_id, kind="runner",
+            payload={"note": note},
+        )
+        return {"mission_id": mission.id, "state": mission.state,
+                "skipped_reason": note}
+
     # ---- 1. Fresh real market data ------------------------------------- #
     market_status = market.tool_status()
     if market_status is not ToolStatus.OPERATIONAL:
@@ -421,6 +455,7 @@ def advance_mission(
             "note": "strategy signalled WAIT: no order created",
         }
         _record_tick(session, mission, tick_id, outcome)
+        _schedule_continuation(session, mission, tick_id)
         return {"mission_id": mission.id, "tick_id": tick_id,
                 "duplicate": False, **outcome}
 
@@ -619,6 +654,7 @@ def advance_mission(
         "simulated": True,
     }
     _record_tick(session, mission, tick_id, outcome)
+    _schedule_continuation(session, mission, tick_id)
     return {"mission_id": mission.id, "tick_id": tick_id,
             "duplicate": False, **outcome}
 
@@ -683,6 +719,14 @@ def _record_tick(
         payload={"tick_id": tick_id, "outcome": outcome},
     )
     mission.last_tick_at = utcnow()
+
+
+def _schedule_continuation(session: Session, mission: DemoMissionRow, tick_id: str) -> None:
+    """After a completed tick, schedule the next one on the worker queue
+    (skipped automatically when the mission stopped or the guardian halted)."""
+    from . import runner as _runner
+
+    _runner.schedule_next_tick(session, mission, last_tick_id=tick_id)
 
 
 def _pause_with_reason(

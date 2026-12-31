@@ -293,7 +293,80 @@ RESEARCH_QUESTION = Workflow(
     aggregate=_aggregate_research,
 )
 
+# --------------------------------------------------------------------------- #
+# Eurelia: persistent demo-mission tick workflow (executed by the mission
+# worker on the durable mission_jobs queue; see trading/runner.py)
+# --------------------------------------------------------------------------- #
+
+
+class DemoMissionTickInput(BaseModel):
+    """One scheduled mission tick: data -> strategy -> risk -> paper."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    mission_id: str = Field(min_length=8, max_length=44)
+
+
+def _plan_mission_tick(input_model: DemoMissionTickInput) -> list[TaskSpec]:
+    return [
+        TaskSpec(
+            task_key="tick",
+            capability=AgentCapability.TRADING,
+            description="Advance the demo mission by one honest idempotent tick",
+            input={
+                "tool": "demo.mission.tick",
+                "input": {"mission_id": input_model.mission_id},
+            },
+        )
+    ]
+
+
+def _aggregate_mission_tick(
+    input_model: DemoMissionTickInput, outcomes: list[TaskOutcome]
+) -> dict[str, Any]:
+    by_key = {o.task_key: o for o in outcomes}
+    tick = by_key.get("tick")
+    summary: dict[str, Any] = {"mission_id": input_model.mission_id}
+    if tick is None:
+        summary["tick"] = None
+        return summary
+    if tick.status is TaskStatus.SUCCEEDED and tick.output:
+        output = dict(tick.output)
+        # The tick output already carries the honest outcome; surface the
+        # decision/skip essence plus scheduling info for the job record.
+        summary["tick"] = {
+            key: output.get(key)
+            for key in (
+                "action", "order_id", "order_state", "skipped_reason",
+                "paused_reason", "duplicate", "tick_id", "simulated",
+                "note",
+            )
+        }
+    else:
+        summary["tick"] = {
+            "status": str(tick.status),
+            "error": tick.error,
+        }
+    summary["completed_at"] = utcnow().isoformat(timespec="seconds")
+    return summary
+
+
+DEMO_MISSION_TICK = Workflow(
+    name="demo_mission_tick",
+    description=(
+        "Eurelia persistent demo-mission tick: fetch fresh provider candles, "
+        "evaluate the catalog strategy, enforce the server-side risk "
+        "guardian and route permitted orders to the SIMULATED paper venue. "
+        "Idempotent per closed candle; scheduled by the mission worker."
+    ),
+    input_model=DemoMissionTickInput,
+    plan=_plan_mission_tick,
+    aggregate=_aggregate_mission_tick,
+)
+
+
 WORKFLOWS: dict[str, Workflow] = {
     RESEARCH_QUESTION.name: RESEARCH_QUESTION,
     STRATEGY_RESEARCH.name: STRATEGY_RESEARCH,
+    DEMO_MISSION_TICK.name: DEMO_MISSION_TICK,
 }
