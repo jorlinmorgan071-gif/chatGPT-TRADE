@@ -50,6 +50,18 @@ _COLUMN_ALIASES: dict[str, tuple[str, ...]] = {
         "timestamp", "datetime", "date time", "date/time", "open_time",
         "opentime", "date", "time", "t", "local_time", "localtime",
         "bar_time", "gmt time", "utc time",
+        # Mission 07 review: `opened_at` is added as an EXPLICIT alias.
+        # Semantics are unambiguous: it names the candle-open instant,
+        # exactly the canonical field of our own Candle model (same name,
+        # same meaning), so no new interpretation is introduced. All
+        # existing semantics are preserved: naive values are interpreted
+        # in the DECLARED timezone (never guessed), explicit offsets are
+        # honoured, slash dates and numeric timestamps stay rejected as
+        # ambiguous, and values remain source timestamps - never
+        # rewritten. (Header normalization lowercases and converts
+        # underscores to spaces, so the aliases are listed in normalized
+        # form.)
+        "opened at", "openedat", "open time",
     ),
     "open": ("open", "o"),
     "high": ("high", "h"),
