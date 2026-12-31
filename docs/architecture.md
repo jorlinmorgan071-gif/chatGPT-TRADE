@@ -39,8 +39,10 @@ Part 9).
 | `common` | Ids (`usr_...`, `trc_...`), UTC clock, hashing, secret redaction, URL masking. |
 | `logging` | JSON lines to stdout; request/trace correlation via contextvars; sensitive keys redacted. |
 | `errors` | Central `AppError` taxonomy with stable codes; every failure maps to one problem envelope. |
-| `db` | 22-table schema covering identity, memory, orchestration, events, audit, notifications and the trading domain; SQLite hardened (WAL, FKs on, busy timeout). |
-| `events` | Closed event-name catalogue, Pydantic-validated envelopes, in-process bus with subscriber isolation, transactional persistence, user notification fan-out. | Zhimski addition: the `zhimski-quant` agent emits the catalogue's `ANALYSIS_COMPLETED` (producer `agent:zhimski-quant`) on analysis dispatches; no new event names were needed.
+| `db` | 26-table schema covering identity, memory, orchestration, events, audit, notifications and the trading domain (incl. risk_limits, demo_missions, demo_mission_events, alert_rules from Eurelia's mission); SQLite hardened (WAL, FKs on, busy timeout). |
+| `events` | Closed event-name catalogue (incl. MARKET_DATA_UPDATED, DEMO_ORDER_*, RISK_LIMIT_REACHED, ALERT_TRIGGERED), Pydantic-validated envelopes, in-process bus with subscriber isolation, transactional persistence, user notification fan-out. The `zhimski-quant` agent emits the catalogue's `ANALYSIS_COMPLETED` (producer `agent:zhimski-quant`) on analysis dispatches. |
+| `market_data` (Eurelia) | Provider-independent spine: validated Quote/Candle contracts, health-tracked providers with circuit breaking, idempotent `market_observations` persistence with bounded retention; genuine Binance public provider (keyless). |
+| `trading` | Zhimski quant engines (instruments/units/trade_math/stats/montecarlo/risk sizing, ta, strategy catalog, backtest with costs + walk-forward) and Eurelia's market/demo infrastructure: RiskGuardian (server-enforced pre-submission limits + emergency stop), demo account ledgers, order lifecycle with idempotency keys and broker-confirmed reconciliation, persistent demo missions (tick-driven, no scheduler), observation-based alerts. |
 | `security` | API keys and sessions (hash-only storage), fail-closed authentication, roles/permissions/scopes, independent-transaction audit trail, token-bucket rate limiting, bootstrap admin. |
 | `memory` | User-isolated conversations, messages and long-term memories (inspect/correct/delete/export). |
 | `tools` | Registry enforcing validation → permission → honest-status → timeout → recording; built-in deterministic tools. |
@@ -106,8 +108,18 @@ Part 9).
 
 - LLM-backed conversational intelligence (AI Core integration point is the
   agent registry + tools).
-- Broker/market-data drivers (tool contracts + schema + events exist;
-  provider seam in `tools/builtin/market_data.py`).
+- ~~Broker/market-data drivers~~ Market data IS here: a genuine keyless
+  Binance public provider (`market_data/binance.py`) behind the
+  market.quote/candles/health/observations tools. Demo-broker DRIVERS are
+  still not here: the provider-neutral `BrokerAdapter` contract exists
+  (`trading/broker.py`) and order tools honestly report `unconfigured`
+  until a verified demo-broker driver + credentials exist. No simulated
+  broker ships (no fake execution).
+- Strategy engines for demo missions (Zhimski's scope): the
+  `StrategyEngine` seam + registry exist and missions honestly stay
+  paused without an engine. Zhimski's deterministic metrics will feed
+  `performance_metrics`; nothing ad hoc replaces them.
 - Google OIDC login (`auth_identities` schema reserved; provider flow not
   implemented — honest status).
-- WebSocket/streaming UI transport.
+- WebSocket/streaming UI transport (market data is REST polling only —
+  never called a stream).

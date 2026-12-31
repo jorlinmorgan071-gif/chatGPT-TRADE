@@ -134,19 +134,25 @@ OpenAPI schema at `/openapi.json` (generate clients from it).
 order/position lifecycle, trading missions. **You do not build:** your
 own storage (schema is ready), permissions model, or event plumbing.
 
-### Market data — the provider seam
+### Market data — implemented (Eurelia, Mission 02)
 
-`tools/builtin/market_data.py` registers `market.quote` and
-`market.candles` with `required_permissions = {market:read}` and an
-honest status policy:
+`tools/builtin/market_data.py` + the `market_data/` package implement the
+seam for real. `market.quote`, `market.candles`, `market.health` and
+`market.observations` are live tools with `required_permissions =
+{market:read}` and an honest status policy:
 
-- No `MONEYPULATOR_MARKET_DATA_PROVIDER` / `…_API_KEY` ⇒ `unconfigured`
-  (HTTP 503 `tool_unconfigured`). **Currently the default state.**
-- Provider configured, no driver ⇒ `unavailable` (also 503).
+- No `MONEYPULATOR_MARKET_DATA_PROVIDER` ⇒ `unconfigured`
+  (HTTP 503 `tool_unconfigured`). **Default state.**
+- Provider name with a driver but lacking a required key ⇒ `unconfigured`;
+  unknown provider name ⇒ `unavailable`; repeated provider failures ⇒
+  `degraded` (circuit breaker, fast-fail, no fake data).
+- **`binance` works today, keyless** (public spot REST: time,
+  bookTicker, klines only). Every quote/candle is validated, persisted
+  (idempotent, bounded retention) and emits `MARKET_DATA_UPDATED`.
+  Timestamps are provider-truthful; the developing candle is explicitly
+  `complete=false`; transport is REST polling — never called a stream.
 
-**Your task:** implement the driver in that module (or replace the tools
-with your own while keeping the names/permissions), translating provider
-responses into the documented outputs:
+Documented outputs (stable):
 
 ```json
 market.quote   {"instrument": "EURUSD"}
@@ -158,13 +164,12 @@ market.candles {"instrument": "EURUSD", "timeframe": "1h", "limit": 100}
      {"opened_at": "…Z", "open": f, "high": f, "low": f, "close": f, "volume": f}]}
 ```
 
-Rules: set `external=True` and a `timeout_seconds`; cache as needed but
-**never return stale/fabricated data as fresh** — on provider failure
-raise `AppError` (`provider_failure`) and let the registry record it;
-persist observations you fetch into `market_observations` (provider,
-instrument, timeframe, observed_at, payload) and emit
-`MARKET_DATA_UPDATED` via the bus. Quote/candle timestamps must be
-provider-truthful.
+Rules honoured by the implementation: `external=True` and
+`timeout_seconds` are set; stale/malformed/crossed observations are
+rejected as `provider_failure` (503) and recorded by the registry;
+fetched observations persist into `market_observations` idempotently with
+bounded retention, and `MARKET_DATA_UPDATED` is emitted on the bus with
+actor/correlation scoping. Quote/candle timestamps are provider-truthful.
 
 ### Demo trading
 
@@ -174,26 +179,44 @@ contracts ready: `DEMO_ORDER_SUBMITTED`, `DEMO_ORDER_CONFIRMED`,
 `RISK_LIMIT_REACHED` (emitting `RISK_LIMIT_REACHED` fans out a user
 notification automatically).
 
-Implement order flow as **tools** (e.g. `demo.order.submit`,
-`demo.positions.list`) so every submission is permission-checked
-(`demo:trade` — already in the default user role), recorded, evented and
-auditable. Broker adapters belong behind a `Tool`/agent pair, exactly
-like the market-data seam. **Real-money operations are forbidden in your
-scope**: the `real:trade` permission is runtime-gated off by
-configuration; do not build against it in this milestone.
+Implemented as tools: `demo.order.submit` / `.status` / `.cancel`,
+`demo.orders.list`, `demo.positions.list`, `demo.account.create/.list`,
+`risk.limits.get/.set`, `risk.emergency_stop` (all `demo:trade`;
+recorded, evented, auditable). Every submission passes the SERVER-SIDE
+RiskGuardian immediately before routing (per-trade risk, position value,
+aggregate exposure, open positions, daily loss, drawdown, frequency,
+allowed instruments, stale-data/provider-health refusal, emergency
+stop); denials return `409 risk_limit_reached` and emit
+`RISK_LIMIT_REACHED` + a user notification. Orders carry idempotency keys
+(duplicate submissions return the original order); broker-confirmed
+reconciliation — never the submission response — moves positions, costs
+and balances. The provider-neutral `BrokerAdapter` contract exists in
+`trading/broker.py`; **no demo-broker driver ships yet**, so order tools
+honestly report `unconfigured` and refuse to trade (no simulated broker,
+no fake fills). Register a real demo adapter + credentials there to light
+them up. **Real-money operations are forbidden in this scope**: the
+`real:trade` permission is runtime-gated off by configuration; do not
+build against it in this milestone.
 
 **Dependencies:** provider/broker credentials via env (never in code);
 HTTP client of your choice; the platform provides validation,
 permissions, persistence, events, audit and notifications.
 
-**Order lifecycle target:**
+**Order lifecycle (implemented):**
 
 ```
 POST /api/v1/tools/demo.order.submit/invoke  (permission demo:trade)
-  → tool validates → broker adapter submits → record order (status pending)
-  → emit DEMO_ORDER_SUBMITTED → on confirmation: update row, emit
-    DEMO_ORDER_CONFIRMED → position updated. All rows carry user_id +
-    demo_account_id; cross-user access stays impossible.
+  → validate input → idempotency-key dedup → RiskGuardian (server-side)
+  → broker adapter submits → order row SUBMITTED (+ broker id)
+  → emit DEMO_ORDER_SUBMITTED
+demo.order.status → broker-confirmed status/fills reconciled (idempotent)
+  → on fill: emit DEMO_ORDER_CONFIRMED, position upserted, costs debited
+All rows carry user_id + demo_account_id; cross-user access stays
+impossible. Missions: demo.mission.create/get/list/pause/resume/cancel/
+tick (tick-driven only; strategy engine seam awaits Zhimski — missions
+honestly stay paused without one). Alerts: alerts.rule.set/rules.list/
+evaluate evaluate persisted observations only; triggers emit
+ALERT_TRIGGERED + notification with cooldown dedup.
 ```
 
 ---

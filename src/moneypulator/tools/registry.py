@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import contextvars
 import threading
 from concurrent.futures import ThreadPoolExecutor
 from concurrent.futures import TimeoutError as FutureTimeoutError
@@ -110,8 +111,13 @@ class ToolRegistry:
         # 1. Honest availability check
         status = tool.status()
         if status is not ToolStatus.OPERATIONAL:
-            hint = "configure MONEYPULATOR_MARKET_DATA_PROVIDER" if tool.external else (
-                "the tool reported itself unavailable; check server logs"
+            hint = (
+                getattr(tool, "status_hint", "")
+                or (
+                    "configure MONEYPULATOR_MARKET_DATA_PROVIDER"
+                    if tool.external
+                    else "the tool reported itself unavailable; check server logs"
+                )
             )
             # Independent audit FIRST (before the caller's session takes the
             # SQLite write lock via _record, which would deadlock it).
@@ -218,7 +224,12 @@ class ToolRegistry:
         # opt into timeouts (external calls) run under a wall clock.
         if tool.timeout_seconds is None:
             return tool.invoke(model, ctx)
-        future = self._timeout_executor.submit(tool.invoke, model, ctx)
+        # Propagate the caller's context (including the ambient DB session
+        # binding, see events/ambient.py) into the worker thread: otherwise
+        # event persistence would open a SECOND connection and deadlock
+        # against the caller's open SQLite transaction.
+        caller_context = contextvars.copy_context()
+        future = self._timeout_executor.submit(caller_context.run, tool.invoke, model, ctx)
         return future.result(timeout=timeout)
 
     def _record(
