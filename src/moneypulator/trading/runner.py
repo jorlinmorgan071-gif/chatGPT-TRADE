@@ -13,6 +13,12 @@ Design (all states honest and observable):
 - restart recovery: worker lease expiry is Lin's queue contract; the tick
   itself is idempotent (keyed to the last closed candle), so a recovered
   job never duplicates observations, decisions or orders;
+- RECONCILIATION (Mission 04): ``runner_status`` surfaces the executing
+  worker and its lease (= the worker heartbeat: renewed every ~lease/3
+  while executing; an expired lease on a running job means the worker
+  died and lease recovery will requeue), the last successful tick, tick
+  counters and the exact state reason - everything needed to judge a
+  mission's health after a crash, restart or host sleep, without guessing;
 - the runner NEVER claims a worker is alive: it reports the next scheduled
   run and an OVERDUE flag when a due job sits unclaimed — the exact
   operational prerequisite (a running worker process) is stated, not
@@ -225,9 +231,31 @@ def cancel_scheduled_ticks(session: Session, mission: DemoMissionRow) -> int:
     return cancelled
 
 
+def _mission_jobs(session: Session, mission: DemoMissionRow, status: str) -> list[MissionJob]:
+    """The mission's tick jobs in a given queue state."""
+    rows = list(
+        session.scalars(
+            select(MissionJob).where(
+                MissionJob.workflow == MISSION_TICK_WORKFLOW,
+                MissionJob.user_id == mission.user_id,
+                MissionJob.status == status,
+            )
+        )
+    )
+    return [row for row in rows if (row.input or {}).get("mission_id") == mission.id]
+
+
 def runner_status(session: Session, mission: DemoMissionRow) -> dict[str, Any]:
     """Honest runner state for mission views: next scheduled run, overdue
-    flag, and the exact operational prerequisites."""
+    flag, the exact operational prerequisites, and the RECONCILIATION
+    block (executing worker + lease heartbeat, last successful tick, tick
+    counters, exact state reason) - everything needed to judge a
+    mission's health after a crash, restart or host sleep without guessing.
+
+    The worker heartbeat is the job LEASE: while a worker executes a tick
+    it renews ``lease_expires_at`` every ~lease/3, so a running job with a
+    future lease means a live heartbeat; an expired lease on a running job
+    means the worker died and lease recovery will requeue the tick."""
     job = scheduled_job(session, mission)
     overdue = False
     overdue_seconds = None
@@ -239,6 +267,70 @@ def runner_status(session: Session, mission: DemoMissionRow) -> dict[str, Any]:
             if delay > OVERDUE_GRACE_SECONDS:
                 overdue = True
                 overdue_seconds = round(delay, 1)
+
+    running_jobs = _mission_jobs(session, mission, "running")
+    executing = None
+    lease_remaining = None
+    if running_jobs:
+        executing = running_jobs[0]
+        if executing.lease_expires_at is not None:
+            lease_remaining = round(
+                (executing.lease_expires_at - utcnow()).total_seconds(), 1
+            )
+    if executing is not None and lease_remaining is not None and lease_remaining > 0:
+        liveness = (
+            f"tick executing on worker {executing.leased_by!r}; lease is "
+            f"fresh ({lease_remaining}s remaining) - the worker's heartbeat "
+            "thread renews it while the job runs"
+        )
+    elif executing is not None:
+        liveness = (
+            "tick job is running but its lease expired - the worker stopped "
+            "heartbeating (crashed or the host slept); lease recovery will "
+            "requeue the tick and the tick itself is idempotent"
+        )
+    elif job is not None:
+        liveness = (
+            "tick job queued but not claimed: no worker heartbeat exists "
+            "until a worker claims it"
+        )
+    else:
+        liveness = "no queued or executing tick job (mission paused/stopped)"
+
+    from ..db.models import DemoMissionEventRow
+
+    tick_rows = list(
+        session.scalars(
+            select(DemoMissionEventRow)
+            .where(
+                DemoMissionEventRow.mission_id == mission.id,
+                DemoMissionEventRow.kind == "tick",
+            )
+            .order_by(DemoMissionEventRow.occurred_at.asc())
+        )
+    )
+    last_tick_payload = (tick_rows[-1].payload or {}) if tick_rows else {}
+    reconciliation = {
+        "state": mission.state,
+        "state_reason": mission.state_reason or None,
+        "last_successful_tick": (
+            mission.last_tick_at.isoformat() if mission.last_tick_at else None
+        ),
+        "last_tick_id": last_tick_payload.get("tick_id"),
+        "last_tick_outcome": last_tick_payload.get("outcome"),
+        "ticks_recorded": len(tick_rows),
+        "executing": {
+            "job_id": executing.id if executing else None,
+            "worker": executing.leased_by if executing else None,
+            "lease_expires_at": (
+                executing.lease_expires_at.isoformat()
+                if executing and executing.lease_expires_at is not None
+                else None
+            ),
+            "lease_remaining_seconds": lease_remaining,
+        },
+        "worker_heartbeat": liveness,
+    }
     return {
         "mode": "worker-scheduled (Lin's durable mission_jobs queue)",
         "workflow": MISSION_TICK_WORKFLOW,
@@ -246,6 +338,7 @@ def runner_status(session: Session, mission: DemoMissionRow) -> dict[str, Any]:
         "job_id": job.id if job else None,
         "overdue": overdue,
         "overdue_seconds": overdue_seconds,
+        "reconciliation": reconciliation,
         "prerequisites": (
             "worker process running (moneypulator-worker), provider "
             "operational, account enabled, no risk halt; no in-process "

@@ -585,8 +585,12 @@ class RiskLimitsSetTool(Tool[RiskLimitsSetInput]):
 
     def invoke(self, payload: RiskLimitsSetInput, ctx: ToolContext) -> dict[str, Any]:
         overrides = payload.model_dump(exclude_unset=True)
-        row = self._guardian.set_limits(ctx.db, ctx.user_id or "", overrides)
-        return _limits_view(row)
+        row, change = self._guardian.set_limits(ctx.db, ctx.user_id or "", overrides)
+        view = _limits_view(row)
+        # Versioned change record: the previous values survive in the output
+        # (and in the audit trail with the exact before/after).
+        view["change"] = change
+        return view
 
 
 class RiskEmergencyStopTool(Tool[RiskEmergencyStopInput]):

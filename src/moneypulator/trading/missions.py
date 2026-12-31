@@ -16,6 +16,11 @@ Mission 03 honesty model:
   error - never a fake WAIT or an invented empty result;
 - WAIT creates no order; BUY/SELL pass the server-side RiskGuardian and
   route to the internal PAPER venue (SIMULATED) only when permitted;
+- skipped outcomes (risk refusal, sizing rejection, missing levels, venue
+  gap) are honest TICK RESULTS, not failures: the mission keeps its
+  cadence (Mission 04 hardening - it must never silently stall while
+  still "running"); only state-changing problems (provider failure, data
+  validation, engine error, missing account) pause the mission;
 - missions advance ONLY when driven (tick tool or the mission worker's
   scheduled job); no background scheduler exists inside this module.
 """
@@ -480,6 +485,8 @@ def advance_mission(
             ),
         }
         _record_tick(session, mission, tick_id, outcome)
+        # A skipped outcome is not a halt: the mission keeps its cadence.
+        _schedule_continuation(session, mission, tick_id)
         return {"mission_id": mission.id, "tick_id": tick_id,
                 "duplicate": False, **outcome}
     stop_distance = abs(Decimal(str(decision.entry)) - Decimal(str(decision.stop)))
@@ -497,6 +504,8 @@ def advance_mission(
             "skipped_reason": f"position sizing rejected: {exc}",
         }
         _record_tick(session, mission, tick_id, outcome)
+        # A skipped outcome is not a halt: the mission keeps its cadence.
+        _schedule_continuation(session, mission, tick_id)
         return {"mission_id": mission.id, "tick_id": tick_id,
                 "duplicate": False, **outcome}
 
@@ -559,6 +568,9 @@ def advance_mission(
             ),
         }
         _record_tick(session, mission, tick_id, outcome)
+        # A refused order is an honest outcome, not a mission failure:
+        # the mission keeps its cadence (the next tick is scheduled).
+        _schedule_continuation(session, mission, tick_id)
         return {"mission_id": mission.id, "tick_id": tick_id,
                 "duplicate": False, **outcome}
 
@@ -575,6 +587,9 @@ def advance_mission(
             ),
         }
         _record_tick(session, mission, tick_id, outcome)
+        # Same honesty: the mission keeps ticking (each tick re-reports
+        # the venue gap) instead of silently stalling.
+        _schedule_continuation(session, mission, tick_id)
         return {"mission_id": mission.id, "tick_id": tick_id,
                 "duplicate": False, **outcome}
 

@@ -67,6 +67,17 @@ SQLAlchemy Core and runs on both dialects unchanged.
   `overdue` flag when a due job sits unclaimed (start the worker), and the
   exact prerequisites. Pause/cancel remove scheduled jobs; the emergency stop
   (`risk.emergency_stop`) halts the runner.
+- Reconciliation (Mission 04): the runner state carries a
+  `reconciliation` block — the executing worker and its lease (= the worker
+  heartbeat, renewed while a tick executes; an expired lease on a running
+  job means the worker died and lease recovery will requeue the tick),
+  the last successful tick, tick counters and the exact state reason.
+  Everything needed to judge a mission after a crash, restart or host
+  sleep — without guessing.
+- Skipped tick outcomes (risk refusal, sizing rejection, venue gap) are
+  honest results, not failures: the mission keeps its cadence. Only
+  state-changing problems (provider failure, data validation, engine
+  error) pause it — with the precise reason.
 - No in-process scheduler exists: no ticks run while the worker process (or
   the host) is down. Nothing promises overnight autonomy.
 - Paper performance: `demo.mission.performance` (SIMULATED; never predicts

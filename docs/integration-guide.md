@@ -191,7 +191,11 @@ notification automatically).
 Implemented as tools: `demo.order.submit` / `.status` / `.cancel`,
 `demo.orders.list`, `demo.positions.list`, `demo.account.create/.list`,
 `risk.limits.get/.set`, `risk.emergency_stop` (all `demo:trade`;
-recorded, evented, auditable). Every submission passes the SERVER-SIDE
+recorded, evented, auditable). Risk limits are per-user by construction
+(one row per user) and every change is VERSIONED: `risk.limits.set`
+returns the exact before/after (`change` block) and writes an
+`audit_events` row (`risk.limits.set` with before/after + changed
+fields); emergency stop set/clear are audited the same way. Every submission passes the SERVER-SIDE
 RiskGuardian immediately before routing (per-trade risk — stop-based for
 strategy-sized orders, position value, aggregate exposure, open
 positions, daily loss, drawdown, frequency, allowed instruments,

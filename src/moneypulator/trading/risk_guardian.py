@@ -83,26 +83,95 @@ class RiskGuardian:
         session.flush()
         return row
 
+    #: Columns that participate in the versioned before/after audit trail.
+    _LIMIT_FIELDS = (
+        "max_risk_per_trade_pct", "max_position_value",
+        "max_aggregate_exposure", "max_open_positions",
+        "max_daily_loss_pct", "max_equity_drawdown_pct",
+        "min_trade_interval_seconds",
+    )
+
+    def _limit_snapshot(self, row: RiskLimitsRow) -> dict[str, Any]:
+        return {
+            "max_risk_per_trade_pct": float(row.max_risk_per_trade_pct),
+            "max_position_value": float(row.max_position_value),
+            "max_aggregate_exposure": float(row.max_aggregate_exposure),
+            "max_open_positions": int(row.max_open_positions),
+            "max_daily_loss_pct": float(row.max_daily_loss_pct),
+            "max_equity_drawdown_pct": float(row.max_equity_drawdown_pct),
+            "min_trade_interval_seconds": int(row.min_trade_interval_seconds),
+        }
+
     def set_limits(
         self, session: Session, user_id: str, overrides: dict[str, Any]
-    ) -> RiskLimitsRow:
+    ) -> tuple[RiskLimitsRow, dict[str, Any]]:
+        """Apply limit overrides for the user and return ``(row, change)``.
+
+        Every change is VERSIONED: an audit event records the exact
+        before/after values and which fields changed, so limit history is
+        reconstructable (the tool invocation that caused it is recorded
+        separately by the tool registry). Limits are per-user by
+        construction (unique row per user).
+        """
+        from ..security import audit
+
         row = self.limits_for(session, user_id)
+        before = self._limit_snapshot(row)
+        changed: list[str] = []
         for key, value in overrides.items():
             if value is not None and hasattr(row, key):
                 setattr(row, key, value)
-        return row
+                changed.append(key)
+        after = self._limit_snapshot(row)
+        session.flush()
+        if changed:
+            audit.record(
+                session,
+                action="risk.limits.set",
+                resource=f"risk_limits:{user_id}",
+                result="allowed",
+                actor_user_id=user_id,
+                details={
+                    "changed": changed,
+                    "before": before,
+                    "after": after,
+                },
+            )
+        change = {"changed": changed, "before": before, "after": after}
+        return row, change
 
     def emergency_stop(self, session: Session, user_id: str, reason: str) -> RiskLimitsRow:
+        from ..security import audit
+
         row = self.limits_for(session, user_id)
         row.emergency_stop = True
         row.emergency_stop_at = utcnow()
         row.emergency_stop_reason = reason[:255]
+        session.flush()
+        audit.record(
+            session,
+            action="risk.emergency_stop.set",
+            resource=f"risk_limits:{user_id}",
+            result="allowed",
+            actor_user_id=user_id,
+            reason=reason[:255],
+        )
         return row
 
     def clear_emergency_stop(self, session: Session, user_id: str) -> RiskLimitsRow:
+        from ..security import audit
+
         row = self.limits_for(session, user_id)
         row.emergency_stop = False
         row.emergency_stop_reason = None
+        session.flush()
+        audit.record(
+            session,
+            action="risk.emergency_stop.clear",
+            resource=f"risk_limits:{user_id}",
+            result="allowed",
+            actor_user_id=user_id,
+        )
         return row
 
     # ------------------------------------------------------------------ #
