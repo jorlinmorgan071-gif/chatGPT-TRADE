@@ -25,7 +25,57 @@ function toolName(call: Record<string, unknown>): string {
   return typeof call["tool"] === "string" ? call["tool"] : "(unnamed tool)";
 }
 
-export function AgentTurnCard({ turn }: { turn: AgentTurnResponse }) {
+/**
+ * Per-role typed evidence the platform PERSISTS on the stored assistant
+ * message (Lin 7a33d94+ metadata `specialist_evidence`). The full
+ * specialist turn (answer, status, model, tool calls) is NOT persisted —
+ * only this evidence is, and it is rendered exactly as stored.
+ */
+export interface PersistedEvidence {
+  observed?: string[];
+  calculations?: string[];
+  interpretations?: string[];
+  hypotheses?: string[];
+  missing_inputs?: string[];
+  tool_references?: string[];
+  quality?: string;
+  [k: string]: unknown;
+}
+
+function EvidenceList({ evidence }: { evidence: PersistedEvidence }) {
+  return (
+    <ul className="faint" style={{ margin: "4px 0 0", paddingLeft: "1.1rem" }}>
+      {(evidence.observed ?? []).map((e) => (
+        <li key={`o-${e}`}>observed: {e}</li>
+      ))}
+      {(evidence.calculations ?? []).map((e) => (
+        <li key={`c-${e}`}>calculated: {e}</li>
+      ))}
+      {(evidence.interpretations ?? []).map((e) => (
+        <li key={`i-${e}`}>interpreted: {e}</li>
+      ))}
+      {(evidence.hypotheses ?? []).map((e) => (
+        <li key={`h-${e}`}>hypothesis: {e}</li>
+      ))}
+      {(evidence.missing_inputs ?? []).map((e) => (
+        <li key={`m-${e}`}>missing: {e}</li>
+      ))}
+      {(evidence.tool_references ?? []).map((e) => (
+        <li key={`t-${e}`}>tool: {e}</li>
+      ))}
+    </ul>
+  );
+}
+
+export function AgentTurnCard({
+  turn,
+  persistedEvidence,
+}: {
+  turn: AgentTurnResponse;
+  /** Evidence the platform persisted on the STORED message (by role id) —
+   *  rendered from the stored record, never from the live turn. */
+  persistedEvidence?: Record<string, PersistedEvidence | null>;
+}) {
   const [showActivity, setShowActivity] = useState(false);
   // Stored thread messages carry the turn summary (roles, planner reasoning,
   // trace ids) without per-specialist detail — the drawer is offered for
@@ -112,6 +162,24 @@ export function AgentTurnCard({ turn }: { turn: AgentTurnResponse }) {
                   platform's turn records (AI models panel).
                 </p>
               ) : null}
+
+              {persistedEvidence
+                ? Object.entries(persistedEvidence).map(([roleId, evidence]) =>
+                    evidence ? (
+                      <details className="prov-block" key={`pe-${roleId}`}>
+                        <summary className="faint">
+                          Persisted evidence · {ROLE_LABELS[roleId] ?? roleId}
+                          {evidence.quality ? ` · quality: ${evidence.quality}` : ""}
+                        </summary>
+                        <p className="faint" style={{ margin: "4px 0 0" }}>
+                          Typed evidence the platform stored with this message
+                          (the specialist's answer itself is not persisted).
+                        </p>
+                        <EvidenceList evidence={evidence} />
+                      </details>
+                    ) : null,
+                  )
+                : null}
 
               {turn.specialists.map((s) => (
                 <div key={s.role_id} className="prov-specialist">

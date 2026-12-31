@@ -856,6 +856,48 @@ describe("ConversationView conversational AI (real agent turns)", () => {
     expect(screen.getByText("trc_ai_1")).toBeInTheDocument();
   });
 
+  it("renders the persisted per-specialist EVIDENCE from a stored message (answers stay summary-only)", async () => {
+    // What the platform actually persists on the stored message (Lin
+    // 7a33d94+): the turn summary + per-role typed evidence. The
+    // specialist's answer/status/model/tool calls are NOT persisted.
+    // The first conversation auto-opens at mount, so the stored-message
+    // mock must be in place BEFORE render.
+    vi.mocked(conversations.listMessages).mockResolvedValue({
+      items: [
+        messageFixture("msg_u1", "cnv_a", "user", "check the trend"),
+        messageFixture("msg_ai", "cnv_a", "assistant", "Uptrend per the evidence.", {
+          roles_used: ["quant_strategy"],
+          planner_reasoning: "route to quant",
+          disagreement: [],
+          partial_failures: [],
+          trace_ids: ["trc_p1"],
+          specialist_evidence: {
+            quant_strategy: {
+              observed: ["120 closed candles persisted for EURUSD 1h"],
+              calculations: ["ATR(14) = 0.0042"],
+              quality: "structured",
+            },
+          },
+        }),
+      ],
+      limit: 200,
+      offset: 0,
+    });
+    renderWithProviders(<ConversationView />);
+
+    const activity = await screen.findByRole("button", { name: /Show agent activity/i });
+    await userEvent.click(activity);
+    // The summary-only note still states what is NOT persisted.
+    expect(screen.getByText(/turn summary only/i)).toBeInTheDocument();
+    // The persisted evidence renders from the stored record, labelled as such.
+    expect(screen.getByText(/Persisted evidence · Quant & strategy/i)).toBeInTheDocument();
+    expect(screen.getByText(/quality: structured/i)).toBeInTheDocument();
+    expect(screen.getByText(/observed: 120 closed candles persisted for EURUSD 1h/i)).toBeInTheDocument();
+    expect(screen.getByText(/calculated: ATR\(14\) = 0.0042/i)).toBeInTheDocument();
+    // The specialist's ANSWER is not fabricated into the stored card.
+    expect(screen.queryByText(/no tool calls recorded/i)).not.toBeInTheDocument();
+  });
+
   it("shows recent AI turn records with model, status and latency from /ai/turns", async () => {
     vi.mocked(aiApi.turns).mockResolvedValue({
       items: [

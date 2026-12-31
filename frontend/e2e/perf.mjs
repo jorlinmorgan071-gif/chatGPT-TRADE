@@ -156,6 +156,7 @@ async function main() {
 
   console.log("4/5  measuring paint metrics…");
   const browser = await chromium.launch();
+  perfBrowser = browser;
   const page = await browser.newPage({ viewport: { width: 1280, height: 800 } });
   await page.goto(FRONTEND_URL);
   await page.getByLabel("API key").waitFor({ timeout: 20_000 });
@@ -205,17 +206,17 @@ async function main() {
   // -- Mission 07 §5: route/interaction timings ------------------------ //
   console.log("6/9  measuring route navigation cost (click → landmark)…");
   const routes = [
-    { link: "Conversation", landmark: 'button[name="+ New"]' },
-    { link: "Market", landmark: 'img[aria-label*="candlestick"]' },
-    { link: "Research", landmark: 'text=/Prepare the screenshot/i' },
-    { link: "Paper", landmark: 'text=/SIMULATED · PAPER/' },
-    { link: "Memory", landmark: 'text=/memor/i' },
-    { link: "System", landmark: 'text=/readiness/i' },
+    { link: "Conversation", landmark: () => page.getByRole("button", { name: "+ New" }).first() },
+    { link: "Market", landmark: () => page.getByRole("img", { name: /candlestick chart/i }) },
+    { link: "Research", landmark: () => page.getByText(/Prepare the screenshot/i) },
+    { link: "Paper", landmark: () => page.getByText("SIMULATED · PAPER").first() },
+    { link: "Memory", landmark: () => page.getByText(/memor/i).first() },
+    { link: "System", landmark: () => page.getByText(/readiness/i).first() },
   ];
   for (const r of routes) {
     const t0 = Date.now();
     await page.getByRole("link", { name: r.link, exact: true }).click();
-    await page.locator(r.landmark).first().waitFor({ timeout: 20_000 });
+    await r.landmark().waitFor({ timeout: 20_000 });
     console.log(`      route ${r.link}: ${Date.now() - t0} ms`);
   }
   // Back to market for the memory measurement (workstation loaded).
@@ -320,18 +321,29 @@ async function main() {
   process.exit(0);
 }
 
+let perfBrowser = null;
 main()
   .catch((err) => {
     console.error("perf run crashed:", err);
     process.exitCode = 1;
   })
   .finally(() => {
-    for (const child of children) {
+    // Close the browser on EVERY exit path — a crashed run must never
+    // leak a chromium process (observed: memory pressure killed an
+    // unrelated parallel E2E run's dev server).
+    (async () => {
       try {
-        child.kill("SIGKILL");
+        await perfBrowser?.close();
       } catch {
-        /* already gone */
+        /* already closed */
       }
-    }
-    setTimeout(() => process.exit(process.exitCode ?? 0), 500);
+      for (const child of children) {
+        try {
+          child.kill("SIGKILL");
+        } catch {
+          /* already gone */
+        }
+      }
+      setTimeout(() => process.exit(process.exitCode ?? 0), 500);
+    })();
   });

@@ -83,6 +83,10 @@ interface AssistantMeta {
   disagreement?: string[];
   partial_failures?: string[];
   trace_ids?: string[];
+  /** Per-role typed evidence the platform persists on the stored message
+   *  (Lin 7a33d94+): rendered from the stored record; the specialist's
+   *  answer/status/model/tool calls are NOT persisted. */
+  specialist_evidence?: Record<string, import("@/components/ai/AgentTurnCard").PersistedEvidence | null>;
 }
 
 function isAssistantWithProvenance(m: Message): boolean {
@@ -671,6 +675,7 @@ function ConversationViewInner() {
                         <div className="msg" key={m.id}>
                           <div style={{ width: "100%" }}>
                             <AgentTurnCard
+                              persistedEvidence={meta.specialist_evidence}
                               turn={{
                                 conversation_id: m.conversation_id,
                                 response: m.content,

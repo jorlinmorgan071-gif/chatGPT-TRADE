@@ -119,6 +119,12 @@ const report = {
 };
 
 async function writeReport(exitCode) {
+  // Counts are derived from the recorded steps on EVERY path — a crashed
+  // run must never report zeros for steps that already ran.
+  report.summary.passed = report.steps.filter((st) => st.status === "passed").length;
+  report.summary.failed = report.steps.filter((st) => st.status === "failed").length;
+  report.summary.skipped = report.steps.filter((st) => st.status === "skipped").length;
+  report.summary.total = report.steps.length;
   report.summary.exit_code = exitCode;
   try {
     await writeFileAsync(REPORT_PATH, JSON.stringify(report, null, 2) + "\n");
