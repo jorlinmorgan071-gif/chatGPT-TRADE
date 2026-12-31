@@ -5,6 +5,7 @@
  * inside conversation threads (persisted tool messages).
  */
 import type { StrategyResearchMission } from "@/api/endpoints";
+import { AgentTimeline } from "./AgentTimeline";
 import { EvidenceCard } from "./EvidenceCard";
 import { StatusChip, formatTime } from "./ui";
 
@@ -135,34 +136,8 @@ export function ResearchResultCard({ mission }: { mission: StrategyResearchMissi
             {mission.tasks.length} task{mission.tasks.length === 1 ? "" : "s"} · trace{" "}
             <code>{mission.trace_id}</code>
           </summary>
-          <div style={{ overflowX: "auto", marginTop: "var(--space-3)" }}>
-            <table className="table">
-              <thead>
-                <tr>
-                  <th>Task</th>
-                  <th>Capability</th>
-                  <th>Status</th>
-                  <th>Duration</th>
-                </tr>
-              </thead>
-              <tbody>
-                {mission.tasks.map((t) => (
-                  <tr key={t.task_key}>
-                    <td className="mono">{t.task_key}</td>
-                    <td>{t.capability}</td>
-                    <td>
-                      <StatusChip status={t.status} />
-                      {t.error?.message ? (
-                        <div className="faint">{t.error.message}</div>
-                      ) : null}
-                    </td>
-                    <td className="tnum">
-                      {t.duration_ms != null ? `${t.duration_ms} ms` : "—"}
-                    </td>
-                  </tr>
-                ))}
-              </tbody>
-            </table>
+          <div style={{ marginTop: "var(--space-3)" }}>
+            <AgentTimeline tasks={mission.tasks} />
           </div>
         </details>
       </div>

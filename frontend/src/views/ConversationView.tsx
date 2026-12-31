@@ -12,6 +12,8 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { conversations, missions } from "@/api/endpoints";
 import type { Conversation, Mission, Message } from "@/api/types";
+import { AgentsPanel } from "@/components/AgentsPanel";
+import { InferenceNotice } from "@/components/InferenceNotice";
 import { MissionResultCard } from "@/components/MissionCard";
 import { ResearchResultCard } from "@/components/ResearchResultCard";
 import {
@@ -365,6 +367,7 @@ export function ConversationView() {
               ))
             )}
           </div>
+          <AgentsPanel />
         </aside>
 
         <section className="panel convo-main" aria-label="Conversation thread">
@@ -400,10 +403,13 @@ export function ConversationView() {
                 {messages === null ? (
                   <Loading>Loading messages…</Loading>
                 ) : messages.length === 0 ? (
-                  <EmptyState
-                    title="Empty thread"
-                    hint="Write a note, or switch to Research mode to run deterministic analysis."
-                  />
+                  <div>
+                    <EmptyState
+                      title="Empty thread"
+                      hint="Write a note, or switch to Math / Strategy mode to run deterministic research."
+                    />
+                    <InferenceNotice />
+                  </div>
                 ) : (
                   messages.map((m) => {
                     const mission = parseMissionMessage(m);
@@ -614,13 +620,16 @@ export function ConversationView() {
                     {mode === "note" ? "Save note" : "Run research"}
                   </button>
                 </div>
-                <p className="composer-note">
+                <p className="composer-note" style={{ display: "flex", gap: "var(--space-3)", alignItems: "center", flexWrap: "wrap" }}>
+                  <InferenceNotice compact />
+                  <span>
                   {mode === "note"
                     ? "Conversational AI replies are not connected yet — notes are saved to your history via the platform API."
                     : mode === "strategy"
                       ? "Runs the real strategy_research workflow on fetched candles: deterministic signal + backtest. Results are saved to this thread."
                       : "Runs the real research_question workflow: deterministic math (cross-checked) and memory recall. Results are saved to this thread."}
                   {" "}⌘/Ctrl+Enter to send.
+                  </span>
                 </p>
               </div>
             </>

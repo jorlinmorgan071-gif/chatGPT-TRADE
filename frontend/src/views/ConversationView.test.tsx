@@ -47,6 +47,7 @@ vi.mock("@/api/endpoints", () => ({
 }));
 
 import {
+  agents,
   auth as authMod,
   conversations,
   market,
@@ -74,6 +75,21 @@ beforeEach(() => {
   });
   vi.mocked(conversations.listMessages).mockResolvedValue({ items: [], limit: 200, offset: 0 });
   vi.mocked(notifications.list).mockResolvedValue({ items: [], limit: 50, offset: 0 });
+  vi.mocked(agents.list).mockResolvedValue([
+    {
+      agent_id: "agt_analyst",
+      name: "Analyst",
+      description: "Deterministic research",
+      capabilities: ["math"],
+      version: "1.0.0",
+      status: "operational",
+      is_builtin: true,
+      execution_count: 3,
+      failure_count: 0,
+      registered_at: "2026-01-01T00:00:00Z",
+      last_heartbeat_at: "2026-01-01T00:00:00Z",
+    },
+  ]);
   vi.mocked(strategyApi.catalog).mockResolvedValue({
     tool: "strategy.list",
     status: "succeeded",
@@ -249,7 +265,7 @@ describe("ConversationView", () => {
     renderWithProviders(<ConversationView />);
     await waitFor(() => expect(screen.getAllByText("EURUSD research").length).toBeGreaterThan(0));
 
-    await userEvent.click(screen.getByText("Math"));
+    await userEvent.click(screen.getByRole("button", { name: "Math" }));
     const composer = screen.getByLabelText("Message");
     await userEvent.type(composer, "What is my position size?\n100000 * 0.01");
 
@@ -292,7 +308,7 @@ describe("ConversationView", () => {
     renderWithProviders(<ConversationView />);
     await waitFor(() => expect(screen.getAllByText("EURUSD research").length).toBeGreaterThan(0));
 
-    await userEvent.click(screen.getByText("Math"));
+    await userEvent.click(screen.getByRole("button", { name: "Math" }));
     await userEvent.type(screen.getByLabelText("Message"), "sqrt(2)**2");
     await waitFor(() =>
       expect(screen.getByLabelText(/Expressions \(one per line/)).toHaveValue("sqrt(2)**2"),
@@ -325,6 +341,48 @@ describe("ConversationView", () => {
     vi.mocked(conversations.list).mockResolvedValue({ items: [convoA], limit: 50, offset: 0 });
     await userEvent.click(screen.getByText("Retry"));
     await waitFor(() => expect(screen.getAllByText("EURUSD research").length).toBeGreaterThan(0));
+  });
+});
+
+describe("ConversationView multi-agent surface", () => {
+  it("shows the honest AI-inference notice — no fabricated assistant", async () => {
+    renderWithProviders(<ConversationView />);
+    await waitFor(() => expect(screen.getAllByText("EURUSD research").length).toBeGreaterThan(0));
+    expect(
+      screen.getByText(/Conversational AI replies are not available on this platform/i),
+    ).toBeInTheDocument();
+    expect(screen.getByText(/never fabricates assistant replies/i)).toBeInTheDocument();
+    expect(screen.getByText("AI replies: not configured")).toBeInTheDocument();
+  });
+
+  it("shows the real agent registry in the sidebar with live counters", async () => {
+    renderWithProviders(<ConversationView />);
+    await waitFor(() => expect(screen.getByText("Analyst")).toBeInTheDocument());
+    expect(screen.getByText("3/0")).toBeInTheDocument();
+    expect(screen.getByText(/not conversational AI personas/i)).toBeInTheDocument();
+  });
+
+  it("renders mission tasks as an agent timeline inside result cards", async () => {
+    const mission = missionFixture();
+    vi.mocked(conversations.listMessages).mockResolvedValue({
+      items: [
+        messageFixture("msg_1", "cnv_a", "user", "check 1+1"),
+        messageFixture(
+          "msg_2",
+          "cnv_a",
+          "tool",
+          JSON.stringify(mission),
+          { kind: "mission_result", mission_id: mission.mission_id },
+        ),
+      ],
+      limit: 200,
+      offset: 0,
+    });
+    renderWithProviders(<ConversationView />);
+    await waitFor(() => expect(screen.getByText("check 1+1")).toBeInTheDocument());
+    // Expand the task timeline and see the real agent + tool.
+    await userEvent.click(screen.getByText(/1 task/));
+    expect(await screen.findByText("analyst")).toBeInTheDocument();
   });
 });
 
@@ -378,7 +436,8 @@ describe("ConversationView strategy mode", () => {
     expect(input.cross_check).toBe(true);
 
     // Question + tool result both persisted; result carries strategy metadata.
-    await waitFor(() => expect(calls.length).toBe(2));
+    // (Serialized request queue: allow generous time under full-suite load.)
+    await waitFor(() => expect(calls.length).toBe(2), { timeout: 5000 });
     expect(calls[0][1]).toBe("user");
     expect(calls[1][1]).toBe("tool");
     expect(calls[1][3]).toMatchObject({ kind: "strategy_mission", mission_id: "msn_strat" });

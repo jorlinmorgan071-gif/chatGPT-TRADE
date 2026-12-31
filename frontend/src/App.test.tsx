@@ -31,6 +31,7 @@ vi.mock("@/api/endpoints", () => ({
 }));
 
 import {
+  agents,
   alertRules,
   auth,
   conversations,
@@ -64,6 +65,7 @@ function seedActiveApp() {
   vi.mocked(conversations.list).mockResolvedValue({ items: [], limit: 50, offset: 0 });
   vi.mocked(missions.list).mockResolvedValue({ items: [], limit: 5, offset: 0 });
   vi.mocked(tools.list).mockResolvedValue([]);
+  vi.mocked(agents.list).mockResolvedValue([]);
   vi.mocked(market.health).mockResolvedValue({
     tool: "market.health",
     status: "succeeded",
@@ -175,6 +177,7 @@ describe("App routing and auth gate", () => {
       status: "succeeded",
       output: { count: 0, strategies: [], note: "" },
     });
+    vi.mocked(agents.list).mockResolvedValue([]);
 
     render(<App />);
     await waitFor(() =>

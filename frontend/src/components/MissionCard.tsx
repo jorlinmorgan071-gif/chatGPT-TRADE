@@ -5,6 +5,7 @@
  * outcomes. Nothing here is synthesised; absent fields are not shown.
  */
 import type { Mission } from "@/api/types";
+import { AgentTimeline } from "./AgentTimeline";
 import { StatusChip, formatTime } from "./ui";
 
 export function MissionResultCard({ mission }: { mission: Mission }) {
@@ -74,36 +75,8 @@ export function MissionResultCard({ mission }: { mission: Mission }) {
             {mission.error_count} error{mission.error_count === 1 ? "" : "s"} · trace{" "}
             <code>{mission.trace_id}</code>
           </summary>
-          <div style={{ overflowX: "auto", marginTop: "var(--space-3)" }}>
-            <table className="table">
-              <thead>
-                <tr>
-                  <th>Task</th>
-                  <th>Capability</th>
-                  <th>Agent</th>
-                  <th>Status</th>
-                  <th>Duration</th>
-                </tr>
-              </thead>
-              <tbody>
-                {mission.tasks.map((t) => (
-                  <tr key={t.task_key}>
-                    <td className="mono">{t.task_key}</td>
-                    <td>{t.capability}</td>
-                    <td>{t.assigned_agent ?? "—"}</td>
-                    <td>
-                      <StatusChip status={t.status} />
-                      {t.error?.message ? (
-                        <div className="faint" style={{ maxWidth: "32ch" }}>
-                          {t.error.message}
-                        </div>
-                      ) : null}
-                    </td>
-                    <td className="tnum">{t.duration_ms != null ? `${t.duration_ms} ms` : "—"}</td>
-                  </tr>
-                ))}
-              </tbody>
-            </table>
+          <div style={{ marginTop: "var(--space-3)" }}>
+            <AgentTimeline tasks={mission.tasks} />
           </div>
         </details>
       </div>
