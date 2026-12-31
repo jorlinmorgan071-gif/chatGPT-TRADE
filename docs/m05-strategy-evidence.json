@@ -1,0 +1,416 @@
+{
+  "down_trend": {
+    "_trend": "down",
+    "breakout_retest": {
+      "dd_pct": 0.009986464576189057,
+      "expectancy": -9986.46457618905,
+      "exposure_pct": 0.0,
+      "net_pnl": -9986.46,
+      "oos_pnl": -9986.46,
+      "oos_trades": 1,
+      "profit_factor": 0.0,
+      "trades": 1,
+      "win_rate": 0.0
+    },
+    "ema_pullback": {
+      "dd_pct": 0.029475099001608555,
+      "expectancy": -1067.8305125488794,
+      "exposure_pct": 0.1686046511627907,
+      "net_pnl": -6406.98,
+      "oos_pnl": -6021.62,
+      "oos_trades": 6,
+      "profit_factor": 0.8370729500460838,
+      "trades": 6,
+      "win_rate": 0.3333333333333333
+    },
+    "mean_reversion": {
+      "dd_pct": 0.009946757650118437,
+      "expectancy": -9946.757650118423,
+      "exposure_pct": 0.005813953488372093,
+      "net_pnl": -9946.76,
+      "oos_pnl": -9946.76,
+      "oos_trades": 1,
+      "profit_factor": 0.0,
+      "trades": 1,
+      "win_rate": 0.0
+    },
+    "momentum_breakout": {
+      "dd_pct": null,
+      "expectancy": null,
+      "exposure_pct": 0.0,
+      "net_pnl": 0.0,
+      "oos_pnl": 0.0,
+      "oos_trades": 0,
+      "profit_factor": null,
+      "trades": 0,
+      "win_rate": null
+    },
+    "trend_following": {
+      "dd_pct": 0.033375079845327386,
+      "expectancy": 4287.684952435186,
+      "exposure_pct": 0.29069767441860467,
+      "net_pnl": 17150.74,
+      "oos_pnl": 18519.85,
+      "oos_trades": 4,
+      "profit_factor": 1.5873689846245544,
+      "trades": 4,
+      "win_rate": 0.25
+    },
+    "volatility_squeeze": {
+      "dd_pct": null,
+      "expectancy": null,
+      "exposure_pct": 0.0,
+      "net_pnl": 0.0,
+      "oos_pnl": 0.0,
+      "oos_trades": 0,
+      "profit_factor": null,
+      "trades": 0,
+      "win_rate": null
+    }
+  },
+  "high_volatility": {
+    "_trend": "ranging",
+    "breakout_retest": {
+      "dd_pct": null,
+      "expectancy": null,
+      "exposure_pct": 0.0,
+      "net_pnl": 0.0,
+      "oos_pnl": 0.0,
+      "oos_trades": 0,
+      "profit_factor": null,
+      "trades": 0,
+      "win_rate": null
+    },
+    "ema_pullback": {
+      "dd_pct": 0.03454133078178396,
+      "expectancy": -8434.195472651967,
+      "exposure_pct": 0.13636363636363635,
+      "net_pnl": -33736.78,
+      "oos_pnl": -37705.86,
+      "oos_trades": 4,
+      "profit_factor": 0.0,
+      "trades": 4,
+      "win_rate": 0.0
+    },
+    "mean_reversion": {
+      "dd_pct": null,
+      "expectancy": null,
+      "exposure_pct": 0.0,
+      "net_pnl": 0.0,
+      "oos_pnl": 0.0,
+      "oos_trades": 0,
+      "profit_factor": null,
+      "trades": 0,
+      "win_rate": null
+    },
+    "momentum_breakout": {
+      "dd_pct": null,
+      "expectancy": null,
+      "exposure_pct": 0.0,
+      "net_pnl": 0.0,
+      "oos_pnl": 0.0,
+      "oos_trades": 0,
+      "profit_factor": null,
+      "trades": 0,
+      "win_rate": null
+    },
+    "trend_following": {
+      "dd_pct": 0.08253170452181798,
+      "expectancy": -9170.18939131311,
+      "exposure_pct": 0.09659090909090909,
+      "net_pnl": -82531.7,
+      "oos_pnl": -86088.47,
+      "oos_trades": 9,
+      "profit_factor": 0.0,
+      "trades": 9,
+      "win_rate": 0.0
+    },
+    "volatility_squeeze": {
+      "dd_pct": null,
+      "expectancy": null,
+      "exposure_pct": 0.0,
+      "net_pnl": 0.0,
+      "oos_pnl": 0.0,
+      "oos_trades": 0,
+      "profit_factor": null,
+      "trades": 0,
+      "win_rate": null
+    }
+  },
+  "oscillating_range": {
+    "_trend": "ranging",
+    "breakout_retest": {
+      "dd_pct": null,
+      "expectancy": null,
+      "exposure_pct": 0.0,
+      "net_pnl": 0.0,
+      "oos_pnl": 0.0,
+      "oos_trades": 0,
+      "profit_factor": null,
+      "trades": 0,
+      "win_rate": null
+    },
+    "ema_pullback": {
+      "dd_pct": null,
+      "expectancy": null,
+      "exposure_pct": 0.0,
+      "net_pnl": 0.0,
+      "oos_pnl": 0.0,
+      "oos_trades": 0,
+      "profit_factor": null,
+      "trades": 0,
+      "win_rate": null
+    },
+    "mean_reversion": {
+      "dd_pct": 0.0,
+      "expectancy": 28600.0,
+      "exposure_pct": 0.032,
+      "net_pnl": 28600.0,
+      "oos_pnl": 28600.0,
+      "oos_trades": 1,
+      "profit_factor": null,
+      "trades": 1,
+      "win_rate": 1.0
+    },
+    "momentum_breakout": {
+      "dd_pct": null,
+      "expectancy": null,
+      "exposure_pct": 0.0,
+      "net_pnl": 0.0,
+      "oos_pnl": 0.0,
+      "oos_trades": 0,
+      "profit_factor": null,
+      "trades": 0,
+      "win_rate": null
+    },
+    "trend_following": {
+      "dd_pct": null,
+      "expectancy": null,
+      "exposure_pct": 0.0,
+      "net_pnl": 0.0,
+      "oos_pnl": 0.0,
+      "oos_trades": 0,
+      "profit_factor": null,
+      "trades": 0,
+      "win_rate": null
+    },
+    "volatility_squeeze": {
+      "dd_pct": null,
+      "expectancy": null,
+      "exposure_pct": 0.0,
+      "net_pnl": 0.0,
+      "oos_pnl": 0.0,
+      "oos_trades": 0,
+      "profit_factor": null,
+      "trades": 0,
+      "win_rate": null
+    }
+  },
+  "range_breakout": {
+    "_trend": "ranging",
+    "breakout_retest": {
+      "dd_pct": null,
+      "expectancy": null,
+      "exposure_pct": 0.0,
+      "net_pnl": 0.0,
+      "oos_pnl": 0.0,
+      "oos_trades": 0,
+      "profit_factor": null,
+      "trades": 0,
+      "win_rate": null
+    },
+    "ema_pullback": {
+      "dd_pct": null,
+      "expectancy": null,
+      "exposure_pct": 0.0,
+      "net_pnl": 0.0,
+      "oos_pnl": 0.0,
+      "oos_trades": 0,
+      "profit_factor": null,
+      "trades": 0,
+      "win_rate": null
+    },
+    "mean_reversion": {
+      "dd_pct": 0.07691759217086713,
+      "expectancy": -9614.699021358396,
+      "exposure_pct": 0.0,
+      "net_pnl": -76917.59,
+      "oos_pnl": -68637.62,
+      "oos_trades": 7,
+      "profit_factor": 0.0,
+      "trades": 8,
+      "win_rate": 0.0
+    },
+    "momentum_breakout": {
+      "dd_pct": 0.0,
+      "expectancy": 13475.725232294644,
+      "exposure_pct": 0.061946902654867256,
+      "net_pnl": 26951.45,
+      "oos_pnl": 26951.45,
+      "oos_trades": 2,
+      "profit_factor": null,
+      "trades": 2,
+      "win_rate": 1.0
+    },
+    "trend_following": {
+      "dd_pct": null,
+      "expectancy": null,
+      "exposure_pct": 0.0,
+      "net_pnl": 0.0,
+      "oos_pnl": 0.0,
+      "oos_trades": 0,
+      "profit_factor": null,
+      "trades": 0,
+      "win_rate": null
+    },
+    "volatility_squeeze": {
+      "dd_pct": 0.0,
+      "expectancy": 16830.0,
+      "exposure_pct": 0.07964601769911504,
+      "net_pnl": 16830.0,
+      "oos_pnl": 16830.0,
+      "oos_trades": 1,
+      "profit_factor": null,
+      "trades": 1,
+      "win_rate": 1.0
+    }
+  },
+  "squeeze_then_break": {
+    "_trend": "insufficient",
+    "breakout_retest": {
+      "dd_pct": null,
+      "expectancy": null,
+      "exposure_pct": 0.0,
+      "net_pnl": 0.0,
+      "oos_pnl": 0.0,
+      "oos_trades": 0,
+      "profit_factor": null,
+      "trades": 0,
+      "win_rate": null
+    },
+    "ema_pullback": {
+      "dd_pct": null,
+      "expectancy": null,
+      "exposure_pct": 0.0,
+      "net_pnl": 0.0,
+      "oos_pnl": 0.0,
+      "oos_trades": 0,
+      "profit_factor": null,
+      "trades": 0,
+      "win_rate": null
+    },
+    "mean_reversion": {
+      "dd_pct": null,
+      "expectancy": null,
+      "exposure_pct": 0.0,
+      "net_pnl": 0.0,
+      "oos_pnl": 0.0,
+      "oos_trades": 0,
+      "profit_factor": null,
+      "trades": 0,
+      "win_rate": null
+    },
+    "momentum_breakout": {
+      "dd_pct": null,
+      "expectancy": null,
+      "exposure_pct": 0.0,
+      "net_pnl": 0.0,
+      "oos_pnl": 0.0,
+      "oos_trades": 0,
+      "profit_factor": null,
+      "trades": 0,
+      "win_rate": null
+    },
+    "trend_following": {
+      "dd_pct": null,
+      "expectancy": null,
+      "exposure_pct": 0.0,
+      "net_pnl": 0.0,
+      "oos_pnl": 0.0,
+      "oos_trades": 0,
+      "profit_factor": null,
+      "trades": 0,
+      "win_rate": null
+    },
+    "volatility_squeeze": {
+      "dd_pct": 0.0,
+      "expectancy": 16709.409940570255,
+      "exposure_pct": 0.10256410256410256,
+      "net_pnl": 16709.41,
+      "oos_pnl": 0.0,
+      "oos_trades": 0,
+      "profit_factor": null,
+      "trades": 1,
+      "win_rate": 1.0
+    }
+  },
+  "up_trend": {
+    "_trend": "up",
+    "breakout_retest": {
+      "dd_pct": 0.00998646457618894,
+      "expectancy": -9986.464576188908,
+      "exposure_pct": 0.0,
+      "net_pnl": -9986.46,
+      "oos_pnl": -9986.46,
+      "oos_trades": 1,
+      "profit_factor": 0.0,
+      "trades": 1,
+      "win_rate": 0.0
+    },
+    "ema_pullback": {
+      "dd_pct": 0.02947509900160972,
+      "expectancy": -1067.8305125490754,
+      "exposure_pct": 0.1686046511627907,
+      "net_pnl": -6406.98,
+      "oos_pnl": -6021.62,
+      "oos_trades": 6,
+      "profit_factor": 0.8370729500460591,
+      "trades": 6,
+      "win_rate": 0.3333333333333333
+    },
+    "mean_reversion": {
+      "dd_pct": 0.009946757650118553,
+      "expectancy": -9946.757650118576,
+      "exposure_pct": 0.005813953488372093,
+      "net_pnl": -9946.76,
+      "oos_pnl": -9946.76,
+      "oos_trades": 1,
+      "profit_factor": 0.0,
+      "trades": 1,
+      "win_rate": 0.0
+    },
+    "momentum_breakout": {
+      "dd_pct": null,
+      "expectancy": null,
+      "exposure_pct": 0.0,
+      "net_pnl": 0.0,
+      "oos_pnl": 0.0,
+      "oos_trades": 0,
+      "profit_factor": null,
+      "trades": 0,
+      "win_rate": null
+    },
+    "trend_following": {
+      "dd_pct": 0.03337507984532773,
+      "expectancy": 4287.684952435109,
+      "exposure_pct": 0.29069767441860467,
+      "net_pnl": 17150.74,
+      "oos_pnl": 18519.85,
+      "oos_trades": 4,
+      "profit_factor": 1.5873689846245373,
+      "trades": 4,
+      "win_rate": 0.25
+    },
+    "volatility_squeeze": {
+      "dd_pct": null,
+      "expectancy": null,
+      "exposure_pct": 0.0,
+      "net_pnl": 0.0,
+      "oos_pnl": 0.0,
+      "oos_trades": 0,
+      "profit_factor": null,
+      "trades": 0,
+      "win_rate": null
+    }
+  }
+}

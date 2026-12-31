@@ -45,6 +45,7 @@ from ....trading.chart_intelligence import (
 )
 from ....trading.instruments import InstrumentSpec
 from ....trading.ta.ohlcv import Candle, validate_candles
+from ....trading.ta.structure import market_structure
 from ...registry import ToolRegistry
 from ...types import Tool, ToolContext, ToolStatus
 from .common import evaluated_at
@@ -338,7 +339,6 @@ class ResearchChartTool(Tool[ResearchChartInput]):
                           "fabricated from the screenshot",
             }
         from ....trading.ta.indicators import atr
-        from ....trading.ta.structure import market_structure
 
         series = validate_candles(candles)
         structure = market_structure(series)
@@ -540,6 +540,7 @@ class ResearchChartTool(Tool[ResearchChartInput]):
 def register_research_tools(registry: ToolRegistry) -> None:
     registry.register(ResearchChartTool(registry))
     registry.register(DocumentsResearchTool(registry))
+    registry.register(ResearchStrategiesTool())
 
 
 #: Lin's published extraction tools consumed by the documents pipeline
@@ -721,3 +722,265 @@ class DocumentsResearchTool(Tool[DocumentsResearchInput]):
         output["tool"] = self.name
         output["evaluated_at"] = evaluated_at()
         return output
+
+
+# --------------------------------------------------------------------------- #
+# Mission 05 section 3: robust strategy evaluation report
+# --------------------------------------------------------------------------- #
+
+#: A strategy is only ranked when its OUT-OF-SAMPLE trade count reaches
+#: this minimum. Below it the verdict is "insufficient_sample" and the
+#: strategy is excluded from ranking - never ranked from a tiny sample.
+MIN_TRADES_FOR_RANKING = 12
+
+
+class ResearchStrategiesInput(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    candles: list[Candle] = Field(min_length=70, max_length=600)
+    instrument: InstrumentSpec
+    kinds: list[str] | None = Field(
+        default=None, max_length=8,
+        description="strategy kinds to compare (default: the full catalog)",
+    )
+    folds: int = Field(default=3, ge=2, le=5)
+    initial_equity: Decimal = Field(default=Decimal("1000000"), gt=0)
+    risk_pct: Decimal = Field(default=Decimal("0.01"), gt=0, le=1)
+    cost_stress: list[dict[str, Any]] = Field(
+        default_factory=lambda: [{"spread": "0.0002"}, {"spread": "0.0006"}],
+        max_length=3,
+        description="cost scenarios for sensitivity (spread/slippage "
+                    "overrides); descriptive stress, never optimisation",
+    )
+    min_trades_for_ranking: int = Field(
+        default=MIN_TRADES_FOR_RANKING, ge=5, le=200,
+    )
+
+
+def _fold_regime(candles: list[Candle]) -> str | None:
+    """Trend-state label for a fold's candle slice (None when too short)."""
+    if len(candles) < 24:
+        return None
+    try:
+        series = validate_candles(candles)
+        structure: dict[str, Any] = dict(market_structure(series))
+        trend = structure.get("trend")
+        if isinstance(trend, dict):
+            return str(trend.get("state", "unknown"))
+        return None
+    except Exception:  # noqa: BLE001 - regime label is best-effort
+        return None
+
+
+class ResearchStrategiesTool(Tool[ResearchStrategiesInput]):
+    name = "research.strategies"
+    description = (
+        "Robust strategy evaluation report: compare catalog strategies on "
+        "one instrument/timeframe candle series across out-of-sample "
+        "walk-forward folds (each fold labelled with its regime), cost "
+        "stress scenarios and the full-sample quality metrics (sample "
+        "size, trade count, drawdown, drawdown duration, exposure, "
+        "expectancy, profit factor, cost sensitivity, failing folds). "
+        "Strategies with fewer out-of-sample trades than the minimum are "
+        "reported but never ranked - no ranking from a tiny sample. "
+        "Inputs: candles (>=70), instrument spec; optional kinds, folds, "
+        "cost scenarios. Errors: 422 invalid candles/spec/kinds; unknown "
+        "kinds rejected with the catalog list."
+    )
+    input_model = ResearchStrategiesInput
+    required_permissions = frozenset({Permission.TOOLS_INVOKE})
+    timeout_seconds = 300.0
+
+    def status(self) -> ToolStatus:
+        return ToolStatus.OPERATIONAL
+
+    def invoke(
+        self, payload: ResearchStrategiesInput, ctx: ToolContext
+    ) -> dict[str, Any]:
+        from ....trading.backtest.costs import CostModel
+        from ....trading.backtest.engine import BacktestConfig, run_backtest
+        from ....trading.backtest.validation import (
+            run_cost_stress,
+            run_walk_forward,
+        )
+        from ....trading.strategy.catalog import CATALOG, get_definition
+
+        series = validate_candles(payload.candles)
+        kinds = payload.kinds or sorted(CATALOG)
+        for kind in kinds:
+            get_definition(kind)   # unknown kind -> 422 with catalog list
+
+        whole_regime = _fold_regime(
+            series.candles if series.last_complete else series.candles[:-1]
+        )
+        reports: list[dict[str, Any]] = []
+        for kind in kinds:
+            kind_config = BacktestConfig(
+                instrument=payload.instrument,
+                strategy_kind=kind,
+                initial_equity=payload.initial_equity,
+                risk_pct=payload.risk_pct,
+                costs=CostModel(),
+                data_source="caller-supplied candles (research.strategies)",
+            )
+            full = run_backtest(series, kind_config)
+            walk = run_walk_forward(series, kind_config, folds=payload.folds)
+            stress = run_cost_stress(
+                series, kind_config, payload.cost_stress
+            )
+            fold_reports = []
+            oos_trades = 0
+            failing_folds: list[int] = []
+            closed = (
+                series.candles if series.last_complete else series.candles[:-1]
+            )
+            for index, fold in enumerate(walk["results"], start=1):
+                fold_trades = int(fold.get("trade_count", 0))
+                oos_trades += fold_trades
+                net = fold.get("net_pnl_sum")
+                if net is not None and float(net) < 0:
+                    failing_folds.append(index)
+                start = int(fold["entry_from_index"])
+                end = int(fold["entry_to_index"])
+                fold_reports.append({
+                    "fold": index,
+                    "from_index": start,
+                    "to_index": end,
+                    "regime": _fold_regime(closed[start:end + 1]),
+                    "trade_count": fold_trades,
+                    "net_pnl_sum": net,
+                    "benchmark_buy_hold_pct": fold.get(
+                        "benchmark_buy_hold_pct"
+                    ),
+                })
+            metrics = full["metrics"]
+            total_pnl = float(full["final_equity"]) - float(
+                full["initial_equity"]
+            )
+            base_pnl = float(stress["runs"][0]["net_pnl_total"]) \
+                if stress["runs"] else None
+            worst_pnl = min(
+                (float(run["net_pnl_total"]) for run in stress["runs"]),
+                default=None,
+            )
+            sensitivity = None
+            if base_pnl is not None and worst_pnl is not None:
+                spreads = [
+                    float(run["costs"].get("spread", 0)) or 0.0
+                    for run in stress["runs"]
+                ]
+                if len(spreads) >= 2 and spreads[-1] > spreads[0]:
+                    sensitivity = {
+                        "note": "net P&L change from cheapest to costliest "
+                                "scenario (descriptive, not optimisation)",
+                        "net_pnl_cheapest": base_pnl,
+                        "net_pnl_costliest": worst_pnl,
+                        "delta": worst_pnl - base_pnl,
+                        "spread_from": spreads[0],
+                        "spread_to": spreads[-1],
+                    }
+            sufficient = oos_trades >= payload.min_trades_for_ranking
+            reports.append({
+                "kind": kind,
+                "catalog_version": get_definition(kind).version,
+                "sample": {
+                    "candles": len(closed),
+                    "first_opened_at": closed[0].opened_at.isoformat(),
+                    "last_opened_at": closed[-1].opened_at.isoformat(),
+                    "oos_folds": payload.folds,
+                    "oos_trades": oos_trades,
+                    "full_sample_trades": int(full.get("trade_count", 0)),
+                    "sufficient_for_ranking": sufficient,
+                },
+                "full_sample": {
+                    "net_pnl_total": total_pnl,
+                    "metrics": {
+                        k: metrics.get(k) for k in (
+                            "trade_count", "win_rate", "expectancy",
+                            "profit_factor", "max_drawdown_absolute",
+                            "max_drawdown_pct",
+                        )
+                    },
+                    "drawdown_duration": metrics.get("drawdown_duration"),
+                    "exposure": metrics.get("exposure"),
+                    "trade_distribution": metrics.get("trade_distribution"),
+                },
+                "oos_folds_report": fold_reports,
+                "failing_folds": failing_folds,
+                "cost_stress": {
+                    "base_costs": stress.get("base_costs"),
+                    "runs": [
+                        {
+                            "costs": run["costs"],
+                            "net_pnl_total": run["net_pnl_total"],
+                            "trade_count": run["trade_count"],
+                        } for run in stress["runs"]
+                    ],
+                    "sensitivity": sensitivity,
+                },
+                "verdict": (
+                    "sufficient_sample" if sufficient
+                    else "insufficient_sample: not ranked - "
+                         f"{oos_trades} out-of-sample trades is below the "
+                         f"minimum {payload.min_trades_for_ranking}"
+                ),
+            })
+
+        ranked = [
+            report for report in reports
+            if report["sample"]["sufficient_for_ranking"]
+        ]
+        ranked.sort(
+            key=lambda r: sum(
+                float(f["net_pnl_sum"] or 0)
+                for f in r["oos_folds_report"]
+            ),
+            reverse=True,
+        )
+        oos_ranking = [
+            {
+                "kind": report["kind"],
+                "oos_net_pnl_sum": sum(
+                    float(f["net_pnl_sum"] or 0)
+                    for f in report["oos_folds_report"]
+                ),
+                "oos_trades": report["sample"]["oos_trades"],
+            }
+            for report in ranked
+        ]
+        return {
+            "instrument": payload.instrument.symbol,
+            "series_regime": whole_regime,
+            "series_summary": series.summary(),
+            "reports": reports,
+            "oos_ranking": oos_ranking,
+            "ranking_note": (
+                "descriptive ranking by out-of-sample net P&L among "
+                "sufficient-sample strategies ONLY; not a recommendation, "
+                "not a probability"
+            ) if oos_ranking else (
+                "no strategy reached the minimum out-of-sample trade count; "
+                "nothing is ranked"
+            ),
+            "method": (
+                "full-sample backtest + consecutive out-of-sample "
+                "walk-forward folds (regime-labelled) + descriptive cost "
+                "stress; deterministic, no parameter fitting"
+            ),
+            "limitations": [
+                "one instrument/timeframe per call: cross-instrument "
+                "comparison = multiple calls sharing this schema",
+                "fixtures supplied by the caller state exactly what they "
+                "represent; no claim of live-market representativeness",
+                "cost stress is descriptive, never an optimiser",
+                "no probabilities of any kind: WAIT remains a valid result",
+            ],
+            "guarantees": [
+                "no strategy is ranked below the minimum sample",
+                "no arbitrary AI-generated BUY/SELL probabilities",
+                "deterministic: same inputs, same report",
+            ],
+            "tool": self.name,
+            "evaluated_at": evaluated_at(),
+            "trace_id": ctx.trace_id,
+        }
