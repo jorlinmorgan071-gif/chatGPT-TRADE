@@ -1,0 +1,413 @@
+"""Concurrency regression tests (Mission 04 priority-zero fix).
+
+These exist to catch the server-side concurrent-write deadlock found by
+MORGÆN in Mission 03 (root-caused with py-spy): request transactions
+committed at dependency teardown ran AFTER the response was transmitted,
+so one request held the SQLite write lock across its response send while
+a second writing route busy-waited for that lock ON THE ASYNCIO EVENT
+LOOP. Measured before the fix (real uvicorn, 8 concurrent POSTs): the
+health endpoint froze for the full 30-second SQLite busy timeout and 6
+of 8 writes failed with 500.
+
+The fix (api/deps.py): every route handler is a sync ``def`` (FastAPI
+runs it in the anyio threadpool - sqlite waits never touch the loop) and
+write routes commit via the ``committing`` decorator BEFORE the response
+is serialized and sent.
+
+Each test here boots a REAL uvicorn server on a real per-test SQLite
+database (real migrations) and drives it over real HTTP with concurrent
+threads, proving:
+
+- bounded completion (no 30s stalls),
+- no event-loop freeze (health probe stays fast during write storms),
+- durability (every accepted write is persisted),
+- correct rollback (rejected writes leave nothing behind),
+- isolation (concurrent users never see each other's data),
+- idempotency where the contract promises it.
+"""
+
+from __future__ import annotations
+
+import threading
+import time
+from concurrent.futures import ThreadPoolExecutor
+
+import httpx
+import uvicorn
+from sqlalchemy import func, select
+
+from moneypulator.app import create_app
+from moneypulator.config import Settings
+from moneypulator.db.models import (
+    AuditEvent,
+    Conversation,
+    EventRecord,
+    Memory,
+    Mission,
+    ToolExecution,
+)
+from moneypulator.db.models import Session as SessionRow
+
+from .conftest import auth, make_user
+
+# Generous-but-discriminating bounds: the broken code took 30+s and failed
+# requests; healthy runs measured 0.06s wall for 8 writers, probe < 0.2s.
+WALL_LIMIT_S = 15.0
+PROBE_LIMIT_S = 2.0
+
+
+class LiveServer:
+    """Real uvicorn server on a real migrated SQLite database."""
+
+    def __init__(self, tmp_path: str, **settings_overrides) -> None:
+        settings = Settings(
+            environment="test",
+            database_url=f"sqlite:///{tmp_path}/concurrency.db",
+            secret_key="test-secret-key-0123456789abcdef",
+            run_migrations=True,
+            rate_limit_requests=10_000,
+            rate_limit_window_seconds=60,
+            log_level="warning",
+            orchestrator_max_workers=4,
+            **settings_overrides,
+        )
+        self.app = create_app(settings)
+        self.port = 8890 + (hash(tmp_path) % 60)
+        config = uvicorn.Config(
+            self.app, host="127.0.0.1", port=self.port, log_level="error"
+        )
+        self.server = uvicorn.Server(config)
+        self.thread = threading.Thread(target=self.server.run, daemon=True)
+
+    def __enter__(self) -> LiveServer:
+        self.thread.start()
+        deadline = time.monotonic() + 20
+        while time.monotonic() < deadline:
+            if self.server.started:
+                return self
+            time.sleep(0.05)
+        raise RuntimeError("uvicorn did not start")
+
+    def __exit__(self, *exc: object) -> None:
+        self.server.should_exit = True
+        self.thread.join(timeout=10)
+
+    @property
+    def base(self) -> str:
+        return f"http://127.0.0.1:{self.port}"
+
+    def seed_user(self, username: str, role: str = "user") -> dict:
+        user = make_user(self.app, username, role=role)
+        # Warm the connection pool so seeding does not pollute measurements.
+        httpx.get(f"{self.base}/health/live", timeout=10)
+        return user
+
+
+class WriteStorm:
+    """Runs N concurrent HTTP calls plus a health-freeze probe."""
+
+    def __init__(self, server: LiveServer, n: int) -> None:
+        self.server = server
+        self.n = n
+        self.probe_latencies: list[float] = []
+        self._probe_stop = threading.Event()
+        self.results: list[tuple[int, object]] = []
+        self._lock = threading.Lock()
+
+    def _probe_loop(self) -> None:
+        while not self._probe_stop.is_set():
+            t0 = time.monotonic()
+            try:
+                response = httpx.get(f"{self.server.base}/health/live", timeout=30)
+                assert response.status_code == 200
+            except Exception:  # noqa: BLE001 - recorded as a freeze
+                pass
+            self.probe_latencies.append(time.monotonic() - t0)
+            time.sleep(0.02)
+
+    def run(self, request_fn) -> list[tuple[int, object]]:
+        """request_fn(i) -> (status_code, payload-or-exception)."""
+        probe = threading.Thread(target=self._probe_loop, daemon=True)
+        probe.start()
+        barrier = threading.Barrier(self.n)
+
+        def worker(i: int) -> None:
+            barrier.wait(timeout=15)
+            outcome = request_fn(i)
+            with self._lock:
+                self.results.append(outcome)
+
+        with ThreadPoolExecutor(max_workers=self.n) as pool:
+            t0 = time.monotonic()
+            futures = [pool.submit(worker, i) for i in range(self.n)]
+            for future in futures:
+                future.result(timeout=WALL_LIMIT_S * 4)
+            self.wall = time.monotonic() - t0
+        self._probe_stop.set()
+        probe.join(timeout=5)
+        return self.results
+
+    def assert_healthy(self) -> None:
+        assert self.wall < WALL_LIMIT_S, (
+            f"write storm took {self.wall:.1f}s (bounded completion violated)"
+        )
+        worst = max(self.probe_latencies) if self.probe_latencies else 0.0
+        assert worst < PROBE_LIMIT_S, (
+            f"health probe froze for {worst:.2f}s (event loop blocked)"
+        )
+
+
+class TestConcurrentMemoryWrites:
+    def test_bounded_completion_no_freeze_durability(
+        self, tmp_path, session_factory_unused=None
+    ):
+        with LiveServer(tmp_path) as server:
+            alice = server.seed_user("alice")
+            storm = WriteStorm(server, 16)
+
+            def write(i: int):
+                response = httpx.post(
+                    f"{server.base}/api/v1/memories", headers=auth(alice),
+                    json={"title": f"m{i}", "content": f"body {i}"},
+                    timeout=WALL_LIMIT_S * 2,
+                )
+                return response.status_code, response.json()
+
+            results = storm.run(write)
+            storm.assert_healthy()
+            assert [status for status, _ in results] == [201] * 16
+
+            with server.app.state.session_factory() as db:
+                count = db.scalar(
+                    select(func.count()).select_from(Memory).where(
+                        Memory.user_id == alice["user_id"]
+                    )
+                )
+            assert count == 16  # durability: every accepted write persisted
+
+
+class TestConcurrentToolInvocations:
+    def test_tool_executions_and_events_survive_write_storm(self, tmp_path):
+        with LiveServer(tmp_path) as server:
+            alice = server.seed_user("alice")
+            storm = WriteStorm(server, 12)
+
+            def invoke(i: int):
+                response = httpx.post(
+                    f"{server.base}/api/v1/tools/math.evaluate/invoke",
+                    headers=auth(alice),
+                    json={"input": {"expression": f"{i} * 11"}},
+                    timeout=WALL_LIMIT_S * 2,
+                )
+                return response.status_code, (i, response.json())
+
+            results = storm.run(invoke)
+            storm.assert_healthy()
+            assert [s for s, _ in results] == [200] * 12
+            for _status, (i, payload) in results:
+                assert payload["output"]["value"] == i * 11  # correct results
+
+            with server.app.state.session_factory() as db:
+                executions = db.scalar(
+                    select(func.count()).select_from(ToolExecution).where(
+                        ToolExecution.status == "succeeded"
+                    )
+                )
+                events = db.scalar(
+                    select(func.count()).select_from(EventRecord).where(
+                        EventRecord.name == "TOOL_EXECUTION_COMPLETED"
+                    )
+                )
+                audits = db.scalar(
+                    select(func.count()).select_from(AuditEvent).where(
+                        AuditEvent.action == "tool.invoke",
+                        AuditEvent.result == "allowed",
+                    )
+                )
+            assert executions == 12  # durability under concurrency
+            assert events == 12
+            assert audits == 12
+
+
+class TestConcurrentAuthWrites:
+    def test_session_creation_and_revocation_storm(self, tmp_path):
+        with LiveServer(tmp_path) as server:
+            alice = server.seed_user("alice")
+            storm = WriteStorm(server, 10)
+
+            def session_cycle(i: int):
+                # create + revoke a session per worker: two writes each
+                created = httpx.post(
+                    f"{server.base}/api/v1/auth/sessions", headers=auth(alice),
+                    timeout=WALL_LIMIT_S * 2,
+                )
+                if created.status_code != 201:
+                    return created.status_code, created.json()
+                token = created.json()["token"]
+                session_id = created.json()["session_id"]
+                revoked = httpx.delete(
+                    f"{server.base}/api/v1/auth/sessions/{session_id}",
+                    headers=auth(alice), timeout=WALL_LIMIT_S * 2,
+                )
+                return (created.status_code, revoked.status_code), token
+
+            results = storm.run(session_cycle)
+            storm.assert_healthy()
+            for statuses, _ in results:
+                assert statuses == (201, 204)
+
+            with server.app.state.session_factory() as db:
+                rows = list(
+                    db.scalars(
+                        select(SessionRow).where(
+                            SessionRow.user_id == alice["user_id"]
+                        )
+                    )
+                )
+            assert len(rows) == 10
+            assert all(row.revoked_at is not None for row in rows)
+
+
+class TestConcurrentMissionWrites:
+    def test_parallel_mission_runs_persist_all_outcomes(self, tmp_path):
+        with LiveServer(tmp_path) as server:
+            alice = server.seed_user("alice")
+            storm = WriteStorm(server, 6)
+
+            def run_mission(i: int):
+                response = httpx.post(
+                    f"{server.base}/api/v1/missions", headers=auth(alice),
+                    json={
+                        "workflow": "research_question",
+                        "input": {"question": f"q{i}",
+                                  "expressions": [f"{i}+1", f"{i}*2"],
+                                  "cross_check": True},
+                    },
+                    timeout=WALL_LIMIT_S * 2,
+                )
+                return response.status_code, (i, response.json())
+
+            results = storm.run(run_mission)
+            storm.assert_healthy()
+            assert [s for s, _ in results] == [200] * 6
+            for _, (i, payload) in results:
+                assert payload["status"] == "succeeded"
+                assert payload["summary"]["answers"][f"{i}+1"] == i + 1
+
+            with server.app.state.session_factory() as db:
+                missions = db.scalar(
+                    select(func.count()).select_from(Mission).where(
+                        Mission.requested_by_user_id == alice["user_id"]
+                    )
+                )
+            assert missions == 6
+
+
+class TestRollbackUnderConcurrency:
+    def test_rejected_writes_leave_nothing_behind(self, tmp_path):
+        with LiveServer(tmp_path) as server:
+            alice = server.seed_user("alice")
+            storm = WriteStorm(server, 16)
+
+            def mixed_write(i: int):
+                # Even workers send valid writes, odd workers send invalid
+                # ones (bad kind) that must be rejected and rolled back.
+                body = (
+                    {"title": f"ok{i}", "content": "fine"}
+                    if i % 2 == 0
+                    else {"title": f"bad{i}", "content": "x", "kind": "bogus"}
+                )
+                response = httpx.post(
+                    f"{server.base}/api/v1/memories", headers=auth(alice),
+                    json=body, timeout=WALL_LIMIT_S * 2,
+                )
+                return response.status_code, i
+
+            results = storm.run(mixed_write)
+            storm.assert_healthy()
+            statuses = {i: status for status, i in results}
+            for i in range(16):
+                expected = 201 if i % 2 == 0 else 422
+                assert statuses[i] == expected
+
+            with server.app.state.session_factory() as db:
+                titles = {
+                    row.title
+                    for row in db.scalars(
+                        select(Memory).where(Memory.user_id == alice["user_id"])
+                    )
+                }
+            # exactly the 8 valid writes persisted - no partial/ghost rows
+            assert titles == {f"ok{i}" for i in range(0, 16, 2)}
+
+
+class TestIsolationUnderConcurrency:
+    def test_concurrent_users_never_see_each_other(self, tmp_path):
+        with LiveServer(tmp_path) as server:
+            alice = server.seed_user("alice")
+            bob = server.seed_user("bob")
+            storm = WriteStorm(server, 20)
+
+            def write_as(i: int):
+                user = alice if i % 2 == 0 else bob
+                response = httpx.post(
+                    f"{server.base}/api/v1/conversations", headers=auth(user),
+                    json={"title": f"private-{i}"}, timeout=WALL_LIMIT_S * 2,
+                )
+                return response.status_code, (user["username"], i)
+
+            results = storm.run(write_as)
+            storm.assert_healthy()
+            assert [s for s, _ in results] == [201] * 20
+
+            with server.app.state.session_factory() as db:
+                alice_rows = list(db.scalars(
+                    select(Conversation).where(
+                        Conversation.user_id == alice["user_id"]
+                    )))
+                bob_rows = list(db.scalars(
+                    select(Conversation).where(
+                        Conversation.user_id == bob["user_id"]
+                    )))
+            assert len(alice_rows) == 10
+            assert len(bob_rows) == 10
+
+            # Live check too: each listing shows only its owner's threads.
+            alice_seen = httpx.get(
+                f"{server.base}/api/v1/conversations", headers=auth(alice),
+                timeout=10,
+            ).json()["items"]
+            bob_seen = httpx.get(
+                f"{server.base}/api/v1/conversations", headers=auth(bob),
+                timeout=10,
+            ).json()["items"]
+            assert len(alice_seen) == 10 and len(bob_seen) == 10
+            assert {c["title"] for c in alice_seen} == {
+                f"private-{i}" for i in range(0, 20, 2)
+            }
+
+
+class TestIdempotencyUnderConcurrency:
+    def test_duplicate_enqueue_single_job(self, tmp_path):
+        """Same idempotency key fired concurrently -> exactly one job."""
+        with LiveServer(tmp_path) as server:
+            alice = server.seed_user("alice")
+            storm = WriteStorm(server, 8)
+
+            def enqueue(_i: int):
+                response = httpx.post(
+                    f"{server.base}/api/v1/mission-jobs", headers=auth(alice),
+                    json={
+                        "workflow": "research_question",
+                        "input": {"question": "idem", "expressions": ["1+1"]},
+                        "idempotency_key": "same-key",
+                    },
+                    timeout=WALL_LIMIT_S * 2,
+                )
+                return response.status_code, response.json()["job_id"]
+
+            results = storm.run(enqueue)
+            storm.assert_healthy()
+            job_ids = {job_id for _, job_id in results}
+            # All concurrent duplicates resolved to ONE job row.
+            assert len(job_ids) == 1

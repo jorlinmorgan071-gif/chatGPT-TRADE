@@ -8,7 +8,7 @@ from sqlalchemy import select
 from ...db.models import ApiKey, User
 from ...errors import ForbiddenError, NotFoundError
 from ...security.permissions import Permission
-from ..deps import DbDep, PrincipalDep, require
+from ..deps import DbDep, PrincipalDep, committing, require
 from ..schemas import (
     ApiKeyCreated,
     ApiKeyOut,
@@ -24,7 +24,7 @@ router = APIRouter(prefix="/api/v1", tags=["auth"])
 
 
 @router.get("/auth/whoami", response_model=WhoAmI)
-async def whoami(principal: PrincipalDep) -> WhoAmI:
+def whoami(principal: PrincipalDep) -> WhoAmI:
     return WhoAmI(
         user_id=principal.user_id,
         username=principal.username,
@@ -46,7 +46,8 @@ async def whoami(principal: PrincipalDep) -> WhoAmI:
     status_code=201,
     dependencies=[Depends(require(Permission.ADMIN_USERS))],
 )
-async def create_user(body: CreateUserRequest, db: DbDep, request: Request) -> UserOut:
+@committing
+def create_user(body: CreateUserRequest, db: DbDep, request: Request) -> UserOut:
     security = request.app.state.security
     user = security.create_user(
         db, username=body.username, role=body.role, display_name=body.display_name
@@ -62,7 +63,7 @@ async def create_user(body: CreateUserRequest, db: DbDep, request: Request) -> U
     response_model=list[UserOut],
     dependencies=[Depends(require(Permission.ADMIN_USERS))],
 )
-async def list_users(db: DbDep) -> list[UserOut]:
+def list_users(db: DbDep) -> list[UserOut]:
     rows = db.scalars(select(User).order_by(User.created_at.asc())).all()
     return [
         UserOut(
@@ -85,7 +86,8 @@ async def list_users(db: DbDep) -> list[UserOut]:
     dependencies=[Depends(require(Permission.ADMIN_USERS))],
     summary="Create an API key for a user (admin). Secret shown once.",
 )
-async def create_api_key(body: CreateApiKeyRequest, db: DbDep, request: Request) -> ApiKeyCreated:
+@committing
+def create_api_key(body: CreateApiKeyRequest, db: DbDep, request: Request) -> ApiKeyCreated:
     security = request.app.state.security
     user = db.get(User, body.user_id)
     if user is None:
@@ -97,7 +99,7 @@ async def create_api_key(body: CreateApiKeyRequest, db: DbDep, request: Request)
 
 
 @router.get("/auth/api-keys", response_model=list[ApiKeyOut])
-async def list_api_keys(db: DbDep, principal: PrincipalDep) -> list[ApiKeyOut]:
+def list_api_keys(db: DbDep, principal: PrincipalDep) -> list[ApiKeyOut]:
     stmt = select(ApiKey).where(ApiKey.user_id == principal.user_id).order_by(
         ApiKey.created_at.desc()
     )
@@ -112,7 +114,8 @@ async def list_api_keys(db: DbDep, principal: PrincipalDep) -> list[ApiKeyOut]:
 
 
 @router.delete("/auth/api-keys/{key_id}", status_code=204)
-async def revoke_api_key(
+@committing
+def revoke_api_key(
     key_id: str, db: DbDep, principal: PrincipalDep, request: Request
 ) -> None:
     security = request.app.state.security
@@ -137,7 +140,8 @@ async def revoke_api_key(
     status_code=201,
     summary="Issue a session token for interactive clients (authenticated via API key).",
 )
-async def create_session(db: DbDep, principal: PrincipalDep, request: Request) -> SessionCreated:
+@committing
+def create_session(db: DbDep, principal: PrincipalDep, request: Request) -> SessionCreated:
     if principal.via != "api_key":
         raise ForbiddenError("sessions can only be issued against api-key credentials")
     security = request.app.state.security
@@ -148,7 +152,7 @@ async def create_session(db: DbDep, principal: PrincipalDep, request: Request) -
 
 
 @router.get("/auth/sessions", response_model=list[SessionOut])
-async def list_sessions(db: DbDep, principal: PrincipalDep, request: Request) -> list[SessionOut]:
+def list_sessions(db: DbDep, principal: PrincipalDep, request: Request) -> list[SessionOut]:
     security = request.app.state.security
     rows = security.list_sessions(db, user_id=principal.user_id)
     return [
@@ -161,7 +165,8 @@ async def list_sessions(db: DbDep, principal: PrincipalDep, request: Request) ->
 
 
 @router.delete("/auth/sessions/{session_id}", status_code=204)
-async def revoke_session(
+@committing
+def revoke_session(
     session_id: str, db: DbDep, principal: PrincipalDep, request: Request
 ) -> None:
     security = request.app.state.security

@@ -41,6 +41,7 @@ from datetime import timedelta
 from typing import TYPE_CHECKING, Any
 
 from sqlalchemy import select, update
+from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
 from ..common import new_id, new_trace_id, utcnow
@@ -68,7 +69,13 @@ def enqueue(
     idempotency_key: str | None = None,
     max_attempts: int = 3,
 ) -> MissionJob:
-    """Create (or return the existing) queued job. Caller commits."""
+    """Create (or return the existing) queued job. Caller commits.
+
+    Idempotency is enforced by a per-user UNIQUE constraint; two
+    concurrent enqueues with the same key race past the SELECT, and the
+    loser of the INSERT race recovers by re-reading the winner's row
+    instead of surfacing an IntegrityError.
+    """
     if idempotency_key:
         existing = session.scalar(
             select(MissionJob).where(
@@ -99,7 +106,23 @@ def enqueue(
         created_at=utcnow(),
     )
     session.add(job)
-    session.flush()
+    try:
+        session.flush()
+    except IntegrityError:
+        # Lost the INSERT race for this (user, idempotency_key): the
+        # winner's row is what idempotency means - return it.
+        if idempotency_key is None:
+            raise
+        session.rollback()
+        winner = session.scalar(
+            select(MissionJob).where(
+                MissionJob.user_id == user_id,
+                MissionJob.idempotency_key == idempotency_key,
+            )
+        )
+        if winner is None:
+            raise
+        return winner
     return job
 
 

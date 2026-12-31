@@ -8,7 +8,7 @@ from sqlalchemy import select
 from ...db.models import AuditEvent, Notification
 from ...errors import NotFoundError
 from ...security.permissions import Permission
-from ..deps import DbDep, PrincipalDep, require
+from ..deps import DbDep, PrincipalDep, committing, require
 from ..schemas import AuditEventOut, EventOut, ListEnvelope, NotificationOut
 
 router = APIRouter(prefix="/api/v1", tags=["telemetry"])
@@ -25,7 +25,7 @@ router = APIRouter(prefix="/api/v1", tags=["telemetry"])
     dependencies=[Depends(require(Permission.EVENTS_READ))],
     summary="Recent platform events (admin/service only).",
 )
-async def list_events(
+def list_events(
     request: Request,
     limit: int = Query(default=50, ge=1, le=500),
     offset: int = Query(default=0, ge=0),
@@ -55,7 +55,7 @@ async def list_events(
     response_model=ListEnvelope,
     dependencies=[Depends(require(Permission.ADMIN_AUDIT))],
 )
-async def list_audit_events(
+def list_audit_events(
     db: DbDep,
     limit: int = Query(default=100, ge=1, le=500),
     offset: int = Query(default=0, ge=0),
@@ -88,7 +88,7 @@ async def list_audit_events(
     response_model=ListEnvelope,
     dependencies=[Depends(require(Permission.NOTIFICATIONS_READ))],
 )
-async def list_notifications(
+def list_notifications(
     db: DbDep,
     principal: PrincipalDep,
     limit: int = Query(default=50, ge=1, le=200),
@@ -117,7 +117,8 @@ async def list_notifications(
     status_code=204,
     dependencies=[Depends(require(Permission.NOTIFICATIONS_WRITE))],
 )
-async def mark_notification_read(
+@committing
+def mark_notification_read(
     notification_id: str, db: DbDep, principal: PrincipalDep
 ) -> None:
     from ...common import utcnow

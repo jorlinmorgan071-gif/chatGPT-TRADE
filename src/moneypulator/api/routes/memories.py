@@ -7,7 +7,7 @@ from fastapi.responses import JSONResponse
 
 from ...memory.service import MemoryService
 from ...security.permissions import Permission
-from ..deps import DbDep, PrincipalDep, require
+from ..deps import DbDep, PrincipalDep, committing, require
 from ..schemas import ListEnvelope, MemoryOut, SaveMemoryRequest, UpdateMemoryRequest
 
 router = APIRouter(
@@ -18,7 +18,8 @@ router = APIRouter(
 
 
 @router.post("", response_model=MemoryOut, status_code=201)
-async def save_memory(
+@committing
+def save_memory(
     body: SaveMemoryRequest, db: DbDep, principal: PrincipalDep
 ) -> MemoryOut:
     _require_write(principal)
@@ -36,7 +37,7 @@ async def save_memory(
 
 
 @router.get("", response_model=ListEnvelope)
-async def search_memories(
+def search_memories(
     db: DbDep,
     principal: PrincipalDep,
     q: str | None = Query(default=None, max_length=255),
@@ -53,7 +54,7 @@ async def search_memories(
 
 
 @router.get("/export", summary="Export the caller's full memory store as JSON")
-async def export_memories(db: DbDep, principal: PrincipalDep) -> JSONResponse:
+def export_memories(db: DbDep, principal: PrincipalDep) -> JSONResponse:
     rows = MemoryService().export_memories(db, user_id=principal.user_id)
     return JSONResponse(
         {
@@ -65,13 +66,14 @@ async def export_memories(db: DbDep, principal: PrincipalDep) -> JSONResponse:
 
 
 @router.get("/{memory_id}", response_model=MemoryOut)
-async def get_memory(memory_id: str, db: DbDep, principal: PrincipalDep) -> MemoryOut:
+def get_memory(memory_id: str, db: DbDep, principal: PrincipalDep) -> MemoryOut:
     memory = MemoryService().get_memory(db, user_id=principal.user_id, memory_id=memory_id)
     return _out(memory)
 
 
 @router.patch("/{memory_id}", response_model=MemoryOut, summary="Correct a memory")
-async def update_memory(
+@committing
+def update_memory(
     memory_id: str,
     body: UpdateMemoryRequest,
     db: DbDep,
@@ -92,7 +94,8 @@ async def update_memory(
 
 
 @router.delete("/{memory_id}", status_code=204)
-async def delete_memory(memory_id: str, db: DbDep, principal: PrincipalDep) -> None:
+@committing
+def delete_memory(memory_id: str, db: DbDep, principal: PrincipalDep) -> None:
     _require_write(principal)
     MemoryService().delete_memory(db, user_id=principal.user_id, memory_id=memory_id)
 

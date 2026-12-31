@@ -50,6 +50,11 @@ ignore = [
 [tool.pytest.ini_options]
 testpaths = ["tests"]
 addopts = "-q"
+filterwarnings = [
+  # uvicorn (in-process, concurrency tests) pulls websockets.legacy; not our code.
+  "ignore::DeprecationWarning:websockets.legacy",
+  "ignore::DeprecationWarning:uvicorn.protocols.websockets.websockets_impl",
+]
 markers = [
     "live: hits a real external provider; opt-in via MONEYPULATOR_LIVE_TESTS=1 (never part of the default gate)",
 ]

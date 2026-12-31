@@ -16,13 +16,13 @@ router = APIRouter(
 
 
 @router.get("", response_model=list[AgentOut])
-async def list_agents(request: Request) -> list[AgentOut]:
+def list_agents(request: Request) -> list[AgentOut]:
     registry = request.app.state.agents
     return [_out(a.descriptor()) for a in registry.list_agents()]
 
 
 @router.get("/{agent_id}", response_model=AgentOut)
-async def get_agent(agent_id: str, request: Request) -> AgentOut:
+def get_agent(agent_id: str, request: Request) -> AgentOut:
     registry = request.app.state.agents
     agent = registry.get(agent_id)
     return _out(agent.descriptor())
@@ -34,7 +34,7 @@ async def get_agent(agent_id: str, request: Request) -> AgentOut:
     summary="Register an agent descriptor (no execution client: status will be 'unavailable').",
     dependencies=[Depends(require(Permission.AGENTS_WRITE))],
 )
-async def register_agent(body: RegisterAgentRequest, request: Request) -> AgentOut:
+def register_agent(body: RegisterAgentRequest, request: Request) -> AgentOut:
     registry = request.app.state.agents
     agent = registry.register(body)
     return _out(agent.descriptor())
@@ -45,7 +45,7 @@ async def register_agent(body: RegisterAgentRequest, request: Request) -> AgentO
     status_code=204,
     dependencies=[Depends(require(Permission.AGENTS_WRITE))],
 )
-async def deregister_agent(agent_id: str, request: Request) -> None:
+def deregister_agent(agent_id: str, request: Request) -> None:
     request.app.state.agents.deregister(agent_id)
 
 
@@ -54,7 +54,7 @@ async def deregister_agent(agent_id: str, request: Request) -> None:
     status_code=204,
     summary="Signal agent liveness; stale heartbeats degrade status.",
 )
-async def heartbeat(agent_id: str, request: Request, principal: PrincipalDep, db: DbDep) -> None:
+def heartbeat(agent_id: str, request: Request, principal: PrincipalDep, db: DbDep) -> None:
     request.app.state.agents.heartbeat(agent_id)
 
 

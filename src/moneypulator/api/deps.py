@@ -1,19 +1,41 @@
-"""FastAPI dependencies: DB session, authentication, permission enforcement."""
+"""FastAPI dependencies: DB session, authentication, permission enforcement.
+
+Concurrency contract (Mission 04 priority-zero fix):
+
+- Every route handler is a SYNC ``def``: FastAPI executes it in the anyio
+  threadpool, so synchronous database work - including SQLite lock waits -
+  never runs on the asyncio event loop.
+- Write routes use the :func:`committing` decorator: the request
+  transaction is committed at the end of the route body, INSIDE the
+  threadpool and BEFORE FastAPI serializes and transmits the response.
+  The SQLite write lock is therefore released before response send.
+  (Plain dependency-teardown commits run only after the response has
+  been fully sent - measured and confirmed - which held the write lock
+  across transmission and deadlocked concurrent writers.)
+- ``get_db`` teardown remains as a safety net: commit-if-dirty on the
+  success path (a no-op after an explicit committing-commit), rollback
+  on any exception path.
+"""
 
 from __future__ import annotations
 
-from collections.abc import Generator
-from typing import Annotated
+import functools
+from collections.abc import Callable, Generator
+from typing import Annotated, TypeVar
 
 from fastapi import Depends, Request
 from sqlalchemy.orm import Session
 
 from ..errors import ForbiddenError, UnauthenticatedError
 from ..events.ambient import clear_ambient_session, set_ambient_session
-from ..logging import request_id_var
+from ..logging import get_logger, request_id_var
 from ..security import audit
 from ..security.auth import Principal
 from ..security.permissions import Permission
+
+log = get_logger("moneypulator.api.deps")
+
+T = TypeVar("T")
 
 
 def get_settings_dep(request: Request):
@@ -21,13 +43,7 @@ def get_settings_dep(request: Request):
 
 
 def get_db(request: Request) -> Generator[Session, None, None]:
-    """One session per request; commit on success, rollback on error.
-
-    The session is bound as the ambient session so event subscribers join
-    this exact transaction (see events/ambient.py). FastAPI resumes sync
-    generator dependencies across context boundaries, so we set/clear the
-    variable directly instead of resetting a context token.
-    """
+    """One session per request; teardown = safety net (commit/rollback)."""
     session: Session = request.app.state.session_factory()
     set_ambient_session(session)
     try:
@@ -42,6 +58,29 @@ def get_db(request: Request) -> Generator[Session, None, None]:
 
 
 DbDep = Annotated[Session, Depends(get_db)]
+
+
+def committing[T](func: Callable[..., T]) -> Callable[..., T]:
+    """Commit the request transaction before the response is transmitted.
+
+    Wraps a WRITE route handler: on success the session (injected as the
+    ``db`` keyword argument) commits at the end of the route body, so the
+    SQLite write lock is released before FastAPI builds/sends the
+    response. On any exception nothing is committed here - the raiser
+    owns the transaction (routes that need failure evidence committed
+    do so explicitly before re-raising) and ``get_db`` rolls back.
+
+    Must decorate a handler whose signature declares ``db: DbDep``; the
+    signature is preserved for FastAPI's dependency analysis.
+    """
+
+    @functools.wraps(func)
+    def wrapper(*args: object, db: Session, **kwargs: object) -> T:
+        result = func(*args, db=db, **kwargs)
+        db.commit()
+        return result
+
+    return wrapper
 
 
 def get_principal(request: Request, db: DbDep) -> Principal:

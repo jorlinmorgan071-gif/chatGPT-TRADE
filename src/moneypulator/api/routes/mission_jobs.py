@@ -19,7 +19,7 @@ from ...db.models import Mission, MissionJob
 from ...errors import NotFoundError
 from ...security.permissions import Permission
 from ...worker import queue
-from ..deps import DbDep, PrincipalDep, require
+from ..deps import DbDep, PrincipalDep, committing, require
 
 router = APIRouter(
     prefix="/api/v1/mission-jobs",
@@ -55,7 +55,8 @@ class MissionJobOut(BaseModel):
 
 @router.post("", response_model=MissionJobOut, status_code=202,
              summary="Enqueue a long-running mission (non-blocking).")
-async def enqueue_job(
+@committing
+def enqueue_job(
     body: EnqueueMissionJobRequest,
     request: Request,
     db: DbDep,
@@ -79,7 +80,7 @@ async def enqueue_job(
 
 
 @router.get("", response_model=dict)
-async def list_jobs(
+def list_jobs(
     db: DbDep,
     principal: PrincipalDep,
     limit: int = Query(default=50, ge=1, le=200),
@@ -102,7 +103,7 @@ async def list_jobs(
 
 @router.get("/{job_id}", response_model=MissionJobOut,
             summary="Poll a job; includes the linked mission when executed.")
-async def get_job(
+def get_job(
     job_id: str, db: DbDep, principal: PrincipalDep
 ) -> MissionJobOut:
     job = _own_job(db, job_id, principal.user_id)
@@ -122,7 +123,8 @@ async def get_job(
 
 @router.post("/{job_id}/cancel", response_model=MissionJobOut,
              summary="Cancel a queued job (running jobs cannot be cancelled).")
-async def cancel_job(
+@committing
+def cancel_job(
     job_id: str, db: DbDep, principal: PrincipalDep
 ) -> MissionJobOut:
     job = queue.cancel(db, job_id=job_id, user_id=principal.user_id)
