@@ -1,7 +1,8 @@
 /**
- * AI contracts — typed against Lin's actual Mission 04/05 source
+ * AI contracts — typed against Lin's actual source
  * (src/moneypulator/api/routes/ai.py + ai/contracts.py + ai/router.py,
- * branch agent/lin-platform @ 29959cd; verified read-only before typing).
+ * branch agent/lin-platform @ 99cf7e1 — the v1.1 five-state governance
+ * roster, verified read-only before typing; earlier shapes remain valid).
  *
  * Honesty rules mirrored from the backend:
  * - `free_tier` is a hard routing gate; the UI never offers a paid model.
@@ -22,6 +23,21 @@ export type ModelCapability =
   | "long_context"
   | "coding";
 
+/**
+ * Five-state governance (Lin 99cf7e1, Mission 06 workstream 3):
+ * - configured   in the roster (presence is never proof of health)
+ * - verified_free free-tier AND recorded verification evidence
+ * - reachable    provider operational AND circuit closed
+ * - degraded     provider operational but circuit open
+ * - unavailable  provider down (or unconfigured)
+ */
+export type GovernanceState =
+  | "reachable"
+  | "degraded"
+  | "unavailable"
+  | "unconfigured"
+  | string;
+
 export interface AIModel {
   model_id: string;
   provider: string;
@@ -35,6 +51,30 @@ export interface AIModel {
   notes: string;
   provider_status: "operational" | "unconfigured" | "unavailable" | "degraded" | string;
   routing_eligible: boolean;
+  /** v1.1 governance fields (99cf7e1, additive — absent on older builds). */
+  verified_at?: string | null;
+  observed_quota?: string | null;
+  /** True when the free-tier verification evidence is older than the
+   *  platform's staleness window (the platform's own flag, not a guess). */
+  stale?: boolean;
+  circuit_state?: "open" | "closed" | string;
+  last_error_code?: string | null;
+  last_success_at?: string | null;
+  verified_free?: boolean;
+  governance_state?: GovernanceState;
+}
+
+/**
+ * The model's LIVE routability, exactly as the backend's router decides it
+ * (ai/router.py _eligible @ 99cf7e1): free_tier AND provider operational
+ * AND circuit closed — which is precisely governance_state "reachable" on
+ * v1.1 rosters. Falls back to the provider_status-only view on older
+ * builds (pre-governance rosters had no circuit visibility).
+ */
+export function modelRoutingState(m: AIModel): GovernanceState {
+  if (typeof m.governance_state === "string") return m.governance_state;
+  // Legacy shape: no circuit information was exposed.
+  return m.provider_status === "operational" ? "reachable" : m.provider_status;
 }
 
 // --------------------------------------------------------------------- //

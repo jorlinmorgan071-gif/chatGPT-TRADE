@@ -30,9 +30,11 @@ vi.mock("@/api/endpoints", () => ({
   missionJobs: { list: vi.fn(), get: vi.fn(), enqueue: vi.fn(), cancel: vi.fn() },
 }));
 
-vi.mock("@/api/ai", () => ({
-  ai: { models: vi.fn(), turns: vi.fn(), agentTurn: vi.fn() },
-}));
+vi.mock("@/api/ai", async (importOriginal) => {
+  // modelRoutingState is a pure contract function — keep the real one.
+  const actual = await importOriginal<typeof import("@/api/ai")>();
+  return { ...actual, ai: { models: vi.fn(), turns: vi.fn(), agentTurn: vi.fn() } };
+});
 
 import {
   agents,

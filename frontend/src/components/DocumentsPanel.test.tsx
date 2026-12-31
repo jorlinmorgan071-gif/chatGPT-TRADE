@@ -20,9 +20,11 @@ vi.mock("@/api/files", () => ({
   chartTools: { parse: vi.fn(), analyze: vi.fn() },
 }));
 
-vi.mock("@/api/ai", () => ({
-  ai: { models: vi.fn(), turns: vi.fn(), agentTurn: vi.fn() },
-}));
+vi.mock("@/api/ai", async (importOriginal) => {
+  // modelRoutingState is a pure contract function — keep the real one.
+  const actual = await importOriginal<typeof import("@/api/ai")>();
+  return { ...actual, ai: { models: vi.fn(), turns: vi.fn(), agentTurn: vi.fn() } };
+});
 
 vi.mock("@/api/endpoints", () => ({
   tools: { list: vi.fn(), invoke: vi.fn() },

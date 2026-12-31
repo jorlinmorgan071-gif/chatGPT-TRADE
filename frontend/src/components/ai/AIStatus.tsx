@@ -5,7 +5,9 @@
  * disagree about AI availability, so the roster is loaded exactly once per
  * mount by this provider and consumed via context. Honesty rules mirror the
  * backend: `free_tier` is a hard gate (paid models are never eligible) and
- * provider_status is the platform's own live state, never assumed.
+ * the LIVE routability is the platform's own five-state governance view
+ * (reachable = provider operational AND circuit closed — exactly what the
+ * backend router requires before routing a turn, 99cf7e1).
  */
 import {
   createContext,
@@ -15,13 +17,17 @@ import {
   useState,
   type ReactNode,
 } from "react";
-import { ai, type AIModel } from "@/api/ai";
+import { ai, modelRoutingState, type AIModel } from "@/api/ai";
 
 export interface AIStatus {
   models: AIModel[] | null;
   error: string | null;
   usable: AIModel[];
   aiAvailable: boolean;
+  /** Free models that are configured but NOT routable right now (degraded,
+   *  unavailable, unconfigured) — for the honest "blocked" message, which
+   *  is distinct from "no free model exists" and from "unknown". */
+  blockedFree: AIModel[];
 }
 
 const AIStatusContext = createContext<AIStatus | null>(null);
@@ -46,14 +52,17 @@ export function AIStatusProvider({ children }: { children: ReactNode }) {
     };
   }, []);
 
-  const usable = useMemo(
-    () => (models ?? []).filter((m) => m.free_tier && m.provider_status === "operational"),
-    [models],
-  );
+  const { usable, blockedFree } = useMemo(() => {
+    const free = (models ?? []).filter((m) => m.free_tier);
+    return {
+      usable: free.filter((m) => modelRoutingState(m) === "reachable"),
+      blockedFree: free.filter((m) => modelRoutingState(m) !== "reachable"),
+    };
+  }, [models]);
 
   const value = useMemo(
-    () => ({ models, error, usable, aiAvailable: usable.length > 0 }),
-    [models, error, usable],
+    () => ({ models, error, usable, aiAvailable: usable.length > 0, blockedFree }),
+    [models, error, usable, blockedFree],
   );
 
   return <AIStatusContext.Provider value={value}>{children}</AIStatusContext.Provider>;

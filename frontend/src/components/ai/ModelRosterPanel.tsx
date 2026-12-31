@@ -1,18 +1,30 @@
 /**
  * ModelRosterPanel + TurnRecordsPanel — verified model roster from
- * GET /api/v1/ai/models and recent turn provenance from GET /api/v1/ai/turns.
+ * GET /api/v1/ai/models and recent turn provenance from GET /ai/turns.
  *
  * Honesty: only what the platform reports. Paid models are never offered as
- * fallback (the backend's free_tier gate is mirrored here); when every
- * eligible free model is down, the panel says AI is unavailable.
+ * fallback (the backend's free_tier gate is mirrored here); the five-state
+ * governance view (Lin 99cf7e1) renders each model's LIVE routability —
+ * reachable / degraded (circuit open) / unavailable / unconfigured — plus
+ * free-tier verification evidence, exactly as the platform records it.
  */
 import { useEffect, useState } from "react";
-import { ai, type AITurnRecord } from "@/api/ai";
+import { ai, modelRoutingState, type AITurnRecord } from "@/api/ai";
 import { StatusChip } from "@/components/ui";
 import { useAIStatus } from "./AIStatus";
 
+/** Governance chip title — what each state actually means (platform terms). */
+const GOVERNANCE_TITLES: Record<string, string> = {
+  reachable:
+    "Provider operational AND circuit closed — the backend router will route to this model.",
+  degraded:
+    "Provider operational but the circuit breaker is OPEN — the backend router skips it until the cooldown passes.",
+  unavailable: "The provider is down — the backend router skips it.",
+  unconfigured: "The provider is not configured on this platform build.",
+};
+
 export function ModelRosterPanel() {
-  const { models, error, usable } = useAIStatus();
+  const { models, error, usable, blockedFree } = useAIStatus();
 
   return (
     <div className="agents-panel" aria-label="AI model roster">
@@ -30,26 +42,59 @@ export function ModelRosterPanel() {
       {models !== null && models.length > 0 ? (
         <>
           <ul className="agent-list">
-            {models.map((m) => (
-              <li key={`${m.provider}/${m.model_id}`} className="agent-row">
-                <span className="agent-name mono">{m.model_id}</span>
-                <StatusChip status={m.provider_status} />
-                <span className="faint">{m.provider}</span>
-                {m.capabilities.map((c) => (
-                  <span key={c} className="tag">{c}</span>
-                ))}
-                {m.free_tier ? null : (
-                  <span className="chip chip-faint" title="Never used: paid models are excluded by the platform's routing gate.">
-                    paid — excluded
-                  </span>
-                )}
-              </li>
-            ))}
+            {models.map((m) => {
+              const state = modelRoutingState(m);
+              return (
+                <li
+                  key={`${m.provider}/${m.model_id}`}
+                  className="agent-row"
+                  title={GOVERNANCE_TITLES[state] ?? undefined}
+                >
+                  <span className="agent-name mono">{m.model_id}</span>
+                  <StatusChip status={state} />
+                  {m.circuit_state === "open" ? (
+                    <span className="chip chip-warn" title={GOVERNANCE_TITLES.degraded}>
+                      circuit open
+                    </span>
+                  ) : null}
+                  {m.free_tier ? (
+                    m.verified_free === false ? (
+                      <span
+                        className="chip chip-faint"
+                        title="In the free tier but the platform has no recorded verification evidence for it yet."
+                      >
+                        free · unverified
+                      </span>
+                    ) : m.stale ? (
+                      <span
+                        className="chip chip-warn"
+                        title="The platform's free-tier verification evidence is older than its staleness window."
+                      >
+                        free · stale evidence
+                      </span>
+                    ) : null
+                  ) : (
+                    <span
+                      className="chip chip-faint"
+                      title="Never used: paid models are excluded by the platform's routing gate."
+                    >
+                      paid — excluded
+                    </span>
+                  )}
+                  <span className="faint">{m.provider}</span>
+                  {m.capabilities.map((c) => (
+                    <span key={c} className="tag">{c}</span>
+                  ))}
+                </li>
+              );
+            })}
           </ul>
           {usable.length === 0 ? (
             <p className="faint" style={{ marginTop: "var(--space-2)" }}>
-              AI replies are unavailable right now: no eligible free model is
-              healthy. Paid models are never used as a fallback.
+              {blockedFree.length > 0
+                ? `AI replies are blocked right now: ${blockedFree.length} free model${blockedFree.length === 1 ? "" : "s"} configured, none currently reachable (provider down or circuit open). This is the platform's own live state.`
+                : "AI replies are unavailable right now: no eligible free model is configured."}{" "}
+              Paid models are never used as a fallback.
             </p>
           ) : null}
         </>

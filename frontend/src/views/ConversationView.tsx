@@ -152,7 +152,7 @@ function ConversationViewInner() {
   // Background (worker-executed) jobs started from this conversation.
   const [background, setBackground] = useState(false);
   // AI turn state (real agent-turn API; one in flight at a time).
-  const { aiAvailable, error: rosterError } = useAIStatus();
+  const { aiAvailable, error: rosterError, blockedFree } = useAIStatus();
   const [aiRunning, setAiRunning] = useState(false);
   // §6 evidence comparison: up to two strategy runs, side by side.
   const [comparePool, setComparePool] = useState<
@@ -614,7 +614,7 @@ function ConversationViewInner() {
                       title="Empty thread"
                       hint="Write a note, or switch to Math / Strategy mode to run deterministic research."
                     />
-                    {!aiAvailable ? <InferenceNotice rosterUnreachable={rosterError != null} /> : null}
+                    {!aiAvailable ? <InferenceNotice rosterUnreachable={rosterError != null} freeModelsBlocked={blockedFree.length} /> : null}
                   </div>
                 ) : (
                   <>
@@ -994,7 +994,7 @@ function ConversationViewInner() {
                   ) : null}
                 </div>
                 <p className="composer-note" style={{ display: "flex", gap: "var(--space-3)", alignItems: "center", flexWrap: "wrap" }}>
-                  {!aiAvailable ? <InferenceNotice compact rosterUnreachable={rosterError != null} /> : null}
+                  {!aiAvailable ? <InferenceNotice compact rosterUnreachable={rosterError != null} freeModelsBlocked={blockedFree.length} /> : null}
                   <span>
                   {mode === "note"
                     ? "Notes are saved to your history via the platform API."

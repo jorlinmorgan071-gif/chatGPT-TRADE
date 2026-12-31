@@ -46,9 +46,11 @@ vi.mock("@/api/endpoints", () => ({
   missionJobs: { list: vi.fn(), get: vi.fn(), enqueue: vi.fn(), cancel: vi.fn() },
 }));
 
-vi.mock("@/api/ai", () => ({
-  ai: { models: vi.fn(), turns: vi.fn(), agentTurn: vi.fn() },
-}));
+vi.mock("@/api/ai", async (importOriginal) => {
+  // modelRoutingState is a pure contract function — keep the real one.
+  const actual = await importOriginal<typeof import("@/api/ai")>();
+  return { ...actual, ai: { models: vi.fn(), turns: vi.fn(), agentTurn: vi.fn() } };
+});
 
 import {
   agents,
@@ -429,18 +431,78 @@ describe("ConversationView multi-agent surface", () => {
     expect(screen.getByText("paid — excluded")).toBeInTheDocument();
   });
 
-  it("shows the honest AI-unavailable state when no free model is eligible", async () => {
+  it("shows the honest AI-unavailable state when no free model is configured at all", async () => {
     vi.mocked(aiApi.models).mockResolvedValue([
       paidModel(), // operational but paid — never a fallback
-      freeModel({ provider_status: "unavailable" }), // free but down
     ]);
     renderWithProviders(<ConversationView />);
     await waitFor(() => expect(screen.getAllByText("EURUSD research").length).toBeGreaterThan(0));
     expect(screen.getAllByText(/AI replies are unavailable right now/i).length).toBeGreaterThan(0);
+    expect(screen.getByText(/no eligible free model is configured/i)).toBeInTheDocument();
     expect(screen.getByText(/never falls back to a paid model/i)).toBeInTheDocument();
     expect(screen.getByText("AI replies: unavailable")).toBeInTheDocument();
     expect(screen.getByRole("button", { name: "✦ Ask AI" })).toBeDisabled();
     expect(screen.getByText("paid — excluded")).toBeInTheDocument();
+  });
+
+  it("distinguishes BLOCKED (free models configured, none reachable) from unavailable — v1.1 governance", async () => {
+    vi.mocked(aiApi.models).mockResolvedValue([
+      paidModel(), // never a fallback
+      // v1.1 five-state roster (Lin 99cf7e1): provider operational but the
+      // circuit breaker is OPEN — the backend router skips it, and so does
+      // the UI's eligibility (never just provider_status).
+      freeModel({
+        governance_state: "degraded",
+        circuit_state: "open",
+        provider_status: "operational",
+        verified_free: true,
+      }),
+    ]);
+    renderWithProviders(<ConversationView />);
+    await waitFor(() => expect(screen.getAllByText("EURUSD research").length).toBeGreaterThan(0));
+    expect(screen.getAllByText(/AI replies are blocked right now/i).length).toBeGreaterThan(0);
+    expect(
+      screen.getAllByText(/1 free model configured, none currently reachable/i).length,
+    ).toBeGreaterThan(0);
+    expect(screen.getByText("AI replies: blocked")).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "✦ Ask AI" })).toBeDisabled();
+    // The roster's governance view: circuit-open chip on the model row.
+    expect(screen.getByText("circuit open")).toBeInTheDocument();
+    expect(screen.getAllByText(/the platform's own live governance state/i).length).toBeGreaterThan(0);
+  });
+
+  it("legacy rosters (no governance fields) fall back to provider_status — never guess a circuit", async () => {
+    vi.mocked(aiApi.models).mockResolvedValue([
+      freeModel({ provider_status: "unavailable" }), // pre-v1.1 shape, free but down
+    ]);
+    renderWithProviders(<ConversationView />);
+    await waitFor(() => expect(screen.getAllByText("EURUSD research").length).toBeGreaterThan(0));
+    expect(screen.getAllByText(/AI replies are blocked right now/i).length).toBeGreaterThan(0);
+    expect(screen.getByText("AI replies: blocked")).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "✦ Ask AI" })).toBeDisabled();
+  });
+
+  it("a v1.1 reachable free model enables the real flow even when others are degraded", async () => {
+    vi.mocked(aiApi.models).mockResolvedValue([
+      freeModel({
+        model_id: "glm-degraded",
+        governance_state: "degraded",
+        circuit_state: "open",
+        provider_status: "operational",
+      }),
+      freeModel({
+        model_id: "glm-healthy",
+        governance_state: "reachable",
+        circuit_state: "closed",
+        provider_status: "operational",
+      }),
+    ]);
+    renderWithProviders(<ConversationView />);
+    await waitFor(() => expect(screen.getAllByText("EURUSD research").length).toBeGreaterThan(0));
+    expect(screen.getByRole("button", { name: "✦ Ask AI" })).toBeEnabled();
+    expect(screen.queryByText(/AI replies: (blocked|unavailable)/i)).not.toBeInTheDocument();
+    // Roster shows both governance states, paid exclusion not triggered.
+    expect(screen.getByText("circuit open")).toBeInTheDocument();
   });
 
   it("treats a roster error as UNKNOWN availability — distinguished from an empty roster, never guessed", async () => {
