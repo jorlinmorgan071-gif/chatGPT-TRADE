@@ -59,6 +59,55 @@ def auth(user: dict) -> dict:
     return {"Authorization": f"Bearer {user['token']}"}
 
 
+# --------------------------------------------------------------------------- #
+# Zhimski trading-intelligence fixtures (deterministic contract metadata)
+# --------------------------------------------------------------------------- #
+
+
+def eurusd_spec(**overrides) -> dict:
+    """Explicit EURUSD contract (nothing assumed; every field stated)."""
+    spec = {
+        "symbol": "EURUSD",
+        "asset_class": "forex",
+        "base": "EUR",
+        "quote": "USD",
+        "contract_size": "100000",
+        "tick_size": "0.00001",
+        "pip_size": "0.0001",
+        "lot_step": "0.01",
+        "min_volume": "0.01",
+        "max_volume": "100",
+        "price_precision": 5,
+        "volume_precision": 2,
+        "account_currency": "USD",
+        "quote_to_account_rate": None,
+    }
+    spec.update(overrides)
+    return spec
+
+
+def usdjpy_spec(**overrides) -> dict:
+    """Explicit USDJPY contract with a JPY->USD conversion rate."""
+    spec = {
+        "symbol": "USDJPY",
+        "asset_class": "forex",
+        "base": "USD",
+        "quote": "JPY",
+        "contract_size": "100000",
+        "tick_size": "0.001",
+        "pip_size": "0.01",
+        "lot_step": "0.01",
+        "min_volume": "0.01",
+        "max_volume": "100",
+        "price_precision": 3,
+        "volume_precision": 2,
+        "account_currency": "USD",
+        "quote_to_account_rate": "0.006451612903225806",  # 1/155 JPY->USD
+    }
+    spec.update(overrides)
+    return spec
+
+
 @pytest.fixture()
 def admin(app):
     return make_user(app, "test_admin", role="admin")
