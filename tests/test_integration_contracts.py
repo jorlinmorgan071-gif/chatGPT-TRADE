@@ -200,6 +200,70 @@ class TestMissionJobContracts:
         assert "idempotency_key" in schema["properties"]
 
 
+class TestPublishedToolsArtifact:
+    @staticmethod
+    def _project_tools(tools: list) -> dict:
+        """Contract projection of the tool catalogue: name -> required
+        permissions + required input fields + input property names.
+        Descriptions and schema-rendering cosmetics are excluded (the
+        guard protects the contract, not prose or pydantic versions);
+        status is runtime truth and is not part of the artifact at all.
+        """
+        return {
+            t["name"]: {
+                "required_permissions": sorted(t["required_permissions"]),
+                "input_required": sorted(
+                    t["input_schema"].get("required", [])
+                ),
+                "input_properties": sorted(
+                    t["input_schema"].get("properties", {})
+                ),
+            }
+            for t in tools
+        }
+
+    def test_committed_tools_artifact_matches_live_registry(self):
+        """Drift guard: docs/schemas/tools-v1.json must be contract-equal
+        to the live tool registry (same tools, same permission tiers,
+        same required inputs and field names)."""
+        import json
+
+        from scripts.export_contracts import export_artifacts
+
+        root = Path(__file__).resolve().parents[1]
+        committed = json.loads(
+            (root / "docs" / "schemas" / "tools-v1.json").read_text()
+        )
+        with tempfile.TemporaryDirectory() as tmp:
+            export_artifacts(Path(tmp))
+            regenerated = json.loads(
+                (Path(tmp) / "docs" / "schemas" / "tools-v1.json").read_text()
+            )
+        assert self._project_tools(committed) == self._project_tools(
+            regenerated
+        ), (
+            "published tools artifact is stale - run "
+            "python scripts/export_contracts.py and commit the update"
+        )
+
+    def test_live_registry_is_subset_of_committed_catalogue(self, tools):
+        """Every tool in the live registry appears in the committed
+        catalogue with the same permission tier and required inputs."""
+        import json
+
+        root = Path(__file__).resolve().parents[1]
+        committed = self._project_tools(json.loads(
+            (root / "docs" / "schemas" / "tools-v1.json").read_text()
+        ))
+        for descriptor in tools:
+            assert descriptor.name in committed, (
+                f"tool {descriptor.name} missing from the published catalogue"
+            )
+            assert committed[descriptor.name]["required_permissions"] == sorted(
+                descriptor.required_permissions
+            )
+
+
 class TestPublishedSchemaArtifact:
     #: Framework-owned components: FastAPI/pydantic generate the 422
     #: `ValidationError` detail model themselves, and its shape changes

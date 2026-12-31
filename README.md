@@ -122,6 +122,8 @@ Full map: `docs/folder-structure.md`.
 
 ## Documentation
 
+- Canonical API & tool contract catalogue: `docs/contract-catalogue.md` (machine artifacts under `docs/schemas/`)
+
 - [Architecture overview](docs/architecture.md)
 - [Database schema](docs/database-schema.md)
 - [Agent interface contract](docs/agent-contract.md)

@@ -1,9 +1,12 @@
 # Integration Contracts — versioned API and tool surface
 
 **Contract owner:** Lin (platform principal), `agent/lin-platform`
-**Schema artifact:** `docs/schemas/openapi-v1.json` — regenerate with
-`python scripts/export_openapi.py`; `tests/test_integration_contracts.py`
-fails CI if the committed artifact drifts from the live app.
+**Canonical catalogue:** `docs/contract-catalogue.md` (per-contract
+method, auth scope, schema, error semantics, version and owner).
+**Schema artifacts:** `docs/schemas/openapi-v1.json` (HTTP) +
+`docs/schemas/tools-v1.json` (tools) — regenerate with
+`python scripts/export_contracts.py`; `tests/test_integration_contracts.py`
+fails CI if a committed artifact drifts from the live app.
 **Verification date:** 2026-12-31 (Mission 05)
 
 ## Versioning policy

@@ -1,0 +1,3902 @@
+[
+  {
+    "description": "Evaluate all of the caller's active alert rules against persisted observations; triggering rules notify the caller (deduplicated by cooldowns).",
+    "input_schema": {
+      "properties": {},
+      "title": "AlertsEvaluateInput",
+      "type": "object"
+    },
+    "name": "alerts.evaluate",
+    "required_permissions": [
+      "market:read"
+    ]
+  },
+  {
+    "description": "Create a market alert rule (price_above / price_below / percent_change) evaluated against persisted observations.",
+    "input_schema": {
+      "properties": {
+        "cooldown_seconds": {
+          "default": 300,
+          "maximum": 86400,
+          "minimum": 0,
+          "title": "Cooldown Seconds",
+          "type": "integer"
+        },
+        "instrument": {
+          "maxLength": 32,
+          "minLength": 1,
+          "title": "Instrument",
+          "type": "string"
+        },
+        "kind": {
+          "pattern": "^(price_above|price_below|percent_change)$",
+          "title": "Kind",
+          "type": "string"
+        },
+        "threshold": {
+          "exclusiveMinimum": 0,
+          "maximum": 1000000000,
+          "title": "Threshold",
+          "type": "number"
+        },
+        "window_minutes": {
+          "default": 60,
+          "maximum": 100000,
+          "minimum": 1,
+          "title": "Window Minutes",
+          "type": "integer"
+        }
+      },
+      "required": [
+        "instrument",
+        "kind",
+        "threshold"
+      ],
+      "title": "AlertRuleSetInput",
+      "type": "object"
+    },
+    "name": "alerts.rule.set",
+    "required_permissions": [
+      "market:read"
+    ]
+  },
+  {
+    "description": "List the caller's alert rules.",
+    "input_schema": {
+      "properties": {},
+      "title": "AlertRulesListInput",
+      "type": "object"
+    },
+    "name": "alerts.rules.list",
+    "required_permissions": [
+      "market:read"
+    ]
+  },
+  {
+    "description": "Time-ordered, look-ahead-free backtest of a catalog strategy with cost model, rejected-order records, per-trade records, metrics and buy-and-hold benchmark. Optional walk-forward folds, parameter sensitivity sweep and IS/OOS split. Optional persistence of metrics and evidence onto the caller's strategy row.",
+    "input_schema": {
+      "$defs": {
+        "Candle": {
+          "additionalProperties": false,
+          "description": "One OHLCV candle. ``complete=False`` marks a still-forming candle.",
+          "properties": {
+            "close": {
+              "exclusiveMinimum": 0,
+              "title": "Close",
+              "type": "number"
+            },
+            "complete": {
+              "default": true,
+              "title": "Complete",
+              "type": "boolean"
+            },
+            "high": {
+              "exclusiveMinimum": 0,
+              "title": "High",
+              "type": "number"
+            },
+            "low": {
+              "exclusiveMinimum": 0,
+              "title": "Low",
+              "type": "number"
+            },
+            "open": {
+              "exclusiveMinimum": 0,
+              "title": "Open",
+              "type": "number"
+            },
+            "opened_at": {
+              "format": "date-time",
+              "title": "Opened At",
+              "type": "string"
+            },
+            "volume": {
+              "anyOf": [
+                {
+                  "minimum": 0,
+                  "type": "number"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null,
+              "title": "Volume"
+            }
+          },
+          "required": [
+            "opened_at",
+            "open",
+            "high",
+            "low",
+            "close"
+          ],
+          "title": "Candle",
+          "type": "object"
+        },
+        "CostModel": {
+          "additionalProperties": false,
+          "description": "Per-side execution costs. Spread and slippage are price units.",
+          "properties": {
+            "commission_per_unit": {
+              "anyOf": [
+                {
+                  "minimum": 0.0,
+                  "type": "number"
+                },
+                {
+                  "pattern": "^(?!^[-+.]*$)[+-]?0*\\d*\\.?\\d*$",
+                  "type": "string"
+                }
+              ],
+              "default": "0",
+              "description": "commission per volume unit per side, account currency",
+              "title": "Commission Per Unit"
+            },
+            "slippage": {
+              "anyOf": [
+                {
+                  "minimum": 0.0,
+                  "type": "number"
+                },
+                {
+                  "pattern": "^(?!^[-+.]*$)[+-]?0*\\d*\\.?\\d*$",
+                  "type": "string"
+                }
+              ],
+              "default": "0",
+              "description": "adverse slippage in price units per side",
+              "title": "Slippage"
+            },
+            "spread": {
+              "anyOf": [
+                {
+                  "minimum": 0.0,
+                  "type": "number"
+                },
+                {
+                  "pattern": "^(?!^[-+.]*$)[+-]?0*\\d*\\.?\\d*$",
+                  "type": "string"
+                }
+              ],
+              "default": "0",
+              "description": "full bid-ask spread in price units (half paid per side)",
+              "title": "Spread"
+            },
+            "swap_per_unit_per_bar": {
+              "anyOf": [
+                {
+                  "type": "number"
+                },
+                {
+                  "pattern": "^(?!^[-+.]*$)[+-]?0*\\d*\\.?\\d*$",
+                  "type": "string"
+                }
+              ],
+              "default": "0",
+              "description": "financing per volume unit per bar held, account currency (signed)",
+              "title": "Swap Per Unit Per Bar"
+            }
+          },
+          "title": "CostModel",
+          "type": "object"
+        },
+        "InstrumentSpec": {
+          "additionalProperties": false,
+          "description": "Full contract specification of a tradable instrument.\n\nValidation rejects impossible specifications early (pip not expressible\nin ticks, max < min volume, lot step larger than the tradable range,\nmissing conversion rate when quote != account currency, ...), so every\ndownstream calculation can rely on a coherent contract.",
+          "properties": {
+            "account_currency": {
+              "maxLength": 12,
+              "minLength": 1,
+              "pattern": "^[A-Z]+$",
+              "title": "Account Currency",
+              "type": "string"
+            },
+            "asset_class": {
+              "enum": [
+                "forex",
+                "metal",
+                "index",
+                "equity",
+                "crypto",
+                "energy",
+                "futures"
+              ],
+              "title": "Asset Class",
+              "type": "string"
+            },
+            "base": {
+              "anyOf": [
+                {
+                  "maxLength": 12,
+                  "minLength": 1,
+                  "pattern": "^[A-Z]+$",
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null,
+              "title": "Base"
+            },
+            "contract_size": {
+              "anyOf": [
+                {
+                  "exclusiveMinimum": 0.0,
+                  "type": "number"
+                },
+                {
+                  "pattern": "^(?!^[-+.]*$)[+-]?0*\\d*\\.?\\d*$",
+                  "type": "string"
+                }
+              ],
+              "description": "Units of base per 1.0 lot/volume unit",
+              "title": "Contract Size"
+            },
+            "lot_step": {
+              "anyOf": [
+                {
+                  "exclusiveMinimum": 0.0,
+                  "type": "number"
+                },
+                {
+                  "pattern": "^(?!^[-+.]*$)[+-]?0*\\d*\\.?\\d*$",
+                  "type": "string"
+                }
+              ],
+              "description": "Minimum volume increment",
+              "title": "Lot Step"
+            },
+            "max_volume": {
+              "anyOf": [
+                {
+                  "exclusiveMinimum": 0.0,
+                  "type": "number"
+                },
+                {
+                  "pattern": "^(?!^[-+.]*$)[+-]?0*\\d*\\.?\\d*$",
+                  "type": "string"
+                }
+              ],
+              "description": "Maximum tradable volume",
+              "title": "Max Volume"
+            },
+            "min_volume": {
+              "anyOf": [
+                {
+                  "minimum": 0.0,
+                  "type": "number"
+                },
+                {
+                  "pattern": "^(?!^[-+.]*$)[+-]?0*\\d*\\.?\\d*$",
+                  "type": "string"
+                }
+              ],
+              "description": "Minimum tradable volume (0 = no minimum)",
+              "title": "Min Volume"
+            },
+            "pip_size": {
+              "anyOf": [
+                {
+                  "exclusiveMinimum": 0.0,
+                  "type": "number"
+                },
+                {
+                  "pattern": "^(?!^[-+.]*$)[+-]?0*\\d*\\.?\\d*$",
+                  "type": "string"
+                }
+              ],
+              "description": "One pip in price units (e.g. 0.0001 or 0.01)",
+              "title": "Pip Size"
+            },
+            "price_precision": {
+              "maximum": 12,
+              "minimum": 0,
+              "title": "Price Precision",
+              "type": "integer"
+            },
+            "quote": {
+              "anyOf": [
+                {
+                  "maxLength": 12,
+                  "minLength": 1,
+                  "pattern": "^[A-Z]+$",
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null,
+              "title": "Quote"
+            },
+            "quote_to_account_rate": {
+              "anyOf": [
+                {
+                  "exclusiveMinimum": 0.0,
+                  "type": "number"
+                },
+                {
+                  "pattern": "^(?!^[-+.]*$)[+-]?0*\\d*\\.?\\d*$",
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null,
+              "description": "Rate converting one unit of quote currency into account currency. Required when quote != account currency.",
+              "title": "Quote To Account Rate"
+            },
+            "symbol": {
+              "maxLength": 32,
+              "minLength": 1,
+              "pattern": "^[A-Z0-9./\\-]+$",
+              "title": "Symbol",
+              "type": "string"
+            },
+            "tick_size": {
+              "anyOf": [
+                {
+                  "exclusiveMinimum": 0.0,
+                  "type": "number"
+                },
+                {
+                  "pattern": "^(?!^[-+.]*$)[+-]?0*\\d*\\.?\\d*$",
+                  "type": "string"
+                }
+              ],
+              "description": "Minimum price increment",
+              "title": "Tick Size"
+            },
+            "volume_precision": {
+              "maximum": 8,
+              "minimum": 0,
+              "title": "Volume Precision",
+              "type": "integer"
+            }
+          },
+          "required": [
+            "symbol",
+            "asset_class",
+            "contract_size",
+            "tick_size",
+            "pip_size",
+            "lot_step",
+            "min_volume",
+            "max_volume",
+            "price_precision",
+            "volume_precision",
+            "account_currency"
+          ],
+          "title": "InstrumentSpec",
+          "type": "object"
+        }
+      },
+      "additionalProperties": false,
+      "properties": {
+        "candles": {
+          "items": {
+            "$ref": "#/$defs/Candle"
+          },
+          "maxItems": 600,
+          "minItems": 2,
+          "title": "Candles",
+          "type": "array"
+        },
+        "costs": {
+          "$ref": "#/$defs/CostModel"
+        },
+        "initial_equity": {
+          "anyOf": [
+            {
+              "exclusiveMinimum": 0.0,
+              "type": "number"
+            },
+            {
+              "pattern": "^(?!^[-+.]*$)[+-]?0*\\d*\\.?\\d*$",
+              "type": "string"
+            }
+          ],
+          "default": "10000",
+          "title": "Initial Equity"
+        },
+        "instrument": {
+          "$ref": "#/$defs/InstrumentSpec"
+        },
+        "kind": {
+          "title": "Kind",
+          "type": "string"
+        },
+        "param_sweep": {
+          "anyOf": [
+            {
+              "items": {
+                "additionalProperties": {
+                  "anyOf": [
+                    {
+                      "type": "number"
+                    },
+                    {
+                      "type": "integer"
+                    }
+                  ]
+                },
+                "type": "object"
+              },
+              "maxItems": 5,
+              "minItems": 1,
+              "type": "array"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Param Sweep"
+        },
+        "params": {
+          "anyOf": [
+            {
+              "additionalProperties": {
+                "anyOf": [
+                  {
+                    "type": "number"
+                  },
+                  {
+                    "type": "integer"
+                  }
+                ]
+              },
+              "type": "object"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Params"
+        },
+        "risk_pct": {
+          "anyOf": [
+            {
+              "exclusiveMinimum": 0.0,
+              "maximum": 1.0,
+              "type": "number"
+            },
+            {
+              "pattern": "^(?!^[-+.]*$)[+-]?0*\\d*\\.?\\d*$",
+              "type": "string"
+            }
+          ],
+          "default": "0.01",
+          "title": "Risk Pct"
+        },
+        "split_validation": {
+          "default": false,
+          "title": "Split Validation",
+          "type": "boolean"
+        },
+        "strategy_id": {
+          "anyOf": [
+            {
+              "maxLength": 44,
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Strategy Id"
+        },
+        "walk_forward_folds": {
+          "anyOf": [
+            {
+              "maximum": 5,
+              "minimum": 2,
+              "type": "integer"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Walk Forward Folds"
+        }
+      },
+      "required": [
+        "kind",
+        "candles",
+        "instrument"
+      ],
+      "title": "BacktestInput",
+      "type": "object"
+    },
+    "name": "backtest.run",
+    "required_permissions": [
+      "demo:trade",
+      "tools:invoke"
+    ]
+  },
+  {
+    "description": "Create a local simulated demo account ledger (starting balance in account currency). Execution requires a configured demo broker adapter.",
+    "input_schema": {
+      "properties": {
+        "currency": {
+          "default": "USD",
+          "maxLength": 8,
+          "minLength": 3,
+          "title": "Currency",
+          "type": "string"
+        },
+        "label": {
+          "default": "",
+          "maxLength": 128,
+          "title": "Label",
+          "type": "string"
+        },
+        "starting_balance": {
+          "exclusiveMinimum": 0,
+          "maximum": 100000000,
+          "title": "Starting Balance",
+          "type": "number"
+        }
+      },
+      "required": [
+        "starting_balance"
+      ],
+      "title": "DemoAccountCreateInput",
+      "type": "object"
+    },
+    "name": "demo.account.create",
+    "required_permissions": [
+      "demo:trade"
+    ]
+  },
+  {
+    "description": "List the caller's demo account ledgers.",
+    "input_schema": {
+      "properties": {},
+      "title": "DemoAccountListInput",
+      "type": "object"
+    },
+    "name": "demo.account.list",
+    "required_permissions": [
+      "demo:trade"
+    ]
+  },
+  {
+    "description": "Cancel a mission (terminal state; journal preserves history).",
+    "input_schema": {
+      "properties": {
+        "mission_id": {
+          "maxLength": 44,
+          "minLength": 8,
+          "title": "Mission Id",
+          "type": "string"
+        },
+        "reason": {
+          "default": "",
+          "maxLength": 255,
+          "title": "Reason",
+          "type": "string"
+        }
+      },
+      "required": [
+        "mission_id"
+      ],
+      "title": "DemoMissionTransitionInput",
+      "type": "object"
+    },
+    "name": "demo.mission.cancel",
+    "required_permissions": [
+      "demo:trade"
+    ]
+  },
+  {
+    "description": "Create a persistent demo mission (starts paused). Execution requires a registered strategy engine and an operational demo broker adapter.",
+    "input_schema": {
+      "properties": {
+        "config": {
+          "additionalProperties": true,
+          "maxProperties": 64,
+          "title": "Config",
+          "type": "object"
+        },
+        "demo_account_id": {
+          "maxLength": 44,
+          "minLength": 8,
+          "title": "Demo Account Id",
+          "type": "string"
+        },
+        "name": {
+          "maxLength": 128,
+          "minLength": 1,
+          "title": "Name",
+          "type": "string"
+        },
+        "strategy_name": {
+          "maxLength": 128,
+          "minLength": 1,
+          "title": "Strategy Name",
+          "type": "string"
+        },
+        "strategy_version": {
+          "default": "",
+          "maxLength": 32,
+          "title": "Strategy Version",
+          "type": "string"
+        }
+      },
+      "required": [
+        "demo_account_id",
+        "name",
+        "strategy_name"
+      ],
+      "title": "DemoMissionCreateInput",
+      "type": "object"
+    },
+    "name": "demo.mission.create",
+    "required_permissions": [
+      "demo:trade"
+    ]
+  },
+  {
+    "description": "One mission with its journal (state changes, checkpoints, decisions).",
+    "input_schema": {
+      "properties": {
+        "include_events": {
+          "default": true,
+          "title": "Include Events",
+          "type": "boolean"
+        },
+        "mission_id": {
+          "maxLength": 44,
+          "minLength": 8,
+          "title": "Mission Id",
+          "type": "string"
+        }
+      },
+      "required": [
+        "mission_id"
+      ],
+      "title": "DemoMissionGetInput",
+      "type": "object"
+    },
+    "name": "demo.mission.get",
+    "required_permissions": [
+      "demo:trade"
+    ]
+  },
+  {
+    "description": "List the caller's demo missions.",
+    "input_schema": {
+      "properties": {
+        "limit": {
+          "default": 100,
+          "maximum": 500,
+          "minimum": 1,
+          "title": "Limit",
+          "type": "integer"
+        }
+      },
+      "title": "DemoMissionListInput",
+      "type": "object"
+    },
+    "name": "demo.mission.list",
+    "required_permissions": [
+      "demo:trade"
+    ]
+  },
+  {
+    "description": "Pause a running mission (state machine validated).",
+    "input_schema": {
+      "properties": {
+        "mission_id": {
+          "maxLength": 44,
+          "minLength": 8,
+          "title": "Mission Id",
+          "type": "string"
+        },
+        "reason": {
+          "default": "",
+          "maxLength": 255,
+          "title": "Reason",
+          "type": "string"
+        }
+      },
+      "required": [
+        "mission_id"
+      ],
+      "title": "DemoMissionTransitionInput",
+      "type": "object"
+    },
+    "name": "demo.mission.pause",
+    "required_permissions": [
+      "demo:trade"
+    ]
+  },
+  {
+    "description": "Resume a paused mission. Resumes reconcile broker state first when a broker adapter is operational; the mission still only advances on ticks.",
+    "input_schema": {
+      "properties": {
+        "mission_id": {
+          "maxLength": 44,
+          "minLength": 8,
+          "title": "Mission Id",
+          "type": "string"
+        },
+        "reason": {
+          "default": "",
+          "maxLength": 255,
+          "title": "Reason",
+          "type": "string"
+        }
+      },
+      "required": [
+        "mission_id"
+      ],
+      "title": "DemoMissionTransitionInput",
+      "type": "object"
+    },
+    "name": "demo.mission.resume",
+    "required_permissions": [
+      "demo:trade"
+    ]
+  },
+  {
+    "description": "Advance a mission by one explicit step: records the current persisted market observation and the honest gating state. No autonomous execution happens between ticks (no background scheduler exists).",
+    "input_schema": {
+      "properties": {
+        "mission_id": {
+          "maxLength": 44,
+          "minLength": 8,
+          "title": "Mission Id",
+          "type": "string"
+        }
+      },
+      "required": [
+        "mission_id"
+      ],
+      "title": "DemoMissionTickInput",
+      "type": "object"
+    },
+    "name": "demo.mission.tick",
+    "required_permissions": [
+      "demo:trade"
+    ]
+  },
+  {
+    "description": "Request order cancellation through the broker adapter; the truth is read back via demo.order.status reconciliation.",
+    "input_schema": {
+      "properties": {
+        "order_id": {
+          "maxLength": 44,
+          "minLength": 8,
+          "title": "Order Id",
+          "type": "string"
+        }
+      },
+      "required": [
+        "order_id"
+      ],
+      "title": "DemoOrderCancelInput",
+      "type": "object"
+    },
+    "name": "demo.order.cancel",
+    "required_permissions": [
+      "demo:trade"
+    ]
+  },
+  {
+    "description": "Read an order's state; with an operational broker adapter this RECONCILES broker-confirmed status/fills \u2014 a submission response is never treated as execution proof.",
+    "input_schema": {
+      "properties": {
+        "order_id": {
+          "maxLength": 44,
+          "minLength": 8,
+          "title": "Order Id",
+          "type": "string"
+        }
+      },
+      "required": [
+        "order_id"
+      ],
+      "title": "DemoOrderStatusInput",
+      "type": "object"
+    },
+    "name": "demo.order.status",
+    "required_permissions": [
+      "demo:trade"
+    ]
+  },
+  {
+    "description": "Submit a demo order: validates input, enforces the server-side risk limits, then routes through the demo broker adapter. Requires a configured adapter; duplicate submissions with the same idempotency key return the original order.",
+    "input_schema": {
+      "properties": {
+        "demo_account_id": {
+          "maxLength": 44,
+          "minLength": 8,
+          "title": "Demo Account Id",
+          "type": "string"
+        },
+        "idempotency_key": {
+          "anyOf": [
+            {
+              "maxLength": 64,
+              "minLength": 8,
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Idempotency Key"
+        },
+        "instrument": {
+          "maxLength": 64,
+          "minLength": 1,
+          "title": "Instrument",
+          "type": "string"
+        },
+        "limit_price": {
+          "anyOf": [
+            {
+              "exclusiveMinimum": 0,
+              "type": "number"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Limit Price"
+        },
+        "order_type": {
+          "default": "market",
+          "pattern": "^(market|limit)$",
+          "title": "Order Type",
+          "type": "string"
+        },
+        "quantity": {
+          "exclusiveMinimum": 0,
+          "title": "Quantity",
+          "type": "number"
+        },
+        "side": {
+          "pattern": "^(buy|sell)$",
+          "title": "Side",
+          "type": "string"
+        }
+      },
+      "required": [
+        "demo_account_id",
+        "instrument",
+        "side",
+        "quantity"
+      ],
+      "title": "DemoOrderSubmitInput",
+      "type": "object"
+    },
+    "name": "demo.order.submit",
+    "required_permissions": [
+      "demo:trade"
+    ]
+  },
+  {
+    "description": "List the caller's demo orders (newest first).",
+    "input_schema": {
+      "properties": {
+        "demo_account_id": {
+          "anyOf": [
+            {
+              "maxLength": 44,
+              "minLength": 8,
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Demo Account Id"
+        },
+        "limit": {
+          "default": 100,
+          "maximum": 500,
+          "minimum": 1,
+          "title": "Limit",
+          "type": "integer"
+        }
+      },
+      "title": "DemoOrdersListInput",
+      "type": "object"
+    },
+    "name": "demo.orders.list",
+    "required_permissions": [
+      "demo:trade"
+    ]
+  },
+  {
+    "description": "List the caller's demo positions (broker-confirmed fills only).",
+    "input_schema": {
+      "properties": {
+        "demo_account_id": {
+          "anyOf": [
+            {
+              "maxLength": 44,
+              "minLength": 8,
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Demo Account Id"
+        }
+      },
+      "title": "DemoPositionsListInput",
+      "type": "object"
+    },
+    "name": "demo.positions.list",
+    "required_permissions": [
+      "demo:trade"
+    ]
+  },
+  {
+    "description": "Extract structured content from TXT/Markdown/CSV/XLSX/DOCX with source anchors (line numbers, sheet+row references, paragraph indices, heading levels).",
+    "input_schema": {
+      "properties": {
+        "file_id": {
+          "maxLength": 44,
+          "minLength": 4,
+          "title": "File Id",
+          "type": "string"
+        },
+        "max_rows": {
+          "default": 500,
+          "maximum": 5000,
+          "minimum": 1,
+          "title": "Max Rows",
+          "type": "integer"
+        }
+      },
+      "required": [
+        "file_id"
+      ],
+      "title": "DocumentExtractInput",
+      "type": "object"
+    },
+    "name": "file.document.extract",
+    "required_permissions": [
+      "files:read",
+      "tools:invoke"
+    ]
+  },
+  {
+    "description": "Analyze a stored image: deterministic facts (format, dimensions), verbatim OCR text, and optional vision-model observations with uncertainty notes. Never invents prices or symbols.",
+    "input_schema": {
+      "properties": {
+        "file_id": {
+          "maxLength": 44,
+          "minLength": 4,
+          "title": "File Id",
+          "type": "string"
+        },
+        "vision": {
+          "default": false,
+          "description": "EXPLICIT CONSENT: also send this image to the free vision model for analysis. Default false - without this flag the image NEVER leaves local deterministic processing (facts + OCR), and the response says so in routing_disclosure.",
+          "title": "Vision",
+          "type": "boolean"
+        }
+      },
+      "required": [
+        "file_id"
+      ],
+      "title": "ImageAnalyzeInput",
+      "type": "object"
+    },
+    "name": "file.image.analyze",
+    "required_permissions": [
+      "files:read",
+      "tools:invoke"
+    ]
+  },
+  {
+    "description": "List the calling user's stored files with detected types.",
+    "input_schema": {
+      "properties": {},
+      "title": "FileListInput",
+      "type": "object"
+    },
+    "name": "file.list",
+    "required_permissions": [
+      "files:read",
+      "tools:invoke"
+    ]
+  },
+  {
+    "description": "Extract text, page metadata and per-page anchors from a stored PDF. Scanned pages are OCR'd and explicitly marked ocr_used; encrypted, corrupt and oversized files fail honestly.",
+    "input_schema": {
+      "properties": {
+        "file_id": {
+          "maxLength": 44,
+          "minLength": 4,
+          "title": "File Id",
+          "type": "string"
+        },
+        "max_pages": {
+          "default": 50,
+          "maximum": 200,
+          "minimum": 1,
+          "title": "Max Pages",
+          "type": "integer"
+        },
+        "ocr": {
+          "default": true,
+          "description": "OCR scanned pages (honestly marked)",
+          "title": "Ocr",
+          "type": "boolean"
+        }
+      },
+      "required": [
+        "file_id"
+      ],
+      "title": "PdfExtractInput",
+      "type": "object"
+    },
+    "name": "file.pdf.extract",
+    "required_permissions": [
+      "files:read",
+      "tools:invoke"
+    ]
+  },
+  {
+    "description": "Historical OHLCV candles from the configured provider.",
+    "input_schema": {
+      "$defs": {
+        "Timeframe": {
+          "description": "Canonical timeframes; providers map them to their native intervals.",
+          "enum": [
+            "1m",
+            "5m",
+            "15m",
+            "30m",
+            "1h",
+            "4h",
+            "1d",
+            "1w"
+          ],
+          "title": "Timeframe",
+          "type": "string"
+        }
+      },
+      "properties": {
+        "instrument": {
+          "maxLength": 32,
+          "minLength": 1,
+          "title": "Instrument",
+          "type": "string"
+        },
+        "limit": {
+          "default": 100,
+          "maximum": 1000,
+          "minimum": 1,
+          "title": "Limit",
+          "type": "integer"
+        },
+        "timeframe": {
+          "$ref": "#/$defs/Timeframe",
+          "default": "1h"
+        }
+      },
+      "required": [
+        "instrument"
+      ],
+      "title": "MarketCandlesInput",
+      "type": "object"
+    },
+    "name": "market.candles",
+    "required_permissions": [
+      "market:read"
+    ]
+  },
+  {
+    "description": "Honest market-data health: provider, last success, failures, circuit breaker and clock drift.",
+    "input_schema": {
+      "properties": {},
+      "title": "MarketHealthInput",
+      "type": "object"
+    },
+    "name": "market.health",
+    "required_permissions": [
+      "market:read"
+    ]
+  },
+  {
+    "description": "Newest-first persisted market observations for the platform (quotes and candles), with provider/instrument filters.",
+    "input_schema": {
+      "$defs": {
+        "Timeframe": {
+          "description": "Canonical timeframes; providers map them to their native intervals.",
+          "enum": [
+            "1m",
+            "5m",
+            "15m",
+            "30m",
+            "1h",
+            "4h",
+            "1d",
+            "1w"
+          ],
+          "title": "Timeframe",
+          "type": "string"
+        }
+      },
+      "properties": {
+        "instrument": {
+          "anyOf": [
+            {
+              "maxLength": 32,
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Instrument"
+        },
+        "kind": {
+          "anyOf": [
+            {
+              "enum": [
+                "quote",
+                "candle"
+              ],
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Kind"
+        },
+        "limit": {
+          "default": 50,
+          "maximum": 500,
+          "minimum": 1,
+          "title": "Limit",
+          "type": "integer"
+        },
+        "offset": {
+          "default": 0,
+          "maximum": 10000,
+          "minimum": 0,
+          "title": "Offset",
+          "type": "integer"
+        },
+        "timeframe": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/Timeframe"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        }
+      },
+      "title": "MarketObservationsInput",
+      "type": "object"
+    },
+    "name": "market.observations",
+    "required_permissions": [
+      "market:read"
+    ]
+  },
+  {
+    "description": "Latest top-of-book quote from the configured provider.",
+    "input_schema": {
+      "properties": {
+        "instrument": {
+          "maxLength": 32,
+          "minLength": 1,
+          "title": "Instrument",
+          "type": "string"
+        }
+      },
+      "required": [
+        "instrument"
+      ],
+      "title": "MarketQuoteInput",
+      "type": "object"
+    },
+    "name": "market.quote",
+    "required_permissions": [
+      "market:read"
+    ]
+  },
+  {
+    "description": "Evaluate an arithmetic expression (constants pi/e/tau; functions sqrt, cbrt, ln, log, log2, exp, abs, floor, ceil, round, sin, cos, tan, min, max, pow; caller variables). Deterministic, side-effect-free.",
+    "input_schema": {
+      "properties": {
+        "expression": {
+          "maxLength": 500,
+          "minLength": 1,
+          "title": "Expression",
+          "type": "string"
+        },
+        "variables": {
+          "additionalProperties": {
+            "type": "number"
+          },
+          "title": "Variables",
+          "type": "object"
+        }
+      },
+      "required": [
+        "expression"
+      ],
+      "title": "CalculatorInput",
+      "type": "object"
+    },
+    "name": "math.evaluate",
+    "required_permissions": [
+      "tools:invoke"
+    ]
+  },
+  {
+    "description": "Kelly criterion f* = W - (1-W)/R, capped and fractioned, explicitly labelled assumption-sensitive. Informational projection only - never a default sizing instruction (risk.sizing is percentage-based).",
+    "input_schema": {
+      "additionalProperties": false,
+      "properties": {
+        "cap": {
+          "default": 0.25,
+          "exclusiveMinimum": 0,
+          "maximum": 1,
+          "title": "Cap",
+          "type": "number"
+        },
+        "payoff_ratio": {
+          "exclusiveMinimum": 0,
+          "title": "Payoff Ratio",
+          "type": "number"
+        },
+        "win_rate": {
+          "exclusiveMaximum": 1,
+          "exclusiveMinimum": 0,
+          "title": "Win Rate",
+          "type": "number"
+        }
+      },
+      "required": [
+        "win_rate",
+        "payoff_ratio"
+      ],
+      "title": "KellyInput",
+      "type": "object"
+    },
+    "name": "math.kelly",
+    "required_permissions": [
+      "tools:invoke"
+    ]
+  },
+  {
+    "description": "Reproducible bootstrap Monte Carlo over a trade P&L series (same seed => identical output). Returns terminal-equity and max-drawdown percentiles with explicit assumptions; a projection, not a measurement.",
+    "input_schema": {
+      "additionalProperties": false,
+      "properties": {
+        "initial_equity": {
+          "anyOf": [
+            {
+              "exclusiveMinimum": 0.0,
+              "type": "number"
+            },
+            {
+              "pattern": "^(?!^[-+.]*$)[+-]?0*\\d*\\.?\\d*$",
+              "type": "string"
+            }
+          ],
+          "title": "Initial Equity"
+        },
+        "iterations": {
+          "default": 2000,
+          "maximum": 20000,
+          "minimum": 100,
+          "title": "Iterations",
+          "type": "integer"
+        },
+        "pnl": {
+          "items": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "pattern": "^(?!^[-+.]*$)[+-]?0*\\d*\\.?\\d*$",
+                "type": "string"
+              }
+            ]
+          },
+          "maxItems": 10000,
+          "minItems": 5,
+          "title": "Pnl",
+          "type": "array"
+        },
+        "seed": {
+          "default": 7,
+          "maximum": 4294967295,
+          "minimum": 0,
+          "title": "Seed",
+          "type": "integer"
+        }
+      },
+      "required": [
+        "initial_equity",
+        "pnl"
+      ],
+      "title": "MonteCarloInput",
+      "type": "object"
+    },
+    "name": "math.montecarlo",
+    "required_permissions": [
+      "tools:invoke"
+    ]
+  },
+  {
+    "description": "Pip/tick distances and per-pip/per-tick value for an instrument. Requires full contract metadata (tick size, pip size, contract size, quote->account conversion) - nothing is assumed.",
+    "input_schema": {
+      "$defs": {
+        "InstrumentSpec": {
+          "additionalProperties": false,
+          "description": "Full contract specification of a tradable instrument.\n\nValidation rejects impossible specifications early (pip not expressible\nin ticks, max < min volume, lot step larger than the tradable range,\nmissing conversion rate when quote != account currency, ...), so every\ndownstream calculation can rely on a coherent contract.",
+          "properties": {
+            "account_currency": {
+              "maxLength": 12,
+              "minLength": 1,
+              "pattern": "^[A-Z]+$",
+              "title": "Account Currency",
+              "type": "string"
+            },
+            "asset_class": {
+              "enum": [
+                "forex",
+                "metal",
+                "index",
+                "equity",
+                "crypto",
+                "energy",
+                "futures"
+              ],
+              "title": "Asset Class",
+              "type": "string"
+            },
+            "base": {
+              "anyOf": [
+                {
+                  "maxLength": 12,
+                  "minLength": 1,
+                  "pattern": "^[A-Z]+$",
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null,
+              "title": "Base"
+            },
+            "contract_size": {
+              "anyOf": [
+                {
+                  "exclusiveMinimum": 0.0,
+                  "type": "number"
+                },
+                {
+                  "pattern": "^(?!^[-+.]*$)[+-]?0*\\d*\\.?\\d*$",
+                  "type": "string"
+                }
+              ],
+              "description": "Units of base per 1.0 lot/volume unit",
+              "title": "Contract Size"
+            },
+            "lot_step": {
+              "anyOf": [
+                {
+                  "exclusiveMinimum": 0.0,
+                  "type": "number"
+                },
+                {
+                  "pattern": "^(?!^[-+.]*$)[+-]?0*\\d*\\.?\\d*$",
+                  "type": "string"
+                }
+              ],
+              "description": "Minimum volume increment",
+              "title": "Lot Step"
+            },
+            "max_volume": {
+              "anyOf": [
+                {
+                  "exclusiveMinimum": 0.0,
+                  "type": "number"
+                },
+                {
+                  "pattern": "^(?!^[-+.]*$)[+-]?0*\\d*\\.?\\d*$",
+                  "type": "string"
+                }
+              ],
+              "description": "Maximum tradable volume",
+              "title": "Max Volume"
+            },
+            "min_volume": {
+              "anyOf": [
+                {
+                  "minimum": 0.0,
+                  "type": "number"
+                },
+                {
+                  "pattern": "^(?!^[-+.]*$)[+-]?0*\\d*\\.?\\d*$",
+                  "type": "string"
+                }
+              ],
+              "description": "Minimum tradable volume (0 = no minimum)",
+              "title": "Min Volume"
+            },
+            "pip_size": {
+              "anyOf": [
+                {
+                  "exclusiveMinimum": 0.0,
+                  "type": "number"
+                },
+                {
+                  "pattern": "^(?!^[-+.]*$)[+-]?0*\\d*\\.?\\d*$",
+                  "type": "string"
+                }
+              ],
+              "description": "One pip in price units (e.g. 0.0001 or 0.01)",
+              "title": "Pip Size"
+            },
+            "price_precision": {
+              "maximum": 12,
+              "minimum": 0,
+              "title": "Price Precision",
+              "type": "integer"
+            },
+            "quote": {
+              "anyOf": [
+                {
+                  "maxLength": 12,
+                  "minLength": 1,
+                  "pattern": "^[A-Z]+$",
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null,
+              "title": "Quote"
+            },
+            "quote_to_account_rate": {
+              "anyOf": [
+                {
+                  "exclusiveMinimum": 0.0,
+                  "type": "number"
+                },
+                {
+                  "pattern": "^(?!^[-+.]*$)[+-]?0*\\d*\\.?\\d*$",
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null,
+              "description": "Rate converting one unit of quote currency into account currency. Required when quote != account currency.",
+              "title": "Quote To Account Rate"
+            },
+            "symbol": {
+              "maxLength": 32,
+              "minLength": 1,
+              "pattern": "^[A-Z0-9./\\-]+$",
+              "title": "Symbol",
+              "type": "string"
+            },
+            "tick_size": {
+              "anyOf": [
+                {
+                  "exclusiveMinimum": 0.0,
+                  "type": "number"
+                },
+                {
+                  "pattern": "^(?!^[-+.]*$)[+-]?0*\\d*\\.?\\d*$",
+                  "type": "string"
+                }
+              ],
+              "description": "Minimum price increment",
+              "title": "Tick Size"
+            },
+            "volume_precision": {
+              "maximum": 8,
+              "minimum": 0,
+              "title": "Volume Precision",
+              "type": "integer"
+            }
+          },
+          "required": [
+            "symbol",
+            "asset_class",
+            "contract_size",
+            "tick_size",
+            "pip_size",
+            "lot_step",
+            "min_volume",
+            "max_volume",
+            "price_precision",
+            "volume_precision",
+            "account_currency"
+          ],
+          "title": "InstrumentSpec",
+          "type": "object"
+        }
+      },
+      "properties": {
+        "instrument": {
+          "$ref": "#/$defs/InstrumentSpec"
+        },
+        "price_from": {
+          "anyOf": [
+            {
+              "exclusiveMinimum": 0.0,
+              "type": "number"
+            },
+            {
+              "pattern": "^(?!^[-+.]*$)[+-]?0*\\d*\\.?\\d*$",
+              "type": "string"
+            }
+          ],
+          "title": "Price From"
+        },
+        "price_to": {
+          "anyOf": [
+            {
+              "exclusiveMinimum": 0.0,
+              "type": "number"
+            },
+            {
+              "pattern": "^(?!^[-+.]*$)[+-]?0*\\d*\\.?\\d*$",
+              "type": "string"
+            }
+          ],
+          "title": "Price To"
+        },
+        "volume": {
+          "anyOf": [
+            {
+              "exclusiveMinimum": 0.0,
+              "type": "number"
+            },
+            {
+              "pattern": "^(?!^[-+.]*$)[+-]?0*\\d*\\.?\\d*$",
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Volume"
+        }
+      },
+      "required": [
+        "instrument",
+        "price_from",
+        "price_to"
+      ],
+      "title": "PipsInput",
+      "type": "object"
+    },
+    "name": "math.pips",
+    "required_permissions": [
+      "tools:invoke"
+    ]
+  },
+  {
+    "description": "Performance statistics over a trade P&L series: win rate, averages, payoff, expectancy, profit factor, equity curve and max drawdown (with initial equity), Sharpe/Sortino per trade, variance/correlation and trend regression. Minimum-sample rules enforced; undefined measures return null with a reason, never fabricated numbers.",
+    "input_schema": {
+      "additionalProperties": false,
+      "properties": {
+        "initial_equity": {
+          "anyOf": [
+            {
+              "exclusiveMinimum": 0,
+              "type": "number"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Initial Equity"
+        },
+        "other_series": {
+          "anyOf": [
+            {
+              "items": {
+                "type": "number"
+              },
+              "maxItems": 10000,
+              "minItems": 2,
+              "type": "array"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Other Series"
+        },
+        "periods_per_year": {
+          "anyOf": [
+            {
+              "maximum": 100000,
+              "minimum": 1,
+              "type": "integer"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Periods Per Year"
+        },
+        "pnl": {
+          "items": {
+            "type": "number"
+          },
+          "maxItems": 10000,
+          "minItems": 1,
+          "title": "Pnl",
+          "type": "array"
+        }
+      },
+      "required": [
+        "pnl"
+      ],
+      "title": "StatsInput",
+      "type": "object"
+    },
+    "name": "math.stats",
+    "required_permissions": [
+      "tools:invoke"
+    ]
+  },
+  {
+    "description": "Complete single-trade arithmetic: pip/tick distance, risk/reward, notional, margin, pip value, spread/commission/swap costs, gross and net P&L in account currency. Deterministic Decimal computation.",
+    "input_schema": {
+      "$defs": {
+        "InstrumentSpec": {
+          "additionalProperties": false,
+          "description": "Full contract specification of a tradable instrument.\n\nValidation rejects impossible specifications early (pip not expressible\nin ticks, max < min volume, lot step larger than the tradable range,\nmissing conversion rate when quote != account currency, ...), so every\ndownstream calculation can rely on a coherent contract.",
+          "properties": {
+            "account_currency": {
+              "maxLength": 12,
+              "minLength": 1,
+              "pattern": "^[A-Z]+$",
+              "title": "Account Currency",
+              "type": "string"
+            },
+            "asset_class": {
+              "enum": [
+                "forex",
+                "metal",
+                "index",
+                "equity",
+                "crypto",
+                "energy",
+                "futures"
+              ],
+              "title": "Asset Class",
+              "type": "string"
+            },
+            "base": {
+              "anyOf": [
+                {
+                  "maxLength": 12,
+                  "minLength": 1,
+                  "pattern": "^[A-Z]+$",
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null,
+              "title": "Base"
+            },
+            "contract_size": {
+              "anyOf": [
+                {
+                  "exclusiveMinimum": 0.0,
+                  "type": "number"
+                },
+                {
+                  "pattern": "^(?!^[-+.]*$)[+-]?0*\\d*\\.?\\d*$",
+                  "type": "string"
+                }
+              ],
+              "description": "Units of base per 1.0 lot/volume unit",
+              "title": "Contract Size"
+            },
+            "lot_step": {
+              "anyOf": [
+                {
+                  "exclusiveMinimum": 0.0,
+                  "type": "number"
+                },
+                {
+                  "pattern": "^(?!^[-+.]*$)[+-]?0*\\d*\\.?\\d*$",
+                  "type": "string"
+                }
+              ],
+              "description": "Minimum volume increment",
+              "title": "Lot Step"
+            },
+            "max_volume": {
+              "anyOf": [
+                {
+                  "exclusiveMinimum": 0.0,
+                  "type": "number"
+                },
+                {
+                  "pattern": "^(?!^[-+.]*$)[+-]?0*\\d*\\.?\\d*$",
+                  "type": "string"
+                }
+              ],
+              "description": "Maximum tradable volume",
+              "title": "Max Volume"
+            },
+            "min_volume": {
+              "anyOf": [
+                {
+                  "minimum": 0.0,
+                  "type": "number"
+                },
+                {
+                  "pattern": "^(?!^[-+.]*$)[+-]?0*\\d*\\.?\\d*$",
+                  "type": "string"
+                }
+              ],
+              "description": "Minimum tradable volume (0 = no minimum)",
+              "title": "Min Volume"
+            },
+            "pip_size": {
+              "anyOf": [
+                {
+                  "exclusiveMinimum": 0.0,
+                  "type": "number"
+                },
+                {
+                  "pattern": "^(?!^[-+.]*$)[+-]?0*\\d*\\.?\\d*$",
+                  "type": "string"
+                }
+              ],
+              "description": "One pip in price units (e.g. 0.0001 or 0.01)",
+              "title": "Pip Size"
+            },
+            "price_precision": {
+              "maximum": 12,
+              "minimum": 0,
+              "title": "Price Precision",
+              "type": "integer"
+            },
+            "quote": {
+              "anyOf": [
+                {
+                  "maxLength": 12,
+                  "minLength": 1,
+                  "pattern": "^[A-Z]+$",
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null,
+              "title": "Quote"
+            },
+            "quote_to_account_rate": {
+              "anyOf": [
+                {
+                  "exclusiveMinimum": 0.0,
+                  "type": "number"
+                },
+                {
+                  "pattern": "^(?!^[-+.]*$)[+-]?0*\\d*\\.?\\d*$",
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null,
+              "description": "Rate converting one unit of quote currency into account currency. Required when quote != account currency.",
+              "title": "Quote To Account Rate"
+            },
+            "symbol": {
+              "maxLength": 32,
+              "minLength": 1,
+              "pattern": "^[A-Z0-9./\\-]+$",
+              "title": "Symbol",
+              "type": "string"
+            },
+            "tick_size": {
+              "anyOf": [
+                {
+                  "exclusiveMinimum": 0.0,
+                  "type": "number"
+                },
+                {
+                  "pattern": "^(?!^[-+.]*$)[+-]?0*\\d*\\.?\\d*$",
+                  "type": "string"
+                }
+              ],
+              "description": "Minimum price increment",
+              "title": "Tick Size"
+            },
+            "volume_precision": {
+              "maximum": 8,
+              "minimum": 0,
+              "title": "Volume Precision",
+              "type": "integer"
+            }
+          },
+          "required": [
+            "symbol",
+            "asset_class",
+            "contract_size",
+            "tick_size",
+            "pip_size",
+            "lot_step",
+            "min_volume",
+            "max_volume",
+            "price_precision",
+            "volume_precision",
+            "account_currency"
+          ],
+          "title": "InstrumentSpec",
+          "type": "object"
+        }
+      },
+      "properties": {
+        "commission_per_unit": {
+          "anyOf": [
+            {
+              "minimum": 0.0,
+              "type": "number"
+            },
+            {
+              "pattern": "^(?!^[-+.]*$)[+-]?0*\\d*\\.?\\d*$",
+              "type": "string"
+            }
+          ],
+          "default": "0",
+          "title": "Commission Per Unit"
+        },
+        "direction": {
+          "enum": [
+            "long",
+            "short"
+          ],
+          "title": "Direction",
+          "type": "string"
+        },
+        "entry": {
+          "anyOf": [
+            {
+              "exclusiveMinimum": 0.0,
+              "type": "number"
+            },
+            {
+              "pattern": "^(?!^[-+.]*$)[+-]?0*\\d*\\.?\\d*$",
+              "type": "string"
+            }
+          ],
+          "title": "Entry"
+        },
+        "exit_price": {
+          "anyOf": [
+            {
+              "exclusiveMinimum": 0.0,
+              "type": "number"
+            },
+            {
+              "pattern": "^(?!^[-+.]*$)[+-]?0*\\d*\\.?\\d*$",
+              "type": "string"
+            }
+          ],
+          "title": "Exit Price"
+        },
+        "instrument": {
+          "$ref": "#/$defs/InstrumentSpec"
+        },
+        "leverage": {
+          "anyOf": [
+            {
+              "exclusiveMinimum": 0.0,
+              "type": "number"
+            },
+            {
+              "pattern": "^(?!^[-+.]*$)[+-]?0*\\d*\\.?\\d*$",
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Leverage"
+        },
+        "nights": {
+          "default": 1,
+          "minimum": 0,
+          "title": "Nights",
+          "type": "integer"
+        },
+        "spread": {
+          "anyOf": [
+            {
+              "minimum": 0.0,
+              "type": "number"
+            },
+            {
+              "pattern": "^(?!^[-+.]*$)[+-]?0*\\d*\\.?\\d*$",
+              "type": "string"
+            }
+          ],
+          "default": "0",
+          "title": "Spread"
+        },
+        "stop": {
+          "anyOf": [
+            {
+              "exclusiveMinimum": 0.0,
+              "type": "number"
+            },
+            {
+              "pattern": "^(?!^[-+.]*$)[+-]?0*\\d*\\.?\\d*$",
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Stop"
+        },
+        "swap_per_unit_per_bar": {
+          "anyOf": [
+            {
+              "type": "number"
+            },
+            {
+              "pattern": "^(?!^[-+.]*$)[+-]?0*\\d*\\.?\\d*$",
+              "type": "string"
+            }
+          ],
+          "default": "0",
+          "title": "Swap Per Unit Per Bar"
+        },
+        "target": {
+          "anyOf": [
+            {
+              "exclusiveMinimum": 0.0,
+              "type": "number"
+            },
+            {
+              "pattern": "^(?!^[-+.]*$)[+-]?0*\\d*\\.?\\d*$",
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Target"
+        },
+        "volume": {
+          "anyOf": [
+            {
+              "exclusiveMinimum": 0.0,
+              "type": "number"
+            },
+            {
+              "pattern": "^(?!^[-+.]*$)[+-]?0*\\d*\\.?\\d*$",
+              "type": "string"
+            }
+          ],
+          "title": "Volume"
+        }
+      },
+      "required": [
+        "instrument",
+        "direction",
+        "entry",
+        "exit_price",
+        "volume"
+      ],
+      "title": "TradeInput",
+      "type": "object"
+    },
+    "name": "math.trade",
+    "required_permissions": [
+      "tools:invoke"
+    ]
+  },
+  {
+    "description": "Store a durable memory for the calling user (investigations, decisions, ...).",
+    "input_schema": {
+      "properties": {
+        "content": {
+          "maxLength": 10000,
+          "minLength": 1,
+          "title": "Content",
+          "type": "string"
+        },
+        "kind": {
+          "default": "note",
+          "maxLength": 32,
+          "title": "Kind",
+          "type": "string"
+        },
+        "tags": {
+          "items": {
+            "type": "string"
+          },
+          "maxItems": 16,
+          "title": "Tags",
+          "type": "array"
+        },
+        "title": {
+          "maxLength": 255,
+          "minLength": 1,
+          "title": "Title",
+          "type": "string"
+        }
+      },
+      "required": [
+        "title",
+        "content"
+      ],
+      "title": "MemoryNoteInput",
+      "type": "object"
+    },
+    "name": "memory.note",
+    "required_permissions": [
+      "memory:write",
+      "tools:invoke"
+    ]
+  },
+  {
+    "description": "Search the calling user's long-term memories by text query.",
+    "input_schema": {
+      "properties": {
+        "kind": {
+          "anyOf": [
+            {
+              "maxLength": 32,
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Kind"
+        },
+        "limit": {
+          "default": 10,
+          "maximum": 50,
+          "minimum": 1,
+          "title": "Limit",
+          "type": "integer"
+        },
+        "query": {
+          "maxLength": 255,
+          "minLength": 1,
+          "title": "Query",
+          "type": "string"
+        }
+      },
+      "required": [
+        "query"
+      ],
+      "title": "MemoryRecallInput",
+      "type": "object"
+    },
+    "name": "memory.recall",
+    "required_permissions": [
+      "memory:read",
+      "tools:invoke"
+    ]
+  },
+  {
+    "description": "Halt (or clear) all demo order submission for the caller. While active, every order attempt is refused by the risk guardian.",
+    "input_schema": {
+      "properties": {
+        "activate": {
+          "default": true,
+          "title": "Activate",
+          "type": "boolean"
+        },
+        "reason": {
+          "default": "manual emergency stop",
+          "maxLength": 255,
+          "title": "Reason",
+          "type": "string"
+        }
+      },
+      "title": "RiskEmergencyStopInput",
+      "type": "object"
+    },
+    "name": "risk.emergency_stop",
+    "required_permissions": [
+      "demo:trade"
+    ]
+  },
+  {
+    "description": "The caller's server-enforced demo risk limits.",
+    "input_schema": {
+      "properties": {},
+      "title": "RiskLimitsGetInput",
+      "type": "object"
+    },
+    "name": "risk.limits.get",
+    "required_permissions": [
+      "demo:trade"
+    ]
+  },
+  {
+    "description": "Set/adjust the caller's demo risk limits (conservative by default).",
+    "input_schema": {
+      "properties": {
+        "allowed_instruments": {
+          "anyOf": [
+            {
+              "items": {
+                "type": "string"
+              },
+              "maxItems": 200,
+              "type": "array"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Allowed Instruments"
+        },
+        "max_aggregate_exposure": {
+          "anyOf": [
+            {
+              "exclusiveMinimum": 0,
+              "type": "number"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Max Aggregate Exposure"
+        },
+        "max_daily_loss_pct": {
+          "anyOf": [
+            {
+              "exclusiveMinimum": 0,
+              "maximum": 100,
+              "type": "number"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Max Daily Loss Pct"
+        },
+        "max_equity_drawdown_pct": {
+          "anyOf": [
+            {
+              "exclusiveMinimum": 0,
+              "maximum": 100,
+              "type": "number"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Max Equity Drawdown Pct"
+        },
+        "max_open_positions": {
+          "anyOf": [
+            {
+              "maximum": 1000,
+              "minimum": 1,
+              "type": "integer"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Max Open Positions"
+        },
+        "max_position_value": {
+          "anyOf": [
+            {
+              "exclusiveMinimum": 0,
+              "type": "number"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Max Position Value"
+        },
+        "max_risk_per_trade_pct": {
+          "anyOf": [
+            {
+              "exclusiveMinimum": 0,
+              "maximum": 100,
+              "type": "number"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Max Risk Per Trade Pct"
+        },
+        "min_trade_interval_seconds": {
+          "anyOf": [
+            {
+              "maximum": 86400,
+              "minimum": 0,
+              "type": "integer"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Min Trade Interval Seconds"
+        }
+      },
+      "title": "RiskLimitsSetInput",
+      "type": "object"
+    },
+    "name": "risk.limits.set",
+    "required_permissions": [
+      "demo:trade"
+    ]
+  },
+  {
+    "description": "Position size from equity and risk percentage for a stop distance, snapped DOWN to the instrument lot grid with min/max validation; infeasible risk budgets are rejected (422), not silently rounded.",
+    "input_schema": {
+      "$defs": {
+        "InstrumentSpec": {
+          "additionalProperties": false,
+          "description": "Full contract specification of a tradable instrument.\n\nValidation rejects impossible specifications early (pip not expressible\nin ticks, max < min volume, lot step larger than the tradable range,\nmissing conversion rate when quote != account currency, ...), so every\ndownstream calculation can rely on a coherent contract.",
+          "properties": {
+            "account_currency": {
+              "maxLength": 12,
+              "minLength": 1,
+              "pattern": "^[A-Z]+$",
+              "title": "Account Currency",
+              "type": "string"
+            },
+            "asset_class": {
+              "enum": [
+                "forex",
+                "metal",
+                "index",
+                "equity",
+                "crypto",
+                "energy",
+                "futures"
+              ],
+              "title": "Asset Class",
+              "type": "string"
+            },
+            "base": {
+              "anyOf": [
+                {
+                  "maxLength": 12,
+                  "minLength": 1,
+                  "pattern": "^[A-Z]+$",
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null,
+              "title": "Base"
+            },
+            "contract_size": {
+              "anyOf": [
+                {
+                  "exclusiveMinimum": 0.0,
+                  "type": "number"
+                },
+                {
+                  "pattern": "^(?!^[-+.]*$)[+-]?0*\\d*\\.?\\d*$",
+                  "type": "string"
+                }
+              ],
+              "description": "Units of base per 1.0 lot/volume unit",
+              "title": "Contract Size"
+            },
+            "lot_step": {
+              "anyOf": [
+                {
+                  "exclusiveMinimum": 0.0,
+                  "type": "number"
+                },
+                {
+                  "pattern": "^(?!^[-+.]*$)[+-]?0*\\d*\\.?\\d*$",
+                  "type": "string"
+                }
+              ],
+              "description": "Minimum volume increment",
+              "title": "Lot Step"
+            },
+            "max_volume": {
+              "anyOf": [
+                {
+                  "exclusiveMinimum": 0.0,
+                  "type": "number"
+                },
+                {
+                  "pattern": "^(?!^[-+.]*$)[+-]?0*\\d*\\.?\\d*$",
+                  "type": "string"
+                }
+              ],
+              "description": "Maximum tradable volume",
+              "title": "Max Volume"
+            },
+            "min_volume": {
+              "anyOf": [
+                {
+                  "minimum": 0.0,
+                  "type": "number"
+                },
+                {
+                  "pattern": "^(?!^[-+.]*$)[+-]?0*\\d*\\.?\\d*$",
+                  "type": "string"
+                }
+              ],
+              "description": "Minimum tradable volume (0 = no minimum)",
+              "title": "Min Volume"
+            },
+            "pip_size": {
+              "anyOf": [
+                {
+                  "exclusiveMinimum": 0.0,
+                  "type": "number"
+                },
+                {
+                  "pattern": "^(?!^[-+.]*$)[+-]?0*\\d*\\.?\\d*$",
+                  "type": "string"
+                }
+              ],
+              "description": "One pip in price units (e.g. 0.0001 or 0.01)",
+              "title": "Pip Size"
+            },
+            "price_precision": {
+              "maximum": 12,
+              "minimum": 0,
+              "title": "Price Precision",
+              "type": "integer"
+            },
+            "quote": {
+              "anyOf": [
+                {
+                  "maxLength": 12,
+                  "minLength": 1,
+                  "pattern": "^[A-Z]+$",
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null,
+              "title": "Quote"
+            },
+            "quote_to_account_rate": {
+              "anyOf": [
+                {
+                  "exclusiveMinimum": 0.0,
+                  "type": "number"
+                },
+                {
+                  "pattern": "^(?!^[-+.]*$)[+-]?0*\\d*\\.?\\d*$",
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null,
+              "description": "Rate converting one unit of quote currency into account currency. Required when quote != account currency.",
+              "title": "Quote To Account Rate"
+            },
+            "symbol": {
+              "maxLength": 32,
+              "minLength": 1,
+              "pattern": "^[A-Z0-9./\\-]+$",
+              "title": "Symbol",
+              "type": "string"
+            },
+            "tick_size": {
+              "anyOf": [
+                {
+                  "exclusiveMinimum": 0.0,
+                  "type": "number"
+                },
+                {
+                  "pattern": "^(?!^[-+.]*$)[+-]?0*\\d*\\.?\\d*$",
+                  "type": "string"
+                }
+              ],
+              "description": "Minimum price increment",
+              "title": "Tick Size"
+            },
+            "volume_precision": {
+              "maximum": 8,
+              "minimum": 0,
+              "title": "Volume Precision",
+              "type": "integer"
+            }
+          },
+          "required": [
+            "symbol",
+            "asset_class",
+            "contract_size",
+            "tick_size",
+            "pip_size",
+            "lot_step",
+            "min_volume",
+            "max_volume",
+            "price_precision",
+            "volume_precision",
+            "account_currency"
+          ],
+          "title": "InstrumentSpec",
+          "type": "object"
+        }
+      },
+      "properties": {
+        "equity": {
+          "anyOf": [
+            {
+              "exclusiveMinimum": 0.0,
+              "type": "number"
+            },
+            {
+              "pattern": "^(?!^[-+.]*$)[+-]?0*\\d*\\.?\\d*$",
+              "type": "string"
+            }
+          ],
+          "title": "Equity"
+        },
+        "instrument": {
+          "$ref": "#/$defs/InstrumentSpec"
+        },
+        "leverage": {
+          "anyOf": [
+            {
+              "exclusiveMinimum": 0.0,
+              "type": "number"
+            },
+            {
+              "pattern": "^(?!^[-+.]*$)[+-]?0*\\d*\\.?\\d*$",
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Leverage"
+        },
+        "reference_price": {
+          "anyOf": [
+            {
+              "exclusiveMinimum": 0.0,
+              "type": "number"
+            },
+            {
+              "pattern": "^(?!^[-+.]*$)[+-]?0*\\d*\\.?\\d*$",
+              "type": "string"
+            }
+          ],
+          "title": "Reference Price"
+        },
+        "risk_pct": {
+          "anyOf": [
+            {
+              "exclusiveMinimum": 0.0,
+              "maximum": 1.0,
+              "type": "number"
+            },
+            {
+              "pattern": "^(?!^[-+.]*$)[+-]?0*\\d*\\.?\\d*$",
+              "type": "string"
+            }
+          ],
+          "title": "Risk Pct"
+        },
+        "stop_distance": {
+          "anyOf": [
+            {
+              "exclusiveMinimum": 0.0,
+              "type": "number"
+            },
+            {
+              "pattern": "^(?!^[-+.]*$)[+-]?0*\\d*\\.?\\d*$",
+              "type": "string"
+            }
+          ],
+          "title": "Stop Distance"
+        }
+      },
+      "required": [
+        "instrument",
+        "equity",
+        "risk_pct",
+        "stop_distance",
+        "reference_price"
+      ],
+      "title": "RiskSizingInput",
+      "type": "object"
+    },
+    "name": "risk.sizing",
+    "required_permissions": [
+      "tools:invoke"
+    ]
+  },
+  {
+    "description": "Evaluate a catalog strategy over caller-supplied candles. Returns BUY/SELL/WAIT with separated evidence (facts, calculations, interpretations, hypotheses, conflicts, missing inputs), qualitative strength and an explicit no-calibrated-probability note.",
+    "input_schema": {
+      "$defs": {
+        "Candle": {
+          "additionalProperties": false,
+          "description": "One OHLCV candle. ``complete=False`` marks a still-forming candle.",
+          "properties": {
+            "close": {
+              "exclusiveMinimum": 0,
+              "title": "Close",
+              "type": "number"
+            },
+            "complete": {
+              "default": true,
+              "title": "Complete",
+              "type": "boolean"
+            },
+            "high": {
+              "exclusiveMinimum": 0,
+              "title": "High",
+              "type": "number"
+            },
+            "low": {
+              "exclusiveMinimum": 0,
+              "title": "Low",
+              "type": "number"
+            },
+            "open": {
+              "exclusiveMinimum": 0,
+              "title": "Open",
+              "type": "number"
+            },
+            "opened_at": {
+              "format": "date-time",
+              "title": "Opened At",
+              "type": "string"
+            },
+            "volume": {
+              "anyOf": [
+                {
+                  "minimum": 0,
+                  "type": "number"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null,
+              "title": "Volume"
+            }
+          },
+          "required": [
+            "opened_at",
+            "open",
+            "high",
+            "low",
+            "close"
+          ],
+          "title": "Candle",
+          "type": "object"
+        }
+      },
+      "additionalProperties": false,
+      "properties": {
+        "candles": {
+          "items": {
+            "$ref": "#/$defs/Candle"
+          },
+          "maxItems": 2000,
+          "minItems": 2,
+          "title": "Candles",
+          "type": "array"
+        },
+        "kind": {
+          "title": "Kind",
+          "type": "string"
+        },
+        "params": {
+          "anyOf": [
+            {
+              "additionalProperties": {
+                "anyOf": [
+                  {
+                    "type": "number"
+                  },
+                  {
+                    "type": "integer"
+                  }
+                ]
+              },
+              "type": "object"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Params"
+        },
+        "symbol": {
+          "anyOf": [
+            {
+              "maxLength": 32,
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Symbol"
+        },
+        "timeframe": {
+          "default": "unspecified",
+          "maxLength": 16,
+          "title": "Timeframe",
+          "type": "string"
+        }
+      },
+      "required": [
+        "kind",
+        "candles"
+      ],
+      "title": "EvaluateInput",
+      "type": "object"
+    },
+    "name": "strategy.evaluate",
+    "required_permissions": [
+      "tools:invoke"
+    ]
+  },
+  {
+    "description": "Catalogue of versioned baseline strategies with regime fit, data requirements, validated parameter specs, cost assumptions and evaluation criteria.",
+    "input_schema": {
+      "additionalProperties": false,
+      "properties": {},
+      "title": "NoInput",
+      "type": "object"
+    },
+    "name": "strategy.list",
+    "required_permissions": [
+      "tools:invoke"
+    ]
+  },
+  {
+    "description": "Persist a strategy definition (catalog kind + validated parameters) for the CALLING user in the platform strategies table. Requires the demo:trade permission tier.",
+    "input_schema": {
+      "additionalProperties": false,
+      "properties": {
+        "description": {
+          "default": "",
+          "maxLength": 2000,
+          "title": "Description",
+          "type": "string"
+        },
+        "kind": {
+          "title": "Kind",
+          "type": "string"
+        },
+        "name": {
+          "maxLength": 128,
+          "minLength": 1,
+          "title": "Name",
+          "type": "string"
+        },
+        "parameters": {
+          "anyOf": [
+            {
+              "additionalProperties": {
+                "anyOf": [
+                  {
+                    "type": "number"
+                  },
+                  {
+                    "type": "integer"
+                  }
+                ]
+              },
+              "type": "object"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Parameters"
+        },
+        "status": {
+          "default": "draft",
+          "pattern": "^(draft|active|archived)$",
+          "title": "Status",
+          "type": "string"
+        }
+      },
+      "required": [
+        "name",
+        "kind"
+      ],
+      "title": "RegisterInput",
+      "type": "object"
+    },
+    "name": "strategy.register",
+    "required_permissions": [
+      "demo:trade",
+      "tools:invoke"
+    ]
+  },
+  {
+    "description": "Average True Range (Wilder smoothing, TR[0] = high - low). Requires OHLC candles, not just closes.",
+    "input_schema": {
+      "$defs": {
+        "Candle": {
+          "additionalProperties": false,
+          "description": "One OHLCV candle. ``complete=False`` marks a still-forming candle.",
+          "properties": {
+            "close": {
+              "exclusiveMinimum": 0,
+              "title": "Close",
+              "type": "number"
+            },
+            "complete": {
+              "default": true,
+              "title": "Complete",
+              "type": "boolean"
+            },
+            "high": {
+              "exclusiveMinimum": 0,
+              "title": "High",
+              "type": "number"
+            },
+            "low": {
+              "exclusiveMinimum": 0,
+              "title": "Low",
+              "type": "number"
+            },
+            "open": {
+              "exclusiveMinimum": 0,
+              "title": "Open",
+              "type": "number"
+            },
+            "opened_at": {
+              "format": "date-time",
+              "title": "Opened At",
+              "type": "string"
+            },
+            "volume": {
+              "anyOf": [
+                {
+                  "minimum": 0,
+                  "type": "number"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null,
+              "title": "Volume"
+            }
+          },
+          "required": [
+            "opened_at",
+            "open",
+            "high",
+            "low",
+            "close"
+          ],
+          "title": "Candle",
+          "type": "object"
+        }
+      },
+      "additionalProperties": false,
+      "properties": {
+        "candles": {
+          "items": {
+            "$ref": "#/$defs/Candle"
+          },
+          "maxItems": 2000,
+          "minItems": 2,
+          "title": "Candles",
+          "type": "array"
+        },
+        "period": {
+          "default": 14,
+          "maximum": 500,
+          "minimum": 2,
+          "title": "Period",
+          "type": "integer"
+        },
+        "symbol": {
+          "anyOf": [
+            {
+              "maxLength": 32,
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Symbol"
+        },
+        "timeframe": {
+          "default": "unspecified",
+          "maxLength": 16,
+          "title": "Timeframe",
+          "type": "string"
+        }
+      },
+      "required": [
+        "candles"
+      ],
+      "title": "IndicatorInput",
+      "type": "object"
+    },
+    "name": "ta.atr",
+    "required_permissions": [
+      "tools:invoke"
+    ]
+  },
+  {
+    "description": "Bollinger bands (population standard deviation, ddof=0).",
+    "input_schema": {
+      "$defs": {
+        "Candle": {
+          "additionalProperties": false,
+          "description": "One OHLCV candle. ``complete=False`` marks a still-forming candle.",
+          "properties": {
+            "close": {
+              "exclusiveMinimum": 0,
+              "title": "Close",
+              "type": "number"
+            },
+            "complete": {
+              "default": true,
+              "title": "Complete",
+              "type": "boolean"
+            },
+            "high": {
+              "exclusiveMinimum": 0,
+              "title": "High",
+              "type": "number"
+            },
+            "low": {
+              "exclusiveMinimum": 0,
+              "title": "Low",
+              "type": "number"
+            },
+            "open": {
+              "exclusiveMinimum": 0,
+              "title": "Open",
+              "type": "number"
+            },
+            "opened_at": {
+              "format": "date-time",
+              "title": "Opened At",
+              "type": "string"
+            },
+            "volume": {
+              "anyOf": [
+                {
+                  "minimum": 0,
+                  "type": "number"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null,
+              "title": "Volume"
+            }
+          },
+          "required": [
+            "opened_at",
+            "open",
+            "high",
+            "low",
+            "close"
+          ],
+          "title": "Candle",
+          "type": "object"
+        }
+      },
+      "additionalProperties": false,
+      "properties": {
+        "candles": {
+          "items": {
+            "$ref": "#/$defs/Candle"
+          },
+          "maxItems": 2000,
+          "minItems": 2,
+          "title": "Candles",
+          "type": "array"
+        },
+        "period": {
+          "default": 20,
+          "maximum": 500,
+          "minimum": 2,
+          "title": "Period",
+          "type": "integer"
+        },
+        "std_devs": {
+          "default": 2.0,
+          "exclusiveMinimum": 0,
+          "maximum": 10,
+          "title": "Std Devs",
+          "type": "number"
+        },
+        "symbol": {
+          "anyOf": [
+            {
+              "maxLength": 32,
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Symbol"
+        },
+        "timeframe": {
+          "default": "unspecified",
+          "maxLength": 16,
+          "title": "Timeframe",
+          "type": "string"
+        }
+      },
+      "required": [
+        "candles"
+      ],
+      "title": "BollingerInput",
+      "type": "object"
+    },
+    "name": "ta.bollinger",
+    "required_permissions": [
+      "tools:invoke"
+    ]
+  },
+  {
+    "description": "Exponential moving average, seeded with the SMA of the first window (standard). Causal.",
+    "input_schema": {
+      "$defs": {
+        "Candle": {
+          "additionalProperties": false,
+          "description": "One OHLCV candle. ``complete=False`` marks a still-forming candle.",
+          "properties": {
+            "close": {
+              "exclusiveMinimum": 0,
+              "title": "Close",
+              "type": "number"
+            },
+            "complete": {
+              "default": true,
+              "title": "Complete",
+              "type": "boolean"
+            },
+            "high": {
+              "exclusiveMinimum": 0,
+              "title": "High",
+              "type": "number"
+            },
+            "low": {
+              "exclusiveMinimum": 0,
+              "title": "Low",
+              "type": "number"
+            },
+            "open": {
+              "exclusiveMinimum": 0,
+              "title": "Open",
+              "type": "number"
+            },
+            "opened_at": {
+              "format": "date-time",
+              "title": "Opened At",
+              "type": "string"
+            },
+            "volume": {
+              "anyOf": [
+                {
+                  "minimum": 0,
+                  "type": "number"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null,
+              "title": "Volume"
+            }
+          },
+          "required": [
+            "opened_at",
+            "open",
+            "high",
+            "low",
+            "close"
+          ],
+          "title": "Candle",
+          "type": "object"
+        }
+      },
+      "additionalProperties": false,
+      "properties": {
+        "candles": {
+          "items": {
+            "$ref": "#/$defs/Candle"
+          },
+          "maxItems": 2000,
+          "minItems": 2,
+          "title": "Candles",
+          "type": "array"
+        },
+        "period": {
+          "default": 14,
+          "maximum": 500,
+          "minimum": 2,
+          "title": "Period",
+          "type": "integer"
+        },
+        "symbol": {
+          "anyOf": [
+            {
+              "maxLength": 32,
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Symbol"
+        },
+        "timeframe": {
+          "default": "unspecified",
+          "maxLength": 16,
+          "title": "Timeframe",
+          "type": "string"
+        }
+      },
+      "required": [
+        "candles"
+      ],
+      "title": "IndicatorInput",
+      "type": "object"
+    },
+    "name": "ta.ema",
+    "required_permissions": [
+      "tools:invoke"
+    ]
+  },
+  {
+    "description": "Fibonacci retracement/extensions from golden-ratio constants. Auto-anchors to the latest confirmed swings unless explicit anchors are given; levels are hypothesis-generating references, not measured supply/demand facts.",
+    "input_schema": {
+      "$defs": {
+        "Candle": {
+          "additionalProperties": false,
+          "description": "One OHLCV candle. ``complete=False`` marks a still-forming candle.",
+          "properties": {
+            "close": {
+              "exclusiveMinimum": 0,
+              "title": "Close",
+              "type": "number"
+            },
+            "complete": {
+              "default": true,
+              "title": "Complete",
+              "type": "boolean"
+            },
+            "high": {
+              "exclusiveMinimum": 0,
+              "title": "High",
+              "type": "number"
+            },
+            "low": {
+              "exclusiveMinimum": 0,
+              "title": "Low",
+              "type": "number"
+            },
+            "open": {
+              "exclusiveMinimum": 0,
+              "title": "Open",
+              "type": "number"
+            },
+            "opened_at": {
+              "format": "date-time",
+              "title": "Opened At",
+              "type": "string"
+            },
+            "volume": {
+              "anyOf": [
+                {
+                  "minimum": 0,
+                  "type": "number"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null,
+              "title": "Volume"
+            }
+          },
+          "required": [
+            "opened_at",
+            "open",
+            "high",
+            "low",
+            "close"
+          ],
+          "title": "Candle",
+          "type": "object"
+        }
+      },
+      "additionalProperties": false,
+      "properties": {
+        "anchor_high": {
+          "anyOf": [
+            {
+              "exclusiveMinimum": 0,
+              "type": "number"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Anchor High"
+        },
+        "anchor_low": {
+          "anyOf": [
+            {
+              "exclusiveMinimum": 0,
+              "type": "number"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Anchor Low"
+        },
+        "candles": {
+          "items": {
+            "$ref": "#/$defs/Candle"
+          },
+          "maxItems": 2000,
+          "minItems": 2,
+          "title": "Candles",
+          "type": "array"
+        },
+        "direction": {
+          "anyOf": [
+            {
+              "pattern": "^(up|down)$",
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Direction"
+        },
+        "symbol": {
+          "anyOf": [
+            {
+              "maxLength": 32,
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Symbol"
+        },
+        "timeframe": {
+          "default": "unspecified",
+          "maxLength": 16,
+          "title": "Timeframe",
+          "type": "string"
+        }
+      },
+      "required": [
+        "candles"
+      ],
+      "title": "FibonacciInput",
+      "type": "object"
+    },
+    "name": "ta.fibonacci",
+    "required_permissions": [
+      "tools:invoke"
+    ]
+  },
+  {
+    "description": "MACD (EMA fast - EMA slow) with signal line and histogram.",
+    "input_schema": {
+      "$defs": {
+        "Candle": {
+          "additionalProperties": false,
+          "description": "One OHLCV candle. ``complete=False`` marks a still-forming candle.",
+          "properties": {
+            "close": {
+              "exclusiveMinimum": 0,
+              "title": "Close",
+              "type": "number"
+            },
+            "complete": {
+              "default": true,
+              "title": "Complete",
+              "type": "boolean"
+            },
+            "high": {
+              "exclusiveMinimum": 0,
+              "title": "High",
+              "type": "number"
+            },
+            "low": {
+              "exclusiveMinimum": 0,
+              "title": "Low",
+              "type": "number"
+            },
+            "open": {
+              "exclusiveMinimum": 0,
+              "title": "Open",
+              "type": "number"
+            },
+            "opened_at": {
+              "format": "date-time",
+              "title": "Opened At",
+              "type": "string"
+            },
+            "volume": {
+              "anyOf": [
+                {
+                  "minimum": 0,
+                  "type": "number"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null,
+              "title": "Volume"
+            }
+          },
+          "required": [
+            "opened_at",
+            "open",
+            "high",
+            "low",
+            "close"
+          ],
+          "title": "Candle",
+          "type": "object"
+        }
+      },
+      "additionalProperties": false,
+      "properties": {
+        "candles": {
+          "items": {
+            "$ref": "#/$defs/Candle"
+          },
+          "maxItems": 2000,
+          "minItems": 2,
+          "title": "Candles",
+          "type": "array"
+        },
+        "fast": {
+          "default": 12,
+          "maximum": 500,
+          "minimum": 1,
+          "title": "Fast",
+          "type": "integer"
+        },
+        "signal_period": {
+          "default": 9,
+          "maximum": 500,
+          "minimum": 1,
+          "title": "Signal Period",
+          "type": "integer"
+        },
+        "slow": {
+          "default": 26,
+          "maximum": 500,
+          "minimum": 2,
+          "title": "Slow",
+          "type": "integer"
+        },
+        "symbol": {
+          "anyOf": [
+            {
+              "maxLength": 32,
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Symbol"
+        },
+        "timeframe": {
+          "default": "unspecified",
+          "maxLength": 16,
+          "title": "Timeframe",
+          "type": "string"
+        }
+      },
+      "required": [
+        "candles"
+      ],
+      "title": "MacdInput",
+      "type": "object"
+    },
+    "name": "ta.macd",
+    "required_permissions": [
+      "tools:invoke"
+    ]
+  },
+  {
+    "description": "Validate an OHLCV candle series: strict failures (ordering, duplicates, impossible OHLC) and honest quality issues (incomplete last candle, missing/zero volume, irregular spacing).",
+    "input_schema": {
+      "$defs": {
+        "Candle": {
+          "additionalProperties": false,
+          "description": "One OHLCV candle. ``complete=False`` marks a still-forming candle.",
+          "properties": {
+            "close": {
+              "exclusiveMinimum": 0,
+              "title": "Close",
+              "type": "number"
+            },
+            "complete": {
+              "default": true,
+              "title": "Complete",
+              "type": "boolean"
+            },
+            "high": {
+              "exclusiveMinimum": 0,
+              "title": "High",
+              "type": "number"
+            },
+            "low": {
+              "exclusiveMinimum": 0,
+              "title": "Low",
+              "type": "number"
+            },
+            "open": {
+              "exclusiveMinimum": 0,
+              "title": "Open",
+              "type": "number"
+            },
+            "opened_at": {
+              "format": "date-time",
+              "title": "Opened At",
+              "type": "string"
+            },
+            "volume": {
+              "anyOf": [
+                {
+                  "minimum": 0,
+                  "type": "number"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null,
+              "title": "Volume"
+            }
+          },
+          "required": [
+            "opened_at",
+            "open",
+            "high",
+            "low",
+            "close"
+          ],
+          "title": "Candle",
+          "type": "object"
+        }
+      },
+      "additionalProperties": false,
+      "properties": {
+        "candles": {
+          "items": {
+            "$ref": "#/$defs/Candle"
+          },
+          "maxItems": 2000,
+          "minItems": 2,
+          "title": "Candles",
+          "type": "array"
+        },
+        "symbol": {
+          "anyOf": [
+            {
+              "maxLength": 32,
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Symbol"
+        },
+        "timeframe": {
+          "default": "unspecified",
+          "maxLength": 16,
+          "title": "Timeframe",
+          "type": "string"
+        }
+      },
+      "required": [
+        "candles"
+      ],
+      "title": "SeriesInput",
+      "type": "object"
+    },
+    "name": "ta.ohlcv",
+    "required_permissions": [
+      "tools:invoke"
+    ]
+  },
+  {
+    "description": "Relative Strength Index with Wilder smoothing. Causal.",
+    "input_schema": {
+      "$defs": {
+        "Candle": {
+          "additionalProperties": false,
+          "description": "One OHLCV candle. ``complete=False`` marks a still-forming candle.",
+          "properties": {
+            "close": {
+              "exclusiveMinimum": 0,
+              "title": "Close",
+              "type": "number"
+            },
+            "complete": {
+              "default": true,
+              "title": "Complete",
+              "type": "boolean"
+            },
+            "high": {
+              "exclusiveMinimum": 0,
+              "title": "High",
+              "type": "number"
+            },
+            "low": {
+              "exclusiveMinimum": 0,
+              "title": "Low",
+              "type": "number"
+            },
+            "open": {
+              "exclusiveMinimum": 0,
+              "title": "Open",
+              "type": "number"
+            },
+            "opened_at": {
+              "format": "date-time",
+              "title": "Opened At",
+              "type": "string"
+            },
+            "volume": {
+              "anyOf": [
+                {
+                  "minimum": 0,
+                  "type": "number"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null,
+              "title": "Volume"
+            }
+          },
+          "required": [
+            "opened_at",
+            "open",
+            "high",
+            "low",
+            "close"
+          ],
+          "title": "Candle",
+          "type": "object"
+        }
+      },
+      "additionalProperties": false,
+      "properties": {
+        "candles": {
+          "items": {
+            "$ref": "#/$defs/Candle"
+          },
+          "maxItems": 2000,
+          "minItems": 2,
+          "title": "Candles",
+          "type": "array"
+        },
+        "period": {
+          "default": 14,
+          "maximum": 500,
+          "minimum": 2,
+          "title": "Period",
+          "type": "integer"
+        },
+        "symbol": {
+          "anyOf": [
+            {
+              "maxLength": 32,
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Symbol"
+        },
+        "timeframe": {
+          "default": "unspecified",
+          "maxLength": 16,
+          "title": "Timeframe",
+          "type": "string"
+        }
+      },
+      "required": [
+        "candles"
+      ],
+      "title": "IndicatorInput",
+      "type": "object"
+    },
+    "name": "ta.rsi",
+    "required_permissions": [
+      "tools:invoke"
+    ]
+  },
+  {
+    "description": "Simple moving average over closes; warmup positions are null. Causal - no future-candle leakage.",
+    "input_schema": {
+      "$defs": {
+        "Candle": {
+          "additionalProperties": false,
+          "description": "One OHLCV candle. ``complete=False`` marks a still-forming candle.",
+          "properties": {
+            "close": {
+              "exclusiveMinimum": 0,
+              "title": "Close",
+              "type": "number"
+            },
+            "complete": {
+              "default": true,
+              "title": "Complete",
+              "type": "boolean"
+            },
+            "high": {
+              "exclusiveMinimum": 0,
+              "title": "High",
+              "type": "number"
+            },
+            "low": {
+              "exclusiveMinimum": 0,
+              "title": "Low",
+              "type": "number"
+            },
+            "open": {
+              "exclusiveMinimum": 0,
+              "title": "Open",
+              "type": "number"
+            },
+            "opened_at": {
+              "format": "date-time",
+              "title": "Opened At",
+              "type": "string"
+            },
+            "volume": {
+              "anyOf": [
+                {
+                  "minimum": 0,
+                  "type": "number"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null,
+              "title": "Volume"
+            }
+          },
+          "required": [
+            "opened_at",
+            "open",
+            "high",
+            "low",
+            "close"
+          ],
+          "title": "Candle",
+          "type": "object"
+        }
+      },
+      "additionalProperties": false,
+      "properties": {
+        "candles": {
+          "items": {
+            "$ref": "#/$defs/Candle"
+          },
+          "maxItems": 2000,
+          "minItems": 2,
+          "title": "Candles",
+          "type": "array"
+        },
+        "period": {
+          "default": 14,
+          "maximum": 500,
+          "minimum": 2,
+          "title": "Period",
+          "type": "integer"
+        },
+        "symbol": {
+          "anyOf": [
+            {
+              "maxLength": 32,
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Symbol"
+        },
+        "timeframe": {
+          "default": "unspecified",
+          "maxLength": 16,
+          "title": "Timeframe",
+          "type": "string"
+        }
+      },
+      "required": [
+        "candles"
+      ],
+      "title": "IndicatorInput",
+      "type": "object"
+    },
+    "name": "ta.sma",
+    "required_permissions": [
+      "tools:invoke"
+    ]
+  },
+  {
+    "description": "Market structure: confirmed swings, trend state, support/resistance and supply/demand zones, breakout/retest events, volatility regime, momentum, and optional multi-timeframe agreement. Every result carries parameters, limitations and invalidation conditions.",
+    "input_schema": {
+      "$defs": {
+        "Candle": {
+          "additionalProperties": false,
+          "description": "One OHLCV candle. ``complete=False`` marks a still-forming candle.",
+          "properties": {
+            "close": {
+              "exclusiveMinimum": 0,
+              "title": "Close",
+              "type": "number"
+            },
+            "complete": {
+              "default": true,
+              "title": "Complete",
+              "type": "boolean"
+            },
+            "high": {
+              "exclusiveMinimum": 0,
+              "title": "High",
+              "type": "number"
+            },
+            "low": {
+              "exclusiveMinimum": 0,
+              "title": "Low",
+              "type": "number"
+            },
+            "open": {
+              "exclusiveMinimum": 0,
+              "title": "Open",
+              "type": "number"
+            },
+            "opened_at": {
+              "format": "date-time",
+              "title": "Opened At",
+              "type": "string"
+            },
+            "volume": {
+              "anyOf": [
+                {
+                  "minimum": 0,
+                  "type": "number"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null,
+              "title": "Volume"
+            }
+          },
+          "required": [
+            "opened_at",
+            "open",
+            "high",
+            "low",
+            "close"
+          ],
+          "title": "Candle",
+          "type": "object"
+        }
+      },
+      "additionalProperties": false,
+      "properties": {
+        "atr_period": {
+          "default": 14,
+          "maximum": 100,
+          "minimum": 2,
+          "title": "Atr Period",
+          "type": "integer"
+        },
+        "candles": {
+          "items": {
+            "$ref": "#/$defs/Candle"
+          },
+          "maxItems": 2000,
+          "minItems": 2,
+          "title": "Candles",
+          "type": "array"
+        },
+        "higher_timeframe": {
+          "anyOf": [
+            {
+              "items": {
+                "$ref": "#/$defs/Candle"
+              },
+              "maxItems": 2000,
+              "type": "array"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Higher Timeframe"
+        },
+        "swing_strength": {
+          "default": 2,
+          "maximum": 10,
+          "minimum": 1,
+          "title": "Swing Strength",
+          "type": "integer"
+        },
+        "symbol": {
+          "anyOf": [
+            {
+              "maxLength": 32,
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Symbol"
+        },
+        "timeframe": {
+          "default": "unspecified",
+          "maxLength": 16,
+          "title": "Timeframe",
+          "type": "string"
+        }
+      },
+      "required": [
+        "candles"
+      ],
+      "title": "StructureInput",
+      "type": "object"
+    },
+    "name": "ta.structure",
+    "required_permissions": [
+      "tools:invoke"
+    ]
+  },
+  {
+    "description": "Return the current UTC time and its rendering in a requested timezone.",
+    "input_schema": {
+      "properties": {
+        "timezone": {
+          "default": "UTC",
+          "maxLength": 64,
+          "title": "Timezone",
+          "type": "string"
+        }
+      },
+      "title": "ClockInput",
+      "type": "object"
+    },
+    "name": "time.now",
+    "required_permissions": [
+      "tools:invoke"
+    ]
+  }
+]
