@@ -76,7 +76,12 @@ The deterministic-calculations property was verified independently per contract:
 
 ## 7. Commands and gates (exact, post-commit per commit)
 
-PLACEHOLDER-GATES
+| Commit | Purpose | Post-commit commands (all exit 0 unless noted) |
+|---|---|---|
+| `810e616` | observed_facts contract fix + strategy research + provider labels + unified preflight contract checks | `npx eslint src` ✓ · `npx tsc --noEmit` ✓ · `npx vitest run` **210/210** (23 files) · `npx vite build` **115.25 kB gzip** · backend re-run: `python3 -m ruff check src` ✓ · `python3 -m mypy src` ✓ (101 files) · `python3 -m pytest -q` ✓ |
+| `e1f8cc4` | deterministic wire-level evidence checks + scoped locators (two run-1 findings) | `npx eslint src` ✓ · `npx tsc --noEmit` ✓ · `npx vitest run` 210/210 · `npx vite build` 115.25 kB gzip |
+
+Environment gate before all work: `npm run doctor` → 1 problem (Playwright Chromium missing after the sandbox recycle) → repaired → doctor exit 0 (plain + Lin candidate: clean tree, candidate-tree import verified).
 
 ## 8. E2E evidence (final tree)
 

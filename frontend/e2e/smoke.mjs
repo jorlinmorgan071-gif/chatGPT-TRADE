@@ -1459,17 +1459,15 @@ async function main() {
     await check(
       "historical provenance: stored turn renders summary + the not-persisted note",
       async () => {
-        // Re-open the conversation from the sidebar: that fires a FRESH
-        // GET /messages (captured for the wire-level proof below) and
-        // renders the stored record from server-persisted metadata.
+        // Reload the thread: a fresh GET /messages fires on hydrate
+        // (captured for the wire-level proof below) and the stored record
+        // renders from server-persisted metadata. (Clicking the already-
+        // selected conversation is a no-op — no refetch fires.)
         const messagesResponsePromise = page.waitForResponse(
           (r) => r.url().includes("/messages") && r.status() === 200,
-          { timeout: 20_000 },
+          { timeout: 30_000 },
         );
-        await page
-          .getByRole("button", { name: /E2E smoke conversation/i })
-          .first()
-          .click();
+        await page.reload();
         const messagesResponse = await messagesResponsePromise;
         // Wire-level proof: the persisted specialist_evidence carries the
         // CANONICAL keys (a live turn may honestly have empty lists — the
