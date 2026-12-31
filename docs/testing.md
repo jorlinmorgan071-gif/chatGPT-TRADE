@@ -89,6 +89,15 @@ Requirements: `pip install -e ".[dev]"`. Python 3.12.
 `ruff check src tests alembic` → `mypy` → `pytest tests/ -q`.
 
 
+## Bootstrap / environment doctor (Mission 07)
+
+    python scripts/doctor.py
+
+Checks Python >= 3.12, the editable install of THIS checkout (a stray
+installed copy runs instead of your changes), the gate tools, alembic
+and optional capabilities - each missing piece printed with its exact
+repair command. Exit 0 = the default backend gate can run.
+
 ## Integration harness (Mission 06)
 
 Run the unified integration harness against the current tree:

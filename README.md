@@ -57,7 +57,21 @@ API keys via `POST /api/v1/users` and `POST /api/v1/auth/api-keys`.
 curl -H "Authorization: Bearer $ADMIN_TOKEN" http://127.0.0.1:8000/api/v1/auth/whoami
 ```
 
-## Development commands
+## Development
+### Bootstrap / environment doctor
+
+One command checks the full project environment and prints the exact
+repair for anything missing (a missing tool is an environment failure
+to repair - never a reason to alter tests):
+
+    python scripts/doctor.py
+
+It verifies Python >= 3.12, the editable install of THIS checkout, the
+gate tools (ruff/mypy/pytest), alembic, and reports optional
+capabilities (tesseract OCR, pgserver for the PostgreSQL suite, node
+for frontend gates, the z-ai CLI for opt-in live checks) with their
+precise enable commands.
+ commands
 
 | Task | Command |
 |---|---|
