@@ -106,6 +106,31 @@ describe("openMarketStream", () => {
     handle.close();
   });
 
+  it("re-emits status when v2 fields are learned from events/heartbeats (UI sees provider without a phase change)", async () => {
+    const statuses: { phase: string; provider: string | null; lastMessageAt: string | null }[] = [];
+    const frames = [
+      'data: {"type":"candle","instrument":"BTCUSDT","timeframe":"1m","opened_at":"2026-12-31T12:00:00Z","open":1,"high":2,"low":0.5,"close":1.5,"volume":1,"complete":false,"transport":"websocket","schema_version":2,"provider":"binance","quality":"live","gap":false}\n\n',
+      ": heartbeat btcusdt@kline_1m connected=true provider=binance last_message_at=2026-12-31T12:00:09\n\n",
+    ];
+    vi.stubGlobal("fetch", vi.fn(async () => sseResponse(frames)));
+    const handle = openMarketStream({
+      instrument: "BTCUSDT",
+      onEvent: () => {},
+      onStatus: (st) =>
+        statuses.push({ phase: st.phase, provider: st.provider, lastMessageAt: st.lastMessageAt }),
+    });
+    await vi.advanceTimersByTimeAsync(0);
+    // The FIRST status (connecting) has no provider; a later emission —
+    // triggered by the event's provider field, no phase change — carries it.
+    const withProvider = statuses.filter((st) => st.provider === "binance");
+    expect(withProvider.length).toBeGreaterThan(0);
+    expect(withProvider[0].phase).toBe("live");
+    // And the heartbeat's last_message_at reached the UI the same way.
+    const withLast = statuses.filter((st) => st.lastMessageAt === "2026-12-31T12:00:09");
+    expect(withLast.length).toBeGreaterThan(0);
+    handle.close();
+  });
+
   it("still parses v1 frames (no v2 fields) without inventing any", async () => {
     const events: unknown[] = [];
     const statuses: { provider: string | null; lastMessageAt: string | null }[] = [];

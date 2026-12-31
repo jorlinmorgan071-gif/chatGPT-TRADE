@@ -28,6 +28,7 @@
 
 import { spawn } from "node:child_process";
 import { mkdirSync, rmSync } from "node:fs";
+import { writeFile as writeFileAsync } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { createServer } from "node:http";
@@ -205,6 +206,15 @@ async function main() {
   const mirrorPort = mirror.address().port;
 
   console.log("2/8  booting platform backend (provider=binance -> mirror)…");
+  // Optional: enable the platform's documented demo-broker venue (Eurelia's
+  // internal PAPER simulator is selected via MONEYPULATOR_DEMO_BROKER=
+  // paper-simulated). Unset (the default, and always for the Lin candidate
+  // runs) nothing is sent — the platform reports its own unconfigured truth.
+  const demoBroker = process.env.E2E_DEMO_BROKER?.trim();
+  if (demoBroker) {
+    console.log(`     demo broker override: ${demoBroker} (the platform's documented venue setting)`);
+  }
+  const brokerEnv = demoBroker ? { MONEYPULATOR_DEMO_BROKER: demoBroker } : {};
   start(
     "backend",
     BACKEND_PYTHON,
@@ -215,6 +225,7 @@ async function main() {
       MONEYPULATOR_LOG_LEVEL: "warning",
       MONEYPULATOR_MARKET_DATA_PROVIDER: "binance",
       MONEYPULATOR_MARKET_DATA_BASE_URL: `http://127.0.0.1:${mirrorPort}`,
+      ...brokerEnv,
     },
     BACKEND_DIR,
   );
@@ -229,6 +240,7 @@ async function main() {
       MONEYPULATOR_DATABASE_URL: dbUrl,
       MONEYPULATOR_LOG_LEVEL: "warning",
       MONEYPULATOR_WORKER_POLL_INTERVAL_SECONDS: "0.5",
+      ...brokerEnv,
     },
     BACKEND_DIR,
   );
@@ -292,6 +304,29 @@ async function main() {
     datasetLive
       ? "     dataset.csv tool registered — dataset validation step will run live."
       : "     dataset.csv tool NOT registered on this build. Dataset validation step SKIPPED (unit-tested against Zhimski's verified contract). Named blocker: Zhimski's dataset module is not integrated into this branch yet.",
+  );
+  // Canonical research workflows (Zhimski 25eca0b): research.chart /
+  // documents.research resolve Lin's file tools BY NAME — they are only
+  // OPERATIONAL on a build that registers both layers.
+  const toolList = await authed("/tools")
+    .then((status) => (status === 200 ? fetch(`${BACKEND_URL}/api/v1/tools`, {
+      headers: { Authorization: `Bearer ${key.token}` },
+    }).then((r) => r.json()) : null))
+    .catch(() => null);
+  const toolStatus = (name) =>
+    (toolList?.items ?? toolList ?? []).find((t) => t.name === name)?.status ?? "absent";
+  const paperVenueLive = toolStatus("demo.order.submit") === "operational";
+  const chartResearchLive = toolStatus("research.chart") === "operational";
+  const documentsResearchLive = toolStatus("documents.research") === "operational";
+  console.log(
+    chartResearchLive
+      ? "     research.chart OPERATIONAL — canonical chart research will run live."
+      : `     research.chart ${toolStatus("research.chart")} on this build. Canonical chart research step SKIPPED (unit-tested against Zhimski's 25eca0b contract; the layered fallback runs). Named blocker: no single build registers Lin's file layer + Zhimski's research tools.`,
+  );
+  console.log(
+    documentsResearchLive
+      ? "     documents.research OPERATIONAL — canonical document research will run live."
+      : `     documents.research ${toolStatus("documents.research")} on this build. Canonical document research step SKIPPED (unit-tested; the extraction fallback runs). Named blocker: as above.`,
   );
 
   console.log("4/8  booting frontend dev server…");
@@ -419,6 +454,13 @@ async function main() {
       // klines with complete:false fan out through the stream).
       await page.getByText(/developing \(live\)|completed/i).waitFor({ timeout: 45_000 });
     });
+    await check("SSE v2: provider + quality fields from the live events", async () => {
+      // Schema v2 (fb42950): events carry provider + quality. The panel
+      // renders exactly what the events say — never a hardcoded label.
+      await page.getByText("provider: binance").waitFor({ timeout: 20_000 });
+      await page.getByText(/quality: (live|historical)/i).waitFor({ timeout: 20_000 });
+      await page.getByText(/SSE schema v2/i).waitFor();
+    });
     // Quote (bookTicker) events were NOT observed live when subscribing
     // with a timeframe (the manager subscribes a kline stream); the quote
     // cells are covered by unit tests against the exact wire contract.
@@ -513,11 +555,11 @@ async function main() {
     page.getByText(/with levels from the strategy result/).waitFor());
   await shot(page, "06-research");
 
-  // -- chart screenshot workflow (when the tree serves the files API) --- //
-  if (filesLive) {
-    // Generate a REAL chart screenshot in the browser itself (canvas with
-    // symbol/timeframe text + candles), so tesseract gets a genuine image.
-    const shotPath = path.join(dbDir, "chart-screenshot.png");
+  // A REAL chart screenshot generated in the browser itself (canvas with
+  // symbol/timeframe text + candles), so tesseract gets a genuine image.
+  // Generated once, reused by the chart workflow and the mobile upload step.
+  const shotPath = path.join(dbDir, "chart-screenshot.png");
+  {
     const chartPng = await page.evaluate(async () => {
       const canvas = document.createElement("canvas");
       canvas.width = 1200;
@@ -562,9 +604,11 @@ async function main() {
         reader.readAsDataURL(blob);
       });
     });
-    const { writeFile } = await import("node:fs/promises");
-    await writeFile(shotPath, Buffer.from(chartPng.split(",")[1], "base64"));
+    await writeFileAsync(shotPath, Buffer.from(chartPng.split(",")[1], "base64"));
+  }
 
+  // -- chart screenshot workflow (when the tree serves the files API) --- //
+  if (filesLive) {
     await page.getByRole("link", { name: "Research" }).click();
     // Quality guidance must be visible BEFORE any file is chosen.
     await check("chart: quality guidance shown before upload", () =>
@@ -598,6 +642,18 @@ async function main() {
       await page.getByText(/Persistence boundary/i).waitFor({ timeout: 15_000 });
     });
     await shot(page, "06b-chart-workflow");
+    if (chartResearchLive) {
+      await check("chart research: CANONICAL research.chart workflow runs live", async () => {
+        await page.getByRole("button", { name: "Analyse another screenshot" }).click();
+        await fileInput.setInputFiles(shotPath);
+        await page.getByRole("button", { name: "Upload to the platform" }).click();
+        await page.getByText(/file fil_[a-z0-9]+/i).waitFor({ timeout: 15_000 });
+        await page.getByRole("button", { name: "Run chart research (canonical)" }).click();
+        await page.getByText(/Chart research · canonical workflow/i).waitFor({ timeout: 90_000 });
+        await page.getByText(/chart-research-v1/i).waitFor();
+      });
+      await shot(page, "06b2-canonical-chart-research");
+    }
 
     // -- documents: anchored extraction + real document-research turn -- //
     const csvPath = path.join(dbDir, "candles.csv");
@@ -611,7 +667,7 @@ async function main() {
         `2026-01-01T${String(i).padStart(2, "0")}:00:00Z,${o},${o + 40},${o - 30},${o + 20},12.5`,
       );
     }
-    await writeFile(csvPath, csvRows.join("\n"));
+    await writeFileAsync(csvPath, csvRows.join("\n"));
 
     const docInput = page.locator('input[type="file"][accept*="application/pdf"]');
     await docInput.setInputFiles(csvPath);
@@ -634,7 +690,7 @@ async function main() {
       );
       const pdfBytes = await pdfPage.pdf({ format: "A4" });
       await pdfPage.close();
-      await writeFile(pdfPath, pdfBytes);
+      await writeFileAsync(pdfPath, pdfBytes);
     }
     await docInput.setInputFiles(pdfPath);
     await check("documents: PDF uploaded + page-anchored extraction", async () => {
@@ -646,6 +702,19 @@ async function main() {
         throw new Error("PDF text was not extracted");
       }
     });
+    if (documentsResearchLive) {
+      await check("documents research: CANONICAL documents.research pipeline runs live", async () => {
+        await page
+          .getByText(/Document research · canonical pipeline/i)
+          .waitFor({ timeout: 30_000 });
+        await page.getByText(/contract terms/i).waitFor();
+        // The formula/verification surfaces render from the pipeline output.
+        await page
+          .getByText(/sizing gate: (permitted|blocked)/i)
+          .waitFor({ timeout: 15_000 });
+      });
+      await shot(page, "06d2-canonical-documents-research");
+    }
     if (aiLive) {
       await page
         .getByLabel("Question about the document")
@@ -698,10 +767,26 @@ async function main() {
   await page.getByRole("button", { name: "Create (paused)" }).click();
   await check("mission created paused with honest engine state", async () => {
     await page.getByText("E2E trend practice").waitFor();
-    await page.getByText("engine not registered").waitFor();
+    if (paperVenueLive) {
+      // Eurelia's build ships the internal PAPER venue AND the real catalog
+      // engine: created paused, engine chip reports available (the
+      // platform's own engine_available field, rendered verbatim).
+      await page.getByText("engine available").waitFor({ timeout: 20_000 });
+      await page.getByText(/paused/i).first().waitFor({ timeout: 20_000 });
+    } else {
+      // Lin's build: no registered engine — the gate text must show.
+      await page.getByText("engine not registered").waitFor();
+    }
   });
-  await check("execution gate shown verbatim", () =>
-    page.getByText(/no demo broker adapter configured/i).first().waitFor());
+  await check("execution gate shown verbatim", async () => {
+    if (paperVenueLive) {
+      // Her build's broker resolution text, verbatim from the platform:
+      // "internal PAPER venue (SIMULATED execution; ...)".
+      await page.getByText(/internal PAPER venue/i).first().waitFor({ timeout: 20_000 });
+    } else {
+      await page.getByText(/no demo broker adapter configured/i).first().waitFor();
+    }
+  });
   await shot(page, "07-paper-paused");
   await page.getByRole("button", { name: "Resume" }).click();
   await check("mission resumed (running)", () =>
@@ -797,6 +882,18 @@ async function main() {
     await page.getByRole("navigation", { name: "Main navigation" }).waitFor();
     await page.getByRole("img", { name: /candlestick chart/i }).waitFor({ timeout: 20_000 });
   });
+  if (filesLive) {
+    // Mobile upload (Mission 06 §7): the file input is reachable and the
+    // selection works on a small screen.
+    await check("mobile 430x932: chart screenshot selection works", async () => {
+      await page.getByRole("link", { name: "Research" }).click();
+      const mobileInput = page.locator(
+        'input[type="file"][accept="image/png,image/jpeg,image/webp"]',
+      );
+      await mobileInput.setInputFiles(shotPath);
+      await page.getByText(/original image, unmodified/i).waitFor({ timeout: 15_000 });
+    });
+  }
   await check("mobile: nav touch targets are at least 44px tall", async () => {
     const heights = await page.locator(".rail a").evaluateAll((els) =>
       els.map((el) => Math.round(el.getBoundingClientRect().height)),

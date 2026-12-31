@@ -165,13 +165,13 @@ concurrently; a unit test pins that behaviour.
 | Chart keyboard operation, pinch-zoom, local drawing drafts (level/trendline) | implemented and tested — drawings are tab-local drafts, honestly labelled, never synced |
 | Battery-aware polling (pauses when the tab is hidden) | implemented and tested |
 | WCAG contrast (both themes) | verified by test (light-theme faint text fixed 3.63→5.26) |
-| Conversational AI replies (multi-agent agent-turn) | implemented and tested — roster-gated on free models, provenance rendered from the recorded turn, abort/retry supported; live model-backed E2E against the z-ai CLI environment |
+| Conversational AI replies (multi-agent agent-turn) | implemented and tested — roster-gated on free models, provenance rendered from the recorded turn (live turn shows full specialist detail incl. typed evidence + risk veto), abort/retry supported, roster-unreachable ≠ empty-roster enforced; live model-backed E2E against the z-ai CLI environment |
 | Market provider health (provider, state, circuit breaker, clock drift) | implemented and tested — honestly labelled REST polling, never a stream |
 | Candle chart from real `market.candles` (zoom/pan/crosshair, forming-candle marker) | implemented and tested |
 | Bid/ask/mid/spread from real `market.quote` | implemented and tested |
 | Price alert rules (create/list/evaluate) | implemented and tested — exactly the operations the backend exposes; disable/delete absent because the platform does not offer them |
 | Paper accounts (create/list) | implemented and tested — SIMULATED labels everywhere |
-| Paper missions (create paused / resume / pause / tick / cancel) | implemented and tested against the real state machine, including the honest engine-not-registered and no-broker gating |
+| Paper missions (create paused / resume / pause / tick / cancel) | implemented and tested against the real state machine, including the honest engine-not-registered and no-broker gating. Mission creation collects the platform's full config contract (instrument, timeframe, risk fraction, and the complete instrument specification with editable real-contract presets — the strictest build, Eurelia `fb42950`, validates `MissionConfig`/`InstrumentSpec` with `extra="forbid"`; Lin's stores the same config verbatim) |
 | Risk limits display | implemented and tested |
 | Async mission jobs list | implemented (worker must run for execution; displayed truthfully) |
 | Memory search/create/correct/delete/export | implemented and tested |
@@ -179,13 +179,44 @@ concurrently; a unit test pins that behaviour.
 | System view (readiness, agents, tools) | implemented and tested |
 | Sessions/API-key management in settings | implemented and tested |
 | Risk calculator via `math.evaluate` | implemented and tested |
-| Order submission (paper or real) | **not available**: the platform ships no demo broker driver (`BROKER_ADAPTERS` is empty) and real-money trading is forbidden — no order controls exist in this app |
+| Order submission (paper or real) | build-dependent and always the platform's own truth, rendered verbatim: builds configured with Eurelia's internal PAPER venue (`MONEYPULATOR_DEMO_BROKER=paper-simulated`, `fb42950`) execute SIMULATED paper fills inside missions; builds without it report "no demo broker adapter configured" and no order controls are offered. Real-money trading is forbidden — no real-broker controls exist in this app |
 | Chart screenshot analysis (upload → image facts + OCR → chart candidates → confirmed comparison → save to thread) | implemented and tested (unit + live evidence vs Lin's build for the file layer; live evidence vs Zhimski's build for chart.parse/chart.analyze incl. the ambiguity path). Named blocker: no single platform build registers BOTH the file tools and the chart tools — the lead architect's integration is required for a one-build E2E |
 | Document intelligence (upload → anchored extraction → AI questions with file ids → dataset validation) | implemented and tested (unit + live evidence vs Lin's build: scanned-PDF OCR with `ocr_used`, CSV row anchors, a real document_research turn citing the page anchor; dataset.csv live evidence vs Zhimski's build) |
 | Model/provider visibility | implemented and tested — `/ai/models` roster (free-tier gate mirrored, paid excluded) + `/ai/turns` recent records |
 | Google OIDC | **not implemented** (reserved in platform schema) — no fake button |
-| Live market streaming (SSE workstation) | implemented and tested — opt-in fetch/ReadableStream SSE client (bearer in the Authorization header, never the URL; heartbeat + upstream state from the platform's own comments; capped-backoff reconnect; 20 s staleness detection; 404/429 handled honestly), live quote + developing/completed candle rendering, hidden-tab suspension, local-only watchlist drafts. Live evidence: genuine Binance WebSocket ticks (BTCUSDT, 1 m klines with `complete:false` → `true`) captured from Eurelia's running build. Named blocker: no single platform build serves BOTH the AI/files stack and the SSE endpoint — one-build E2E of the stream awaits the lead architect's integration |
+| Live market streaming (SSE v2 workstation) | implemented and tested — fetch/ReadableStream client for Eurelia's SSE **schema v2** (`fb42950`): bearer in the Authorization header (never the URL), v2 event fields rendered (provider, quality live/historical, gap, stale, age_seconds, update_id), heartbeat upstream state, capped-backoff reconnect, 20 s staleness, 404/429 honesty, **mid-stream re-auth → expired state** (verified live: revocation ends the feed; reconnect 401s; no loop, no fallback data). Live evidence: genuine Binance klines with v2 fields captured from Eurelia's running build |
 | Cross-device sync | conversations/memories/missions are account-sourced via the API; UI preferences are local-only and labelled as such |
+
+### Live market workstation (Mission 06 §4) — SSE schema v2
+
+The stream client implements Eurelia's CURRENT contract (`fb42950`,
+commit `e7feb60`), not the M05 snapshot: every event carries
+`schema_version`/`provider`; quotes add `update_id`, `gap`, `stale` and
+server-computed `age_seconds`; candles add `quality` (live while
+developing, historical once complete) and `gap`; heartbeats carry
+`connected=`/`provider=`/`last_message_at=`. **Mid-stream re-auth**: the
+server re-validates credentials at heartbeat cadence and ends revoked
+streams — verified live (revocation ended a flowing feed in 13.1 s; the
+reconnect 401s). The client then shows a distinct **expired** state and
+stops: no reconnect loop, and a failed live feed is NEVER silently
+replaced with reference or fixture data. The provider bar renders the
+platform's own cross-provider semantics (two-sided book vs single
+reference rate, executable pricing, intraday) and the stream-layer
+dashboard when the platform reports one.
+
+### Canonical research workflows (Mission 06 §3)
+
+Chart screenshots and documents prefer Zhimski's canonical pipelines
+(`research.chart` / `documents.research`, `25eca0b`) when the connected
+build registers them operationally — probed per upload; the canonical
+path runs the full evidence assembly (separate provenance classes,
+anchored claims, deterministic formula verdicts from parse+bind+evaluate,
+sizing gate) and is disclosed as routing the image to the platform's
+free vision model. On builds without both layers (every current single
+build) the labelled layered fallback (`file.image.analyze` +
+`chart.parse` / raw extraction) runs — never silently. OHLC is never
+implied from pixels: deterministic TA computes from persisted market
+observations only, with the platform's own note rendered verbatim.
 
 ### Navigation, jobs and comparison (Mission 05 §6)
 

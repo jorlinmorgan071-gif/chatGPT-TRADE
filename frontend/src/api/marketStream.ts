@@ -160,8 +160,12 @@ export function openMarketStream(opts: MarketStreamOptions): { close: () => void
   let provider: string | null = null;
   let lastMessageAt: string | null = null;
   let staleTimer: ReturnType<typeof setInterval> | null = null;
+  /** Current phase — heartbeat/event field updates re-emit it so the UI
+   *  sees provider/lastMessageAt as soon as the platform reports them. */
+  let currentPhase: StreamPhase = "connecting";
 
-  const emitStatus = (phase: StreamPhase, detail: string | null = null) =>
+  const emitStatus = (phase: StreamPhase, detail: string | null = null) => {
+    currentPhase = phase;
     opts.onStatus({
       phase,
       detail,
@@ -170,6 +174,7 @@ export function openMarketStream(opts: MarketStreamOptions): { close: () => void
       provider,
       lastMessageAt,
     });
+  };
 
   /**
    * Per-CONNECTION controller: the outer controller belongs to the user
@@ -275,6 +280,9 @@ export function openMarketStream(opts: MarketStreamOptions): { close: () => void
           for (const line of rawFrame.split("\n")) {
             if (line.startsWith(":")) {
               lastActivityAt = Date.now();
+              const prevConnected = upstreamConnected;
+              const prevProvider = provider;
+              const prevLast = lastMessageAt;
               const connected = /connected=(true|false)/.exec(line);
               upstreamConnected = connected ? connected[1] === "true" : upstreamConnected;
               // v2 heartbeat fields: provider and the upstream's own
@@ -283,6 +291,15 @@ export function openMarketStream(opts: MarketStreamOptions): { close: () => void
               if (hbProvider) provider = hbProvider[1];
               const hbLast = /last_message_at=([^\s]*)/.exec(line);
               if (hbLast && hbLast[1]) lastMessageAt = hbLast[1];
+              // Re-emit when anything the UI renders changed — the status
+              // object is the ONLY channel for these fields.
+              if (
+                upstreamConnected !== prevConnected ||
+                provider !== prevProvider ||
+                lastMessageAt !== prevLast
+              ) {
+                emitStatus(currentPhase);
+              }
               continue;
             }
             if (line.startsWith("data:")) {
@@ -294,9 +311,11 @@ export function openMarketStream(opts: MarketStreamOptions): { close: () => void
                 // v2: events name their own provider (schema_version 2).
                 if (
                   (event.type === "quote" || event.type === "candle") &&
-                  typeof event.provider === "string"
+                  typeof event.provider === "string" &&
+                  event.provider !== provider
                 ) {
                   provider = event.provider;
+                  emitStatus(currentPhase);
                 }
                 opts.onEvent(event);
               } catch {

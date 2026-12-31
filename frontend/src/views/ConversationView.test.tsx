@@ -443,14 +443,18 @@ describe("ConversationView multi-agent surface", () => {
     expect(screen.getByText("paid — excluded")).toBeInTheDocument();
   });
 
-  it("treats a roster error as AI-unavailable — never guesses availability", async () => {
+  it("treats a roster error as UNKNOWN availability — distinguished from an empty roster, never guessed", async () => {
     vi.mocked(aiApi.models).mockRejectedValueOnce(
       new ApiError({ status: 0, code: "network_error", message: "roster unreachable" }),
     );
     renderWithProviders(<ConversationView />);
     await waitFor(() => expect(screen.getAllByText("EURUSD research").length).toBeGreaterThan(0));
     expect(screen.getByRole("button", { name: "✦ Ask AI" })).toBeDisabled();
-    expect(screen.getByText(/AI replies are unavailable right now/i)).toBeInTheDocument();
+    // UNKNOWN (roster unreachable) — distinct wording from the definite
+    // "no eligible free model" case.
+    expect(screen.getByText(/AI replies are in an unknown state right now/i)).toBeInTheDocument();
+    expect(screen.getByText(/cannot be determined — this is reported as unknown/i)).toBeInTheDocument();
+    expect(screen.getByText("AI replies: availability unknown")).toBeInTheDocument();
     expect(screen.getByText(/Roster unavailable: roster unreachable/i)).toBeInTheDocument();
   });
 

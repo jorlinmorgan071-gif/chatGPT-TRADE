@@ -213,7 +213,7 @@ describe("PaperView", () => {
     expect(screen.getByText(/server-enforced/i)).toBeInTheDocument();
   });
 
-  it("creates a mission only against an existing paper account", async () => {
+  it("creates a mission with the FULL platform config contract (Eurelia fb42950 / Zhimski 25eca0b)", async () => {
     vi.mocked(demoMissions.create).mockResolvedValue({
       tool: "demo.mission.create",
       status: "succeeded",
@@ -223,6 +223,8 @@ describe("PaperView", () => {
     await waitFor(() => expect(screen.getByText("+ New mission")).toBeInTheDocument());
     await userEvent.click(screen.getByText("+ New mission"));
     await userEvent.type(screen.getByLabelText("Name"), "ETH range");
+    // Default state must already be a valid config (BTCUSDT preset filled):
+    // name + create is enough — the E2E exercises exactly this path.
     await userEvent.click(screen.getByText("Create (paused)"));
 
     await waitFor(() =>
@@ -230,8 +232,152 @@ describe("PaperView", () => {
         demo_account_id: "dac_1",
         name: "ETH range",
         strategy_name: "trend_following",
-        config: { instrument: "BTCUSDT" },
+        config: {
+          instrument: "BTCUSDT",
+          timeframe: "1h",
+          risk_pct: 0.01,
+          instrument_spec: {
+            symbol: "BTCUSDT",
+            asset_class: "crypto",
+            base: "BTC",
+            quote: "USDT",
+            contract_size: "1",
+            tick_size: "0.01",
+            pip_size: "0.01",
+            lot_step: "0.00001",
+            min_volume: "0.00001",
+            max_volume: "1000",
+            price_precision: 2,
+            volume_precision: 5,
+            account_currency: "USDT",
+          },
+        },
       }),
     );
+  });
+
+  it("syncs the spec symbol from the instrument field and keeps the contract coherent", async () => {
+    vi.mocked(demoMissions.create).mockResolvedValue({
+      tool: "demo.mission.create",
+      status: "succeeded",
+      output: MISSION,
+    });
+    renderWithProviders(<PaperView />);
+    await waitFor(() => expect(screen.getByText("+ New mission")).toBeInTheDocument());
+    await userEvent.click(screen.getByText("+ New mission"));
+    await userEvent.type(screen.getByLabelText("Name"), "ETH swing");
+    await userEvent.clear(screen.getByLabelText("Instrument to watch"));
+    await userEvent.type(screen.getByLabelText("Instrument to watch"), "ETHUSDT");
+    await userEvent.click(screen.getByText("Create (paused)"));
+
+    await waitFor(() => {
+      expect(demoMissions.create).toHaveBeenCalledTimes(1);
+      const call = vi.mocked(demoMissions.create).mock.calls[0][0];
+      expect(call.config?.instrument).toBe("ETHUSDT");
+      // The spec describes the mission's instrument — the symbol follows it.
+      expect((call.config?.instrument_spec as Record<string, unknown>).symbol).toBe("ETHUSDT");
+    });
+  });
+
+  it("switches to the EURUSD preset and submits the standard forex contract", async () => {
+    vi.mocked(demoMissions.create).mockResolvedValue({
+      tool: "demo.mission.create",
+      status: "succeeded",
+      output: MISSION,
+    });
+    renderWithProviders(<PaperView />);
+    await waitFor(() => expect(screen.getByText("+ New mission")).toBeInTheDocument());
+    await userEvent.click(screen.getByText("+ New mission"));
+    await userEvent.type(screen.getByLabelText("Name"), "EUR trend");
+    await userEvent.selectOptions(
+      screen.getByLabelText("Preset (fills the fields below)"),
+      "EURUSD",
+    );
+    await userEvent.click(screen.getByText("Create (paused)"));
+
+    await waitFor(() => {
+      const call = vi.mocked(demoMissions.create).mock.calls[0][0];
+      const spec = call.config?.instrument_spec as Record<string, unknown>;
+      expect(call.config?.instrument).toBe("EURUSD");
+      expect(spec.asset_class).toBe("forex");
+      expect(spec.contract_size).toBe("100000");
+      expect(spec.pip_size).toBe("0.0001");
+      // pip 0.0001 is an integer multiple of tick 0.00001 — accepted.
+      expect(spec.tick_size).toBe("0.00001");
+    });
+  });
+
+  it("rejects an invalid risk percent before any request is made", async () => {
+    renderWithProviders(<PaperView />);
+    await waitFor(() => expect(screen.getByText("+ New mission")).toBeInTheDocument());
+    await userEvent.click(screen.getByText("+ New mission"));
+    await userEvent.type(screen.getByLabelText("Name"), "bad risk");
+    await userEvent.clear(screen.getByLabelText("Risk per trade (%)"));
+    await userEvent.type(screen.getByLabelText("Risk per trade (%)"), "0");
+    await userEvent.click(screen.getByText("Create (paused)"));
+
+    expect(await screen.findByRole("alert")).toHaveTextContent(/greater than 0/i);
+    expect(demoMissions.create).not.toHaveBeenCalled();
+    // The modal stays open for correction.
+    expect(screen.getByLabelText("Name")).toBeInTheDocument();
+  });
+
+  it("requires base and quote currencies for crypto specs", async () => {
+    renderWithProviders(<PaperView />);
+    await waitFor(() => expect(screen.getByText("+ New mission")).toBeInTheDocument());
+    await userEvent.click(screen.getByText("+ New mission"));
+    await userEvent.type(screen.getByLabelText("Name"), "no currencies");
+    await userEvent.clear(screen.getByLabelText("Base currency"));
+    await userEvent.click(screen.getByText("Create (paused)"));
+
+    expect(await screen.findByRole("alert")).toHaveTextContent(/base and quote/i);
+    expect(demoMissions.create).not.toHaveBeenCalled();
+  });
+
+  it("requires a conversion rate when quote ≠ account currency", async () => {
+    renderWithProviders(<PaperView />);
+    await waitFor(() => expect(screen.getByText("+ New mission")).toBeInTheDocument());
+    await userEvent.click(screen.getByText("+ New mission"));
+    await userEvent.type(screen.getByLabelText("Name"), "mixed currency");
+    await userEvent.clear(screen.getByLabelText("Account currency"));
+    await userEvent.type(screen.getByLabelText("Account currency"), "EUR");
+    await userEvent.click(screen.getByText("Create (paused)"));
+
+    expect(await screen.findByRole("alert")).toHaveTextContent(/quote → account rate is required/i);
+    expect(demoMissions.create).not.toHaveBeenCalled();
+  });
+
+  it("rejects a pip size that is not an integer multiple of the tick size", async () => {
+    renderWithProviders(<PaperView />);
+    await waitFor(() => expect(screen.getByText("+ New mission")).toBeInTheDocument());
+    await userEvent.click(screen.getByText("+ New mission"));
+    await userEvent.type(screen.getByLabelText("Name"), "bad pip");
+    await userEvent.clear(screen.getByLabelText("Pip size"));
+    await userEvent.type(screen.getByLabelText("Pip size"), "0.015");
+    await userEvent.click(screen.getByText("Create (paused)"));
+
+    expect(await screen.findByRole("alert")).toHaveTextContent(/integer multiple/i);
+    expect(demoMissions.create).not.toHaveBeenCalled();
+  });
+
+  it("surfaces the platform's own validation error inside the form (server is the authority)", async () => {
+    vi.mocked(demoMissions.create).mockRejectedValue(
+      new ApiError({
+        status: 422,
+        code: "validation_failed",
+        message: "invalid mission config: max_volume must be >= min_volume",
+      }),
+    );
+    renderWithProviders(<PaperView />);
+    await waitFor(() => expect(screen.getByText("+ New mission")).toBeInTheDocument());
+    await userEvent.click(screen.getByText("+ New mission"));
+    await userEvent.type(screen.getByLabelText("Name"), "server reject");
+    await userEvent.click(screen.getByText("Create (paused)"));
+
+    expect(await screen.findByRole("alert")).toHaveTextContent(
+      /max_volume must be >= min_volume/i,
+    );
+    // Modal stays open — the user corrects the field, nothing is lost.
+    expect(screen.getByLabelText("Name")).toBeInTheDocument();
   });
 });
