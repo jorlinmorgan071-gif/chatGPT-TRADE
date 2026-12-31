@@ -26,6 +26,7 @@ import { CandleChart } from "@/components/CandleChart";
 import { LiveMarketPanel } from "@/components/LiveMarketPanel";
 import { ErrorBanner, UnavailableBanner } from "@/components/ErrorBanner";
 import { EmptyState, Loading, StatusChip, formatTime, relativeTime } from "@/components/ui";
+import { providerLabel } from "@/api/providerLabels";
 import { useApiError, useSession } from "@/state/session";
 import { useDocumentVisible } from "@/state/useDocumentVisible";
 
@@ -170,6 +171,14 @@ export function MarketView() {
         ) : (
           <>
             <strong className="mono">{health.provider ?? "no provider"}</strong>
+            {providerLabel(health.provider) ? (
+              <span
+                className="faint"
+                title="What this provider's feed IS (derived from the provider the platform reports — never a capability it does not have)."
+              >
+                {providerLabel(health.provider)}
+              </span>
+            ) : null}
             <StatusChip status={health.status} />
             <span className="faint">{health.detail}</span>
             {health.state && health.state !== "operational" ? (

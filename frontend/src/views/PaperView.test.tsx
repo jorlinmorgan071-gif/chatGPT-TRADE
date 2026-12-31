@@ -213,6 +213,13 @@ describe("PaperView", () => {
     expect(screen.getByText(/server-enforced/i)).toBeInTheDocument();
   });
 
+  it("contract: strategy_name is required — empty is refused before any request (platform: min_length=1)", async () => {
+    const { validateMissionSubmission } = await import("./PaperView");
+    expect(validateMissionSubmission({ strategyName: "" })).toMatch(/catalog strategy is required/i);
+    expect(validateMissionSubmission({ strategyName: "   " })).toMatch(/catalog strategy is required/i);
+    expect(validateMissionSubmission({ strategyName: "trend_following" })).toBeNull();
+  });
+
   it("creates a mission with the FULL platform config contract (Eurelia fb42950 / Zhimski 25eca0b)", async () => {
     vi.mocked(demoMissions.create).mockResolvedValue({
       tool: "demo.mission.create",

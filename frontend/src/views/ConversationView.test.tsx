@@ -64,7 +64,7 @@ import {
   strategy as strategyApi,
 } from "@/api/endpoints";
 import { ApiError } from "@/api/client";
-import { ai as aiApi, type AIModel } from "@/api/ai";
+import { ai as aiApi, type AIModel, type AgentTurnResponse } from "@/api/ai";
 
 const authWhoami = authMod.whoami;
 
@@ -95,7 +95,7 @@ const paidModel = (): AIModel => ({
   routing_eligible: false,
 });
 
-const agentTurnFixture = () => ({
+const agentTurnFixture = (): AgentTurnResponse => ({
   conversation_id: "cnv_a",
   response: "**EURUSD** is ranging with weak structure.",
   planner_reasoning: "route to quant + market data",
@@ -110,7 +110,17 @@ const agentTurnFixture = () => ({
       error_message: null,
       model_id: "glm-4.7",
       provider: "zai_cli",
-      evidence: null,
+      evidence: {
+        observed_facts: ["market.candles returned 120 closed 1h candles"],
+        deterministic_calculations: ["ATR(14) = 0.0042 (persisted candles)"],
+        interpretations: [],
+        hypotheses: [],
+        missing_inputs: [],
+        tool_references: ["market.candles"],
+        quality: "tool_backed",
+        veto: null,
+        veto_reason: "",
+      },
     },
     {
       role_id: "market_news",
@@ -874,6 +884,95 @@ describe("ConversationView conversational AI (real agent turns)", () => {
     expect(screen.getByText("trc_ai_1")).toBeInTheDocument();
   });
 
+  it("regression (Mission 08): specialist observations RENDER from the canonical observed_facts/deterministic_calculations contract", async () => {
+    // The defect Lin identified: the consumer once expected observed/
+    // calculations; the producers (Lin's SpecialistEvidence, both at
+    // 7a33d94 and 5c5b768) emit observed_facts/deterministic_calculations.
+    // Real response shape — no aliases.
+    const turn = agentTurnFixture();
+    renderWithProviders(<ConversationView />);
+    await waitFor(() => expect(screen.getAllByText("EURUSD research").length).toBeGreaterThan(0));
+    vi.mocked(aiApi.agentTurn).mockResolvedValue(turn);
+    // The stored thread (what listMessages returns after the turn): the
+    // live card renders inside the thread — give it the user message +
+    // the stored assistant summary.
+    vi.mocked(conversations.listMessages).mockResolvedValue({
+      items: [
+        messageFixture("msg_u1", "cnv_a", "user", "trend?"),
+        messageFixture("msg_ai", "cnv_a", "assistant", turn.response, {
+          roles_used: turn.roles_used,
+          planner_reasoning: turn.planner_reasoning,
+          disagreement: [],
+          partial_failures: [],
+          trace_ids: turn.trace_ids,
+        }),
+      ],
+      limit: 200,
+      offset: 0,
+    });
+    await userEvent.click(screen.getByRole("button", { name: "✦ Ask AI" }));
+    await userEvent.type(screen.getByLabelText("Message"), "trend?");
+    // The send action is gated on a non-empty draft AND a reachable FREE
+    // model (roster-gated) — wait for both before sending.
+    await waitFor(() =>
+      expect(screen.getByRole("button", { name: "Ask AI" })).toBeEnabled(),
+    );
+    await userEvent.click(screen.getByRole("button", { name: "Ask AI" }));
+
+    await waitFor(() => expect(screen.getByRole("button", { name: /Show agent activity/i })).toBeInTheDocument());
+    await userEvent.click(screen.getByRole("button", { name: /Show agent activity/i }));
+    // The quant specialist's evidence renders — observed facts AND the
+    // deterministic calculation, each in its epistemic class.
+    expect(
+      screen.getByText(/observed: market\.candles returned 120 closed 1h candles/i),
+    ).toBeInTheDocument();
+    expect(
+      screen.getByText(/deterministic: ATR\(14\) = 0\.0042 \(persisted candles\)/i),
+    ).toBeInTheDocument();
+    expect(screen.getByText(/quality: tool_backed/i)).toBeInTheDocument();
+  });
+
+  it("regression (Mission 08): a specialist with NULL evidence renders no evidence block — never a fabricated empty one", async () => {
+    const turn = agentTurnFixture();
+    turn.specialists = turn.specialists.map((sp) => ({ ...sp, evidence: null }));
+    renderWithProviders(<ConversationView />);
+    await waitFor(() => expect(screen.getAllByText("EURUSD research").length).toBeGreaterThan(0));
+    vi.mocked(aiApi.agentTurn).mockResolvedValue(turn);
+    // The stored thread (what listMessages returns after the turn): the
+    // live card renders inside the thread — give it the user message +
+    // the stored assistant summary.
+    vi.mocked(conversations.listMessages).mockResolvedValue({
+      items: [
+        messageFixture("msg_u1", "cnv_a", "user", "trend?"),
+        messageFixture("msg_ai", "cnv_a", "assistant", turn.response, {
+          roles_used: turn.roles_used,
+          planner_reasoning: turn.planner_reasoning,
+          disagreement: [],
+          partial_failures: [],
+          trace_ids: turn.trace_ids,
+        }),
+      ],
+      limit: 200,
+      offset: 0,
+    });
+    await userEvent.click(screen.getByRole("button", { name: "✦ Ask AI" }));
+    await userEvent.type(screen.getByLabelText("Message"), "trend?");
+    // The send action is gated on a non-empty draft AND a reachable FREE
+    // model (roster-gated) — wait for both before sending.
+    await waitFor(() =>
+      expect(screen.getByRole("button", { name: "Ask AI" })).toBeEnabled(),
+    );
+    await userEvent.click(screen.getByRole("button", { name: "Ask AI" }));
+
+    await waitFor(() => expect(screen.getByRole("button", { name: /Show agent activity/i })).toBeInTheDocument());
+    await userEvent.click(screen.getByRole("button", { name: /Show agent activity/i }));
+    // No specialist reported evidence -> no "Typed evidence" headers, no
+    // undefined, no empty-list pretence.
+    expect(screen.queryByText(/Typed evidence/i)).not.toBeInTheDocument();
+    expect(screen.queryByText(/observed:/i)).not.toBeInTheDocument();
+    expect(screen.queryByText(/deterministic:/i)).not.toBeInTheDocument();
+  });
+
   it("renders the persisted per-specialist EVIDENCE from a stored message (answers stay summary-only)", async () => {
     // What the platform actually persists on the stored message (Lin
     // 7a33d94+): the turn summary + per-role typed evidence. The
@@ -891,9 +990,9 @@ describe("ConversationView conversational AI (real agent turns)", () => {
           trace_ids: ["trc_p1"],
           specialist_evidence: {
             quant_strategy: {
-              observed: ["120 closed candles persisted for EURUSD 1h"],
-              calculations: ["ATR(14) = 0.0042"],
-              quality: "structured",
+              observed_facts: ["120 closed candles persisted for EURUSD 1h"],
+              deterministic_calculations: ["ATR(14) = 0.0042"],
+              quality: "tool_backed",
             },
           },
         }),
@@ -909,9 +1008,9 @@ describe("ConversationView conversational AI (real agent turns)", () => {
     expect(screen.getByText(/turn summary only/i)).toBeInTheDocument();
     // The persisted evidence renders from the stored record, labelled as such.
     expect(screen.getByText(/Persisted evidence · Quant & strategy/i)).toBeInTheDocument();
-    expect(screen.getByText(/quality: structured/i)).toBeInTheDocument();
+    expect(screen.getByText(/quality: tool_backed/i)).toBeInTheDocument();
     expect(screen.getByText(/observed: 120 closed candles persisted for EURUSD 1h/i)).toBeInTheDocument();
-    expect(screen.getByText(/calculated: ATR\(14\) = 0.0042/i)).toBeInTheDocument();
+    expect(screen.getByText(/deterministic: ATR\(14\) = 0.0042/i)).toBeInTheDocument();
     // The specialist's ANSWER is not fabricated into the stored card.
     expect(screen.queryByText(/no tool calls recorded/i)).not.toBeInTheDocument();
   });
@@ -1057,14 +1156,18 @@ describe("ConversationView conversational AI (real agent turns)", () => {
       specialists: [
         {
           ...agentTurnFixture().specialists[0],
+          // Canonical producer keys (Lin's SpecialistEvidence):
+          // observed_facts + deterministic_calculations.
           evidence: {
-            observed: ["120 closed candles loaded via market.candles"],
-            calculations: ["risk per unit = 0.01 * equity"],
+            observed_facts: ["120 closed candles loaded via market.candles"],
+            deterministic_calculations: ["risk per unit = 0.01 * equity"],
             interpretations: ["trend is established on the 1h window"],
             hypotheses: [],
             missing_inputs: ["current account equity"],
             tool_references: ["market.candles", "math.evaluate"],
-            quality: "tool-backed",
+            quality: "tool_backed",
+            veto: null,
+            veto_reason: "",
           },
         },
       ],
@@ -1091,9 +1194,9 @@ describe("ConversationView conversational AI (real agent turns)", () => {
     await userEvent.click(screen.getByRole("button", { name: "Ask AI" }));
     await waitFor(() => screen.getByRole("button", { name: /Show agent activity/i }));
     await userEvent.click(screen.getByRole("button", { name: /Show agent activity/i }));
-    expect(screen.getByText(/Typed evidence · quality: tool-backed/i)).toBeInTheDocument();
+    expect(screen.getByText(/Typed evidence · quality: tool_backed/i)).toBeInTheDocument();
     expect(screen.getByText(/observed: 120 closed candles loaded/i)).toBeInTheDocument();
-    expect(screen.getByText(/calculated: risk per unit/i)).toBeInTheDocument();
+    expect(screen.getByText(/deterministic: risk per unit/i)).toBeInTheDocument();
     expect(screen.getByText(/missing: current account equity/i)).toBeInTheDocument();
   });
 

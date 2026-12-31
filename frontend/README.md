@@ -223,6 +223,33 @@ runs — never silently. OHLC is never implied from pixels: deterministic
 TA computes from persisted market observations only, with the platform's
 own note rendered verbatim.
 
+### Strategy research workflows (Mission 08 §2)
+
+Zhimski's `research.strategies` / `research.strategy` (e9d5d86) are probed
+per mount and rendered when the build registers them: the comparison report
+(out-of-sample walk-forward folds with regime labels, cost stress, the
+sample-size gate — insufficient samples are reported, NEVER ranked) and the
+strategy-research-v1 workflow (data quality → regime → candidates → tested
+evidence → verdict, with WAIT as a first-class honest result). The ranking
+is rendered with the tool's own "descriptive … not a recommendation, not a
+probability" note; tested evidence and unverified candidates stay visually
+separate. Both tools analyse caller-supplied closed candles (≥70) against
+the full instrument contract — the panel refuses to run with fewer and
+says so. `strategy_name` is required by the platform's
+`demo.mission.create` contract (min_length=1 on both Lin's and Eurelia's
+input models) and validated before any request leaves the browser.
+
+### Provider labels (Mission 08 §5)
+
+The provider bar renders a friendly qualifier derived ONLY from the
+provider the platform reports — Binance (public crypto spot), OANDA
+(practice environment, unverified, read-only — the platform's adapter
+targets the REST-v20 PRACTICE environment), Frankfurter (daily reference
+rates) — always alongside the raw provider name. No label implies a
+capability the connected provider does not have (no forex label on a
+Binance feed; simulated paper fills keep their verbatim SIMULATED venue
+disclosure).
+
 ### Navigation, jobs and comparison (Mission 05 §6)
 
 - One rail navigation across all nine views (mobile: bottom bar, ≥44px

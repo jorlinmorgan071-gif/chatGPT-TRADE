@@ -432,6 +432,7 @@ async function main() {
   const datasetLive = toolStatus("dataset.csv") === "operational";
   const marketCandlesLive = toolStatus("market.candles") === "operational";
   const paperMissionLive = toolStatus("demo.mission.create") === "operational";
+  const strategyResearchLive = toolStatus("research.strategies") === "operational";
 
   // Machine-readable backend identity: every registered tool with its live
   // status, plus the run database's migration head(s).
@@ -485,6 +486,54 @@ async function main() {
 
   // ---- unified preflight: refusal, never a silent split --------------- //
   if (PROFILE === "unified") {
+    // ---- contract-shape checks (Mission 08: observed_facts, strategy_name) //
+    // observed_facts: verified against the LIVE OpenAPI schema the candidate
+    // serves — the specialist-evidence contract must emit the canonical
+    // keys (observed_facts + deterministic_calculations), never the
+    // observed/calculations pair this consumer once wrongly expected.
+    let observedFactsOk = false;
+    let observedFactsDetail = "openapi schema unreadable";
+    try {
+      const openapi = await fetch(`${BACKEND_URL}/openapi.json`).then((r) => r.json());
+      const schemas = openapi?.components?.schemas ?? {};
+      const evidenceSchema =
+        schemas.SpecialistOut?.properties?.evidence ??
+        schemas.SpecialistEvidence ??
+        null;
+      let props = evidenceSchema?.properties ?? null;
+      if (!props && evidenceSchema?.$ref) {
+        const refName = String(evidenceSchema.$ref).split("/").pop();
+        props = schemas[refName]?.properties ?? null;
+      }
+      const hasObservedFacts = Boolean(props?.observed_facts);
+      const hasDetCalc = Boolean(props?.deterministic_calculations);
+      observedFactsOk = hasObservedFacts && hasDetCalc;
+      observedFactsDetail = `observed_facts=${hasObservedFacts}, deterministic_calculations=${hasDetCalc}`;
+    } catch (err) {
+      observedFactsDetail = `openapi probe failed: ${String(err).slice(0, 120)}`;
+    }
+    report.evidence_contract = {
+      consumer: "frontend/src/api/ai.ts SpecialistTurn.evidence",
+      expected_keys: ["observed_facts", "deterministic_calculations"],
+      live_check: { ok: observedFactsOk, detail: observedFactsDetail },
+      note:
+        "Zhimski's strategy/chart evidence uses calculations (verified separately at e9d5d86); the two contracts are deliberately NOT aliased.",
+    };
+    // strategy_name: demo.mission.create's input schema must REQUIRE it
+    // (both Lin's and Eurelia's input models: min_length=1).
+    const missionCreateTool = (toolList?.items ?? toolList ?? []).find(
+      (t) => t.name === "demo.mission.create",
+    );
+    const strategyNameRequired = Boolean(
+      missionCreateTool?.input_schema?.required?.includes("strategy_name"),
+    );
+    report.evidence_contract.strategy_name_required = {
+      ok: strategyNameRequired,
+      detail: missionCreateTool?.input_schema
+        ? `required: ${JSON.stringify(missionCreateTool.input_schema.required ?? [])}`
+        : "input_schema not exposed by this build",
+    };
+
     const required = [
       { name: "auth (admin user + api key minted)", ok: key.token.startsWith("mpk_") },
       { name: "AI routes (GET /ai/models)", ok: aiLive },
@@ -492,10 +541,56 @@ async function main() {
       { name: "tool research.chart operational", ok: chartResearchLive },
       { name: "tool documents.research operational", ok: documentsResearchLive },
       { name: "tool dataset.csv operational", ok: datasetLive },
+      { name: "tool research.strategies operational (strategy research journey)", ok: strategyResearchLive },
       { name: "tool market.candles operational", ok: marketCandlesLive },
       { name: "SSE stream endpoint served", ok: sseLive },
       { name: "tool demo.mission.create operational", ok: paperMissionLive },
+      { name: "contract: specialist evidence emits observed_facts + deterministic_calculations (live OpenAPI)", ok: observedFactsOk },
+      { name: "contract: demo.mission.create input schema requires strategy_name (live tool registry)", ok: strategyNameRequired },
     ];
+    report.preflight.required = required.map((r) => ({
+      contract: r.name,
+      satisfied: r.ok,
+    }));
+
+    // ---- single-backend proof (Mission 08: never silently split) ------- //
+    // (a) Exactly ONE backend process serves every probe above: all
+    //     probes hit BACKEND_URL and there is exactly one uvicorn child.
+    const uvicornChildren = children.filter((c) =>
+      c.spawnargs?.some((a) => String(a).includes("uvicorn")),
+    );
+    // (b) The run DATABASE belongs to THIS candidate: its migration head
+    //     must equal the candidate worktree's alembic graph head.
+    const treeHeads = capture(BACKEND_PYTHON, [
+      "-c",
+      "import sys;sys.path.insert(0,'.');"
+        + "from alembic.config import Config;"
+        + "from alembic.script import ScriptDirectory;"
+        + "cfg=Config('alembic.ini');"
+        + "print(';'.join(ScriptDirectory.from_config(cfg).get_heads()))",
+    ], BACKEND_DIR);
+    const dbHeads = report.backend_identity.migration_heads ?? [];
+    const singleBackendOk =
+      uvicornChildren.length === 1 &&
+      Boolean(treeHeads) &&
+      treeHeads.split(";").sort().join(";") === [...dbHeads].sort().join(";");
+    report.preflight.single_backend = {
+      ok: singleBackendOk,
+      backend_processes: uvicornChildren.length,
+      candidate_alembic_heads: treeHeads ? treeHeads.split(";") : null,
+      run_database_heads: dbHeads,
+      note:
+        "ONE backend process + ONE database: every probe hits this process; the run DB's migration head equals the candidate worktree's alembic head (a foreign DB would refuse).",
+    };
+    if (!singleBackendOk) {
+      report.preflight.refusal_reasons.push(
+        `single-backend proof failed: ${uvicornChildren.length} backend process(es); candidate heads ${treeHeads} vs DB heads ${dbHeads.join(";")}`,
+      );
+    }
+    required.push({
+      name: "single backend + single database (process count + migration-head ownership)",
+      ok: singleBackendOk,
+    });
     report.preflight.required = required.map((r) => ({
       contract: r.name,
       satisfied: r.ok,
@@ -719,6 +814,20 @@ async function main() {
       await answer.waitFor({ timeout: 5_000 });
       const text = (await answer.textContent()) ?? "";
       if (text.trim().length === 0) throw new Error("assistant answer was empty");
+      // Mission 08 regression: the specialist's typed evidence renders
+      // from the CANONICAL contract (observed_facts /
+      // deterministic_calculations) — the defect was specialist
+      // observations never rendering under the old keys.
+      await page.getByRole("button", { name: /Show agent activity/i }).click();
+      const evidenceSummary = page.getByText(/Typed evidence/i).first();
+      await evidenceSummary.waitFor({ timeout: 10_000 });
+      // The evidence block is a collapsed <details> — open it, then require
+      // a VISIBLE observed:/deterministic: line (the canonical contract).
+      await evidenceSummary.click();
+      await page
+        .locator(".prov-specialist li", { hasText: /^(observed|deterministic):/i })
+        .first()
+        .waitFor({ timeout: 10_000 });
     });
     await shot(page, "03c-ai-turn");
   }
@@ -872,6 +981,38 @@ async function main() {
     page.getByText(/with levels from the strategy result/).waitFor(),
       "fixture: Binance-shaped mirror (deterministic)");
   await shot(page, "06-research");
+
+  // -- strategy research workflows (Mission 08 §2) ---------------------- //
+  if (strategyResearchLive && marketCandlesLive) {
+    await check(
+      "strategy research: research.strategies compare runs live with sample gating",
+      async () => {
+        await page
+          .getByRole("button", { name: /Compare catalog strategies/i })
+          .click();
+        // The comparison report renders: per-kind cards with the honest
+        // sample verdicts and the descriptive ranking note.
+        await page
+          .getByText(/Strategy comparison · BTCUSDT/i)
+          .waitFor({ timeout: 120_000 });
+        await page
+          .getByText(/sufficient sample|insufficient sample/i)
+          .first()
+          .waitFor();
+        await page.getByText(/not a recommendation/i).waitFor();
+      },
+      "fixture: Binance-shaped mirror candles fed to the real deterministic tool",
+    );
+    await shot(page, "06b-strategy-research");
+  } else {
+    console.log(
+      `     research.strategies ${toolStatus("research.strategies")} / market.candles ${toolStatus("market.candles")} on this build. Strategy research step SKIPPED (needs both: the tool AND a candle source on ONE backend). Named blocker: no single build registers Zhimski's research tools together with Lin's market data.`,
+    );
+    recordSkip(
+      "strategy research: research.strategies compare runs live with sample gating",
+      `research.strategies is ${toolStatus("research.strategies")} and market.candles is ${toolStatus("market.candles")} on this build; the journey needs both on ONE backend.`,
+    );
+  }
 
   // A REAL chart screenshot generated in the browser itself (canvas with
   // symbol/timeframe text + candles), so tesseract gets a genuine image.
@@ -1302,6 +1443,18 @@ async function main() {
         // empty/complete record.
         await page.getByText(/turn summary only/i).first().waitFor({ timeout: 20_000 });
         await page.getByText(/per-specialist answers/i).first().waitFor();
+        // Mission 08 regression: the evidence the platform DOES persist
+        // (metadata specialist_evidence, model_dump of the real contract)
+        // renders from the canonical keys after the reload.
+        const persistedSummary = page.getByText(/Persisted evidence/i).first();
+        await persistedSummary.waitFor({ timeout: 20_000 });
+        // Open the collapsed persisted-evidence block and require a
+        // VISIBLE observed:/deterministic: line (canonical keys, stored path).
+        await persistedSummary.click();
+        await page
+          .locator(".prov-block li", { hasText: /^(observed|deterministic):/i })
+          .first()
+          .waitFor({ timeout: 10_000 });
       },
     );
   }

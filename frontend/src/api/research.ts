@@ -287,6 +287,142 @@ function outputOf<T>(invocation: ToolInvocation): T {
   return invocation.output as T;
 }
 
+// --------------------------------------------------------------------- //
+// research.strategies / research.strategy (Zhimski e9d5d86, Mission 05
+// §3/§5: robust comparison + the strategy-research-v1 workflow). Both take
+// CALLER-SUPPLIED closed candles (70..600) + the full instrument spec.
+// --------------------------------------------------------------------- //
+
+export interface ResearchStrategiesInput {
+  candles: Record<string, unknown>[];
+  instrument: Record<string, unknown>;
+  /** Strategy kinds to compare (default: the full catalog). */
+  kinds?: string[];
+  /** Out-of-sample walk-forward folds (2..5, default 3). */
+  folds?: number;
+  initial_equity?: string;
+  risk_pct?: string;
+}
+
+export interface StrategyReport {
+  kind: string;
+  catalog_version: string;
+  sample: {
+    candles: number;
+    first_opened_at: string;
+    last_opened_at: string;
+    oos_folds: number;
+    oos_trades: number;
+    full_sample_trades: number;
+    sufficient_for_ranking: boolean;
+  };
+  full_sample: {
+    net_pnl_total: number;
+    metrics: {
+      trade_count?: number;
+      win_rate?: number;
+      expectancy?: number;
+      profit_factor?: number;
+      max_drawdown_absolute?: number;
+      max_drawdown_pct?: number;
+    };
+    drawdown_duration?: unknown;
+    exposure?: unknown;
+    trade_distribution?: unknown;
+  };
+  oos_folds_report: {
+    fold: number;
+    from_index: number;
+    to_index: number;
+    regime: string | null;
+    trade_count: number;
+    net_pnl_sum: number | null;
+    benchmark_buy_hold_pct?: number | null;
+  }[];
+  failing_folds: number[];
+  cost_stress: {
+    base_costs?: Record<string, unknown> | null;
+    runs: { costs: Record<string, unknown>; net_pnl_total: number; trade_count: number }[];
+    sensitivity?: {
+      note: string;
+      net_pnl_cheapest: number;
+      net_pnl_costliest: number;
+      delta: number;
+      spread_from: number;
+      spread_to: number;
+    } | null;
+  };
+  verdict: string;
+}
+
+export interface ResearchStrategiesResponse {
+  instrument: string;
+  series_regime: string | null;
+  series_summary: Record<string, unknown>;
+  reports: StrategyReport[];
+  oos_ranking: { kind: string; oos_net_pnl_sum: number; oos_trades: number }[];
+  ranking_note: string;
+  method: string;
+  limitations: string[];
+  guarantees: string[];
+  tool: string;
+  evaluated_at: string;
+}
+
+export interface ResearchStrategyInput {
+  candles: Record<string, unknown>[];
+  instrument: Record<string, unknown>;
+  min_trades_for_setup?: number;
+  initial_equity?: string;
+  risk_pct?: string;
+}
+
+export interface StrategyWorkflowStep {
+  step: string;
+  tool: string;
+  trace_id: string;
+  result: Record<string, unknown>;
+}
+
+export interface ResearchStrategyResponse {
+  workflow: "strategy-research-v1";
+  trace_id: string;
+  steps: StrategyWorkflowStep[];
+  data_quality: {
+    candles: number;
+    closed_candles: number;
+    volume_valid: boolean;
+    volume_missing: number;
+    regular_spacing: boolean;
+    issues: { code: string; detail: string }[];
+  };
+  regime: { trend_state: string; volatility_regime: string | null };
+  candidates: string[];
+  evidence: {
+    kind: string;
+    catalog_version: string;
+    regime_fit: string | null;
+    trades: number;
+    sufficient_trades: boolean;
+    expectancy: number | null;
+    profit_factor: number | null;
+    net_pnl_total: number;
+    viable_setup: boolean;
+    tool: string;
+    trace_id: string;
+  }[];
+  verdict: {
+    action: "setups" | "WAIT" | string;
+    setup_candidates: string[];
+    reason: string;
+    note: string;
+  };
+  series: Record<string, unknown>;
+  guarantees: string[];
+  tool: string;
+  evaluated_at: string;
+}
+
 export const research = {
   /** Is a tool registered and operational on this build? (Probe.) */
   toolAvailable: async (name: string): Promise<boolean> => {
@@ -304,4 +440,14 @@ export const research = {
     tools
       .invoke("documents.research", input as unknown as Record<string, unknown>)
       .then((inv) => outputOf<DocumentsResearchResponse>(inv)),
+
+  strategies: (input: ResearchStrategiesInput) =>
+    tools
+      .invoke("research.strategies", input as unknown as Record<string, unknown>)
+      .then((inv) => outputOf<ResearchStrategiesResponse>(inv)),
+
+  strategy: (input: ResearchStrategyInput) =>
+    tools
+      .invoke("research.strategy", input as unknown as Record<string, unknown>)
+      .then((inv) => outputOf<ResearchStrategyResponse>(inv)),
 };

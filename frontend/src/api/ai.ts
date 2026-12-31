@@ -125,18 +125,26 @@ export interface SpecialistTurn {
   error_message: string | null;
   model_id: string | null;
   provider: string | null;
-  /** Typed structured evidence (Lin 7a33d94, additive): observed facts,
-   *  calculations, interpretations, hypotheses, missing inputs, tool
-   *  references and a runtime-derived quality label. Null when the
-   *  specialist failed. */
+  /** Typed structured evidence (Lin's SpecialistEvidence @ 5c5b768,
+   *  verified read-only from source — identical field names at 7a33d94):
+   *  observed_facts, deterministic_calculations, interpretations,
+   *  hypotheses, missing inputs, tool references, a runtime-derived
+   *  quality label, and the risk guardian's veto flag. Null when the
+   *  specialist failed. NOTE: the deterministic-calculations property is
+   *  `deterministic_calculations` on THIS contract — Zhimski's strategy/
+   *  chart evidence uses `calculations`; the two are deliberately NOT
+   *  aliased (no speculative masks). */
   evidence: {
-    observed?: string[];
-    calculations?: string[];
+    observed_facts?: string[];
+    deterministic_calculations?: string[];
     interpretations?: string[];
     hypotheses?: string[];
     missing_inputs?: string[];
     tool_references?: string[];
     quality?: string;
+    /** Risk-guardian veto flag (other specialists leave this unset). */
+    veto?: boolean | null;
+    veto_reason?: string;
     [k: string]: unknown;
   } | null;
 }

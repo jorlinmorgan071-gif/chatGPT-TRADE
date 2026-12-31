@@ -32,24 +32,29 @@ function toolName(call: Record<string, unknown>): string {
  * only this evidence is, and it is rendered exactly as stored.
  */
 export interface PersistedEvidence {
-  observed?: string[];
-  calculations?: string[];
+  /** The message metadata is a model_dump of Lin's SpecialistEvidence —
+   *  the REAL keys (observed_facts / deterministic_calculations), the
+   *  same contract as the live turn. */
+  observed_facts?: string[];
+  deterministic_calculations?: string[];
   interpretations?: string[];
   hypotheses?: string[];
   missing_inputs?: string[];
   tool_references?: string[];
   quality?: string;
+  veto?: boolean | null;
+  veto_reason?: string;
   [k: string]: unknown;
 }
 
 function EvidenceList({ evidence }: { evidence: PersistedEvidence }) {
   return (
     <ul className="faint" style={{ margin: "4px 0 0", paddingLeft: "1.1rem" }}>
-      {(evidence.observed ?? []).map((e) => (
+      {(evidence.observed_facts ?? []).map((e) => (
         <li key={`o-${e}`}>observed: {e}</li>
       ))}
-      {(evidence.calculations ?? []).map((e) => (
-        <li key={`c-${e}`}>calculated: {e}</li>
+      {(evidence.deterministic_calculations ?? []).map((e) => (
+        <li key={`c-${e}`}>deterministic: {e}</li>
       ))}
       {(evidence.interpretations ?? []).map((e) => (
         <li key={`i-${e}`}>interpreted: {e}</li>
@@ -212,11 +217,11 @@ export function AgentTurnCard({
                         Typed evidence{s.evidence.quality ? ` · quality: ${s.evidence.quality}` : ""}
                       </summary>
                       <ul className="faint" style={{ margin: "4px 0 0", paddingLeft: "1.1rem" }}>
-                        {(s.evidence.observed ?? []).map((e) => (
+                        {(s.evidence.observed_facts ?? []).map((e) => (
                           <li key={`o-${e}`}>observed: {e}</li>
                         ))}
-                        {(s.evidence.calculations ?? []).map((e) => (
-                          <li key={`c-${e}`}>calculated: {e}</li>
+                        {(s.evidence.deterministic_calculations ?? []).map((e) => (
+                          <li key={`c-${e}`}>deterministic: {e}</li>
                         ))}
                         {(s.evidence.interpretations ?? []).map((e) => (
                           <li key={`i-${e}`}>interpreted: {e}</li>
@@ -230,6 +235,9 @@ export function AgentTurnCard({
                         {(s.evidence.tool_references ?? []).map((e) => (
                           <li key={`t-${e}`}>tool: {e}</li>
                         ))}
+                        {s.evidence.veto_reason ? (
+                          <li key="veto-reason">risk veto: {s.evidence.veto_reason}</li>
+                        ) : null}
                       </ul>
                     </details>
                   ) : null}

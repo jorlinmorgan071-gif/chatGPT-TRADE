@@ -127,6 +127,20 @@ function isMultipleOf(
   return p >= t && p % t === 0n;
 }
 
+/**
+ * Pre-submission validation mirroring the platform's demo.mission.create
+ * contract: strategy_name is REQUIRED (min_length=1 on both Lin's and
+ * Eurelia's input models). Returns the actionable error or null.
+ */
+export function validateMissionSubmission(input: {
+  strategyName: string;
+}): string | null {
+  if (!input.strategyName.trim()) {
+    return "A catalog strategy is required — the platform refuses a mission without one.";
+  }
+  return null;
+}
+
 export interface MissionConfigPayload {
   instrument: string;
   timeframe: string;
@@ -319,6 +333,12 @@ export function PaperView() {
 
   async function createMission() {
     setFormError(null);
+    const invalid = validateMissionSubmission({ strategyName: mStrategy });
+    if (invalid) {
+      setFormError(invalid);
+      return;
+    }
+    const strategyName = mStrategy.trim();
     const built = buildMissionConfig({
       instrument: mInstrument,
       timeframe: mTimeframe,
@@ -335,7 +355,7 @@ export function PaperView() {
       await demoMissions.create({
         demo_account_id: mAccount,
         name: mName.trim(),
-        strategy_name: mStrategy,
+        strategy_name: strategyName,
         config: built.config as unknown as Record<string, unknown>,
       });
       setCreatingMission(false);

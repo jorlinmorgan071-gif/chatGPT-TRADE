@@ -23,6 +23,7 @@ import {
   type StrategyDescriptor,
 } from "@/api/types";
 import { CandleChart, type StrategyLevels } from "@/components/CandleChart";
+import { StrategyResearchPanel } from "@/components/StrategyResearch";
 import { ChartIntakePanel } from "@/components/ChartIntake";
 import { DocumentsPanel } from "@/components/DocumentsPanel";
 import { ResearchResultCard } from "@/components/ResearchResultCard";
@@ -398,6 +399,17 @@ export function ResearchView() {
           </>
         )}
       </section>
+
+      {/* Zhimski's canonical strategy research workflows (probe-gated) */}
+      <StrategyResearchPanel
+        symbol={symbol}
+        timeframe={timeframe}
+        candles={candles}
+        spec={spec}
+        equity={equity}
+        riskPct={riskPct}
+        onNeedCandles={() => fetchCandles()}
+      />
 
       {/* Result */}
       {mission ? (
