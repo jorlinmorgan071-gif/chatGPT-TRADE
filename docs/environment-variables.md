@@ -19,6 +19,7 @@ invalid configuration refuses to boot with a precise error.
 | `MONEYPULATOR_RATE_LIMIT_WINDOW_SECONDS` | `60` | Refill window. |
 | `MONEYPULATOR_TOOL_TIMEOUT_SECONDS` | `5` | Default wall-clock timeout for tools that opt into timeouts. |
 | `MONEYPULATOR_ORCHESTRATOR_MAX_WORKERS` | `4` | Upper bound on parallel mission tasks (1–32). |
+| `MONEYPULATOR_CORS_ORIGINS` | *(empty)* | Comma-separated exact origins allowed to call the API from a browser (e.g. `https://workstation.example`). Empty (default) ⇒ no CORS middleware, cross-origin browser requests unchanged. Bearer-token auth only — cookies/credentials are never enabled. |
 | `MONEYPULATOR_MARKET_DATA_PROVIDER` | *(empty)* | Provider name (e.g. `polygon`). Empty ⇒ market tools honestly report `unconfigured`. |
 | `MONEYPULATOR_MARKET_DATA_API_KEY` | *(empty)* | Provider credential. Never logged. |
 | `MONEYPULATOR_REAL_TRADING_ENABLED` | `false` | Real-money trading switch. **Requires acknowledgement.** |

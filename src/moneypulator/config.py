@@ -58,6 +58,14 @@ class Settings(BaseSettings):
     tool_timeout_seconds: float = Field(default=5.0, gt=0)
     orchestrator_max_workers: int = Field(default=4, ge=1, le=32)
 
+    # Cross-origin browser access. Empty (default) installs no CORS
+    # middleware at all — behaviour is identical to before this setting
+    # existed. Set a comma-separated list of exact origins (e.g.
+    # "https://app.example.com") to allow a browser frontend served from a
+    # different origin to call the API. Credentials/cookies are never
+    # enabled; the API uses bearer tokens.
+    cors_origins: str = ""
+
     # Market data - deliberately unconfigured by default. The platform never
     # fabricates market data; without a provider the market tools report
     # `unconfigured`.
@@ -99,6 +107,11 @@ class Settings(BaseSettings):
     def market_data_configured(self) -> bool:
         return bool(self.market_data_provider and self.market_data_api_key)
 
+    @property
+    def cors_origin_list(self) -> list[str]:
+        """Parsed, deduplicated CORS origin allowlist (empty = CORS off)."""
+        return list(dict.fromkeys(o.strip() for o in self.cors_origins.split(",") if o.strip()))
+
     def summary(self) -> dict[str, object]:
         """Non-secret configuration snapshot, safe for logs and status endpoints."""
         return {
@@ -117,4 +130,5 @@ class Settings(BaseSettings):
             "orchestrator_max_workers": self.orchestrator_max_workers,
             "market_data_provider": self.market_data_provider or "unconfigured",
             "real_trading_enabled": self.real_trading_enabled,
+            "cors_origins": len(self.cors_origin_list),
         }

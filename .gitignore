@@ -25,6 +25,12 @@ venv/
 .coverage
 htmlcov/
 
+# Frontend (MORGÆN workstation)
+node_modules/
+frontend/coverage/
+frontend/dist/
+*.local
+
 # Editors / OS
 .idea/
 .vscode/

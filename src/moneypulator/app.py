@@ -143,6 +143,21 @@ def create_app(settings: Settings | None = None) -> FastAPI:
 
     app.add_middleware(RateLimitMiddleware)
     app.add_middleware(RequestContextMiddleware)
+    # CORS is strictly opt-in: with no configured origins no middleware is
+    # installed and cross-origin browser requests behave exactly as before.
+    # Added last so it wraps the stack (preflight OPTIONS is answered before
+    # rate limiting and auth, which is what browser clients require).
+    if settings.cors_origin_list:
+        from fastapi.middleware.cors import CORSMiddleware
+
+        app.add_middleware(
+            CORSMiddleware,
+            allow_origins=settings.cors_origin_list,
+            allow_methods=["GET", "POST", "PATCH", "DELETE", "OPTIONS"],
+            allow_headers=["Authorization", "Content-Type", "X-Request-ID"],
+            # Bearer-token API: no cookies, so credentials stay off.
+            allow_credentials=False,
+        )
     install_error_handlers(app)
     app.include_router(api_router)
 

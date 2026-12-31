@@ -77,6 +77,23 @@ pytest          # full suite
 pytest tests/test_orchestration.py -v
 ```
 
+## Frontend (MORGÆN workstation)
+
+The web client lives in [`frontend/`](frontend/README.md) — a React 18 +
+TypeScript trading intelligence workstation built on this API. It talks to
+the same-origin `/api/v1` in development (Vite proxy) and can be enabled
+for cross-origin deployments with `MONEYPULATOR_CORS_ORIGINS`.
+
+```bash
+cd frontend
+npm install
+npm run dev      # http://localhost:5173 with the API on :8000
+```
+
+See [frontend/README.md](frontend/README.md) for the full command set,
+architecture and the honest capability classification.
+
+
 ## Repository layout
 
 ```
@@ -84,6 +101,7 @@ src/moneypulator/     core package (config, db, events, security, memory,
                       tools, agents, orchestration, observability, api)
 alembic/              migration environment and versions
 tests/                integration test suite
+frontend/             MORGÆN workstation (React + TypeScript web client)
 docs/                 architecture, contracts and integration guides
 ```
 
