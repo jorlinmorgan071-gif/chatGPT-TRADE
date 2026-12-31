@@ -98,16 +98,28 @@ are in the Mission 03 engineering report.
 
 ### The conversation view
 
-The platform has **no conversational LLM** (Mission 01 did not claim one),
-so the UI never fabricates an assistant reply. Instead:
-
-- **Note mode** stores your message through the real message API and says
-  plainly that AI replies are not connected.
+- **Ask AI mode** (Mission 05) runs a real multi-agent turn through
+  `POST /api/v1/ai/conversations/{id}/agent-turn`: the platform's mission
+  operator plans, specialists call the platform's actual tools, and the
+  answer lands in the thread with its recorded provenance (roles, planner
+  reasoning, disagreement, partial failures, trace ids). The composer is
+  gated on the **live model roster** (`GET /api/v1/ai/models`): only
+  healthy free-tier models make AI available — paid models are never
+  offered as a fallback (mirroring the backend's hard `free_tier` gate).
+  One shared `AIStatusProvider` loads the roster, so the composer and the
+  sidebar can never disagree about availability. A turn can be stopped
+  ("stop waiting"): the client aborts, the thread refreshes (the server
+  may finish the turn anyway), and the draft is kept for retry.
+- **Note mode** stores your message through the real message API.
 - **Research mode** runs the real `research_question` workflow
   (deterministic math evaluation, cross-checked, with optional memory
   recall), then persists the result into the thread as a `tool` message —
   so history survives reload on any device. The expression list is
   auto-detected from your text and always shown for review before running.
+- The sidebar shows the **model roster** (`/ai/models`, with paid models
+  explicitly excluded) and **recent turn records** (`/ai/turns`) with the
+  model, status, latency and token counts the platform actually recorded
+  — failed turns render as failed, never greenwashed.
 
 ### Honest states everywhere
 
@@ -116,9 +128,9 @@ so the UI never fabricates an assistant reply. Instead:
   attempt surfaces the server's real 503 envelope (code, message, trace id).
 - The risk calculator computes through `POST /tools/math.evaluate/invoke`
   and displays the exact expression evaluated server-side.
-- Chart screenshots are validated (PNG/JPEG/WebP ≤ 5 MB) and previewed
-  locally; the analysis service does not exist yet, so the panel states
-  that and uploads nothing.
+- When the roster reports no healthy free model (or cannot be reached),
+  the composer says AI is unavailable and states the exact reason — it
+  never silently routes text to a paid model or fabricates a reply.
 - Demo trading: not connected (market-infrastructure mission). Real-money
   trading: disabled — no controls exist for it in this app.
 - Notifications/status update by 30-second polling, labelled as polling —
@@ -137,7 +149,7 @@ so the UI never fabricates an assistant reply. Instead:
 | Chart keyboard operation, pinch-zoom, local drawing drafts (level/trendline) | implemented and tested — drawings are tab-local drafts, honestly labelled, never synced |
 | Battery-aware polling (pauses when the tab is hidden) | implemented and tested |
 | WCAG contrast (both themes) | verified by test (light-theme faint text fixed 3.63→5.26) |
-| Conversational AI replies | **not implemented — no platform LLM API exists**; honest notice with integration seam, never a fabricated reply |
+| Conversational AI replies (multi-agent agent-turn) | implemented and tested — roster-gated on free models, provenance rendered from the recorded turn, abort/retry supported; live model-backed E2E against the z-ai CLI environment |
 | Market provider health (provider, state, circuit breaker, clock drift) | implemented and tested — honestly labelled REST polling, never a stream |
 | Candle chart from real `market.candles` (zoom/pan/crosshair, forming-candle marker) | implemented and tested |
 | Bid/ask/mid/spread from real `market.quote` | implemented and tested |
@@ -154,7 +166,7 @@ so the UI never fabricates an assistant reply. Instead:
 | Order submission (paper or real) | **not available**: the platform ships no demo broker driver (`BROKER_ADAPTERS` is empty) and real-money trading is forbidden — no order controls exist in this app |
 | Chart screenshot analysis | interface only — local validation + preview + quality-preparation guidance; no backend analysis endpoint exists |
 | Document reading (PDF/TXT/MD/DOCX/CSV/XLSX) | **intentionally unavailable** — no backend contracts; explicit prerequisite stated, nothing uploaded |
-| Conversational LLM replies | **not implemented** (platform has none) — stated plainly |
+| Model/provider visibility | implemented and tested — `/ai/models` roster (free-tier gate mirrored, paid excluded) + `/ai/turns` recent records |
 | Google OIDC | **not implemented** (reserved in platform schema) — no fake button |
 | Live market streaming | **does not exist** — the platform polls REST; every surface says so |
 | Cross-device sync | conversations/memories/missions are account-sourced via the API; UI preferences are local-only and labelled as such |

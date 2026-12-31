@@ -14,6 +14,9 @@ import { conversations, missions } from "@/api/endpoints";
 import type { Conversation, Mission, Message } from "@/api/types";
 import { AgentsPanel } from "@/components/AgentsPanel";
 import { InferenceNotice } from "@/components/InferenceNotice";
+import { AgentTurnCard } from "@/components/ai/AgentTurnCard";
+import { ModelRosterPanel, TurnRecordsPanel } from "@/components/ai/ModelRosterPanel";
+import { AIStatusProvider, useAIStatus } from "@/components/ai/AIStatus";
 import { JobTracker } from "@/components/JobTracker";
 import { MissionResultCard } from "@/components/MissionCard";
 import { ResearchResultCard } from "@/components/ResearchResultCard";
@@ -28,9 +31,10 @@ import { TIMEFRAMES, type MissionJob, type StrategyDescriptor } from "@/api/type
 import { ErrorBanner } from "@/components/ErrorBanner";
 import { EmptyState, Loading, Modal, formatTime, relativeTime } from "@/components/ui";
 import { ApiError } from "@/api/client";
+import { ai as aiApi } from "@/api/ai";
 import { useApiError, useSession } from "@/state/session";
 
-type ComposerMode = "note" | "research" | "strategy";
+type ComposerMode = "note" | "ai" | "research" | "strategy";
 
 const MATH_WORDS = new Set([
   "sqrt", "ln", "log", "exp", "min", "max", "pow", "abs", "pi", "tau", "e",
@@ -69,6 +73,19 @@ function parseMissionMessage(m: Message): Mission | null {
   }
 }
 
+/** Provenance the backend stores on assistant messages (agent turns). */
+interface AssistantMeta {
+  roles_used?: string[];
+  planner_reasoning?: string;
+  disagreement?: string[];
+  partial_failures?: string[];
+  trace_ids?: string[];
+}
+
+function isAssistantWithProvenance(m: Message): boolean {
+  return m.role === "assistant" && m.metadata != null;
+}
+
 interface FailedJobRecord {
   workflow: string;
   status: string;
@@ -94,7 +111,20 @@ function parseStrategyMissionMessage(m: Message): StrategyResearchMission | null
   }
 }
 
+/**
+ * ConversationView mounts exactly one AIStatusProvider so the composer and
+ * the sidebar roster/turn panels share a single roster fetch — they can
+ * never disagree about whether AI replies are available.
+ */
 export function ConversationView() {
+  return (
+    <AIStatusProvider>
+      <ConversationViewInner />
+    </AIStatusProvider>
+  );
+}
+
+function ConversationViewInner() {
   const { stage } = useSession();
   const { error, capture, clear } = useApiError();
   const [conversationList, setConversationList] = useState<Conversation[] | null>(null);
@@ -118,6 +148,10 @@ export function ConversationView() {
   const [strategyRunning, setStrategyRunning] = useState(false);
   // Background (worker-executed) jobs started from this conversation.
   const [background, setBackground] = useState(false);
+  // AI turn state (real agent-turn API; one in flight at a time).
+  const { aiAvailable } = useAIStatus();
+  const [aiRunning, setAiRunning] = useState(false);
+  const aiAbortRef = useRef<AbortController | null>(null);
   const [activeJobs, setActiveJobs] = useState<
     { jobId: string; conversationId: string; workflow: string }[]
   >([]);
@@ -268,6 +302,44 @@ export function ConversationView() {
       { jobId: job.job_id, conversationId: selectedId, workflow },
     ]);
     return true;
+  }
+
+  /**
+   * One real multi-agent AI turn. The backend persists BOTH messages, so on
+   * success we simply refresh the thread from the server (source of truth).
+   * On failure the draft is preserved for retry; nothing is fabricated.
+   */
+  async function sendAI() {
+    if (!selectedId || !draft.trim() || aiRunning) return;
+    const message = draft.trim();
+    setAiRunning(true);
+    clear();
+    const controller = new AbortController();
+    aiAbortRef.current = controller;
+    try {
+      await aiApi.agentTurn(selectedId, message, controller.signal);
+      // Reload the thread: the server stored the user message AND the
+      // assistant answer with its provenance metadata.
+      const result = await conversations.listMessages(selectedId);
+      setMessages(result.items);
+      setDraft("");
+    } catch (err) {
+      if (err instanceof DOMException && err.name === "AbortError") {
+        // Deliberate cancel: the turn may still complete server-side; the
+        // honest recovery is a thread refresh.
+        try {
+          const result = await conversations.listMessages(selectedId);
+          setMessages(result.items);
+        } catch {
+          /* keep the draft; retry available */
+        }
+      } else {
+        capture(err); // draft preserved for retry
+      }
+    } finally {
+      setAiRunning(false);
+      aiAbortRef.current = null;
+    }
   }
 
   async function sendNote() {
@@ -464,6 +536,8 @@ export function ConversationView() {
             )}
           </div>
           <AgentsPanel />
+          <ModelRosterPanel />
+          <TurnRecordsPanel />
         </aside>
 
         <section className="panel convo-main" aria-label="Conversation thread">
@@ -504,7 +578,7 @@ export function ConversationView() {
                       title="Empty thread"
                       hint="Write a note, or switch to Math / Strategy mode to run deterministic research."
                     />
-                    <InferenceNotice />
+                    {!aiAvailable ? <InferenceNotice /> : null}
                   </div>
                 ) : (
                   messages.map((m) => {
@@ -524,6 +598,28 @@ export function ConversationView() {
                         <div className="msg" key={m.id}>
                           <div style={{ width: "100%" }}>
                             <ResearchResultCard mission={strategyMission} />
+                          </div>
+                        </div>
+                      );
+                    }
+                    if (isAssistantWithProvenance(m)) {
+                      const meta = (m.metadata ?? {}) as AssistantMeta;
+                      return (
+                        <div className="msg" key={m.id}>
+                          <div style={{ width: "100%" }}>
+                            <AgentTurnCard
+                              turn={{
+                                conversation_id: m.conversation_id,
+                                response: m.content,
+                                planner_reasoning: meta.planner_reasoning ?? "",
+                                roles_used: meta.roles_used ?? [],
+                                specialists: [],
+                                disagreement: meta.disagreement ?? [],
+                                partial_failures: meta.partial_failures ?? [],
+                                trace_ids: meta.trace_ids ?? [],
+                                assistant_message_id: m.id,
+                              }}
+                            />
                           </div>
                         </div>
                       );
@@ -569,6 +665,17 @@ export function ConversationView() {
                     );
                   })
                 )}
+                {aiRunning ? (
+                  <div className="msg">
+                    <div>
+                      <div className="msg-role">AI agents</div>
+                      <div className="msg-body" style={{ display: "flex", gap: "var(--space-3)", alignItems: "center" }}>
+                        <span className="spinner" aria-hidden="true" />
+                        Planner and specialists are working (real tool calls, may take a while)…
+                      </div>
+                    </div>
+                  </div>
+                ) : null}
                 {missionRunning ? (
                   <div className="msg">
                     <div>
@@ -609,6 +716,19 @@ export function ConversationView() {
 
               <div className="composer">
                 <div className="composer-modes" role="group" aria-label="Composer mode">
+                  <button
+                    className="mode-toggle"
+                    aria-pressed={mode === "ai"}
+                    onClick={() => setMode("ai")}
+                    disabled={!aiAvailable}
+                    title={
+                      aiAvailable
+                        ? "Multi-agent AI turn: planner + specialists with real tool calls."
+                        : "AI is unavailable: no eligible free model is healthy on the server."
+                    }
+                  >
+                    ✦ Ask AI
+                  </button>
                   {mode !== "note" ? (
                     <label
                       className="mode-toggle"
@@ -736,15 +856,18 @@ export function ConversationView() {
                     placeholder={
                       mode === "note"
                         ? "Write a note to your future self…"
-                        : mode === "strategy"
-                          ? "Ask a research question — it is saved with the strategy result."
-                          : "Ask a research question. Arithmetic lines are detected as expressions — edit them above before running."
+                        : mode === "ai"
+                          ? "Ask anything — planner + specialists answer with real tool calls (market data, math, documents, memory)…"
+                          : mode === "strategy"
+                            ? "Ask a research question — it is saved with the strategy result."
+                            : "Ask a research question. Arithmetic lines are detected as expressions — edit them above before running."
                     }
                     onChange={(e) => setDraft(e.target.value)}
                     onKeyDown={(e) => {
                       if (e.key === "Enter" && (e.metaKey || e.ctrlKey)) {
                         e.preventDefault();
                         if (mode === "note") void sendNote();
+                        else if (mode === "ai") void sendAI();
                         else if (mode === "strategy") void sendStrategy();
                         else void sendResearch();
                       }
@@ -756,6 +879,7 @@ export function ConversationView() {
                     className="btn btn-primary"
                     disabled={
                       sending ||
+                      aiRunning ||
                       !draft.trim() ||
                       (mode === "research" && !canSendResearch) ||
                       (mode === "strategy" && !stratKind)
@@ -763,21 +887,36 @@ export function ConversationView() {
                     onClick={() =>
                       mode === "note"
                         ? void sendNote()
-                        : mode === "strategy"
-                          ? void sendStrategy()
-                          : void sendResearch()
+                        : mode === "ai"
+                          ? void sendAI()
+                          : mode === "strategy"
+                            ? void sendStrategy()
+                            : void sendResearch()
                     }
                   >
-                    {sending ? <span className="spinner" aria-hidden="true" /> : null}
-                    {mode === "note" ? "Save note" : "Run research"}
+                    {sending || aiRunning ? <span className="spinner" aria-hidden="true" /> : null}
+                    {mode === "note" ? "Save note" : mode === "ai" ? "Ask AI" : "Run research"}
                   </button>
+                  {mode === "ai" && aiRunning ? (
+                    <button
+                      className="btn"
+                      onClick={() => aiAbortRef.current?.abort()}
+                      title="Stop waiting for this turn. The server may still finish it — the thread refreshes either way."
+                    >
+                      Stop waiting
+                    </button>
+                  ) : null}
                 </div>
                 <p className="composer-note" style={{ display: "flex", gap: "var(--space-3)", alignItems: "center", flexWrap: "wrap" }}>
-                  <InferenceNotice compact />
+                  {!aiAvailable ? <InferenceNotice compact /> : null}
                   <span>
                   {mode === "note"
-                    ? "Conversational AI replies are not connected yet — notes are saved to your history via the platform API."
-                    : mode === "strategy"
+                    ? "Notes are saved to your history via the platform API."
+                    : mode === "ai"
+                      ? aiAvailable
+                        ? "Runs a real multi-agent AI turn on free models — specialists call the platform's actual tools; every answer carries provenance."
+                        : "AI is unavailable right now: no eligible free model is healthy. Paid models are never used as a fallback."
+                      : mode === "strategy"
                       ? "Runs the real strategy_research workflow on fetched candles: deterministic signal + backtest. Results are saved to this thread."
                       : "Runs the real research_question workflow: deterministic math (cross-checked) and memory recall. Results are saved to this thread."}
                   {" "}⌘/Ctrl+Enter to send.

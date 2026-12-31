@@ -34,6 +34,15 @@ import { createServer } from "node:http";
 import { chromium } from "playwright";
 
 const REPO_ROOT = path.resolve(import.meta.dirname, "..", "..");
+/**
+ * The platform backend under test. Defaults to this branch's tree; point
+ * E2E_BACKEND_DIR (and E2E_PYTHON) at the platform branch worktree to
+ * exercise endpoints that are not integrated into this branch yet (Lin's
+ * AI stack). The harness probes for them and SKIPS (loudly, never silently)
+ * what the tree does not serve.
+ */
+const BACKEND_DIR = process.env.E2E_BACKEND_DIR ?? REPO_ROOT;
+const BACKEND_PYTHON = process.env.E2E_PYTHON ?? "python";
 const BACKEND_PORT = 8871;
 const FRONTEND_PORT = 5199;
 const BACKEND_URL = `http://127.0.0.1:${BACKEND_PORT}`;
@@ -177,7 +186,7 @@ async function main() {
   console.log("2/8  booting platform backend (provider=binance -> mirror)…");
   start(
     "backend",
-    "python",
+    BACKEND_PYTHON,
     ["-m", "uvicorn", "moneypulator.app:create_app", "--factory", "--port", String(BACKEND_PORT)],
     {
       MONEYPULATOR_DATABASE_URL: dbUrl,
@@ -186,21 +195,21 @@ async function main() {
       MONEYPULATOR_MARKET_DATA_PROVIDER: "binance",
       MONEYPULATOR_MARKET_DATA_BASE_URL: `http://127.0.0.1:${mirrorPort}`,
     },
-    REPO_ROOT,
+    BACKEND_DIR,
   );
   await waitReady(`${BACKEND_URL}/health/live`);
 
   console.log("2b/8 starting the mission worker (durable queue executor)…");
   start(
     "worker",
-    "python",
+    BACKEND_PYTHON,
     ["-m", "moneypulator.worker"],
     {
       MONEYPULATOR_DATABASE_URL: dbUrl,
       MONEYPULATOR_LOG_LEVEL: "warning",
       MONEYPULATOR_WORKER_POLL_INTERVAL_SECONDS: "0.5",
     },
-    REPO_ROOT,
+    BACKEND_DIR,
   );
 
   console.log("3/8  creating user + api key through the admin API…");
@@ -212,6 +221,21 @@ async function main() {
     BOOTSTRAP_TOKEN,
   );
   if (!key.token.startsWith("mpk_")) throw new Error("api key was not minted");
+
+  // Probe the platform's AI surface (Lin's stack). This branch has not
+  // integrated it yet, so against this tree the live AI step is SKIPPED
+  // with a named blocker — never silently, never faked.
+  const aiProbe = await fetch(`${BACKEND_URL}/api/v1/ai/models`, {
+    headers: { Authorization: `Bearer ${key.token}` },
+  })
+    .then((r) => r.status)
+    .catch(() => 0);
+  const aiLive = aiProbe === 200;
+  console.log(
+    aiLive
+      ? "     AI routes present — live model-backed agent turn will run (z-ai CLI provider)."
+      : `     AI routes NOT served by this backend tree (probe -> ${aiProbe}). Live AI step SKIPPED. Named blocker: Lin's AI stack (branch agent/lin-platform) is not integrated into this branch yet.`,
+  );
 
   console.log("4/8  booting frontend dev server…");
   start(
@@ -225,6 +249,7 @@ async function main() {
 
   console.log("5/8  driving the real UI…");
   const browser = await chromium.launch();
+  globalThis.__e2eBrowser = browser;
   const page = await browser.newPage({ viewport: { width: 1280, height: 800 } });
   page.setDefaultTimeout(20_000);
   const failures = [];
@@ -280,6 +305,28 @@ async function main() {
       .waitFor({ state: "detached", timeout: 10_000 });
   });
   await shot(page, "03b-background-job");
+
+  // -- conversational AI: real multi-agent turn (when the tree serves it) //
+  if (aiLive) {
+    await check("AI roster visible in the sidebar (free models only)", async () => {
+      await page.getByText("AI models").waitFor();
+      await page.locator('[aria-label="AI model roster"] .agent-row').first().waitFor();
+    });
+    await page.getByRole("button", { name: "✦ Ask AI" }).click();
+    await page.getByLabel("Message").fill("Use the math tool to compute 6 * 7 and answer with the result.");
+    // exact: the mode toggle is "✦ Ask AI" and name matching is substring-based.
+    await page.getByRole("button", { name: "Ask AI", exact: true }).click();
+    await check("AI: real multi-agent turn answered with recorded provenance", async () => {
+      // Real planner + specialists on the free z-ai models: this can take
+      // a while (real tool calls, real model latency) — generous timeout.
+      await page.getByText(/Show agent activity/i).waitFor({ timeout: 120_000 });
+      const answer = page.locator(".agent-turn-answer");
+      await answer.waitFor({ timeout: 5_000 });
+      const text = (await answer.textContent()) ?? "";
+      if (text.trim().length === 0) throw new Error("assistant answer was empty");
+    });
+    await shot(page, "03c-ai-turn");
+  }
 
   // -- market: provider bar, chart, quote ------------------------------ //
   await page.getByRole("link", { name: "Market" }).click();
@@ -510,11 +557,22 @@ main()
     process.exitCode = 1;
   })
   .finally(() => {
-    for (const child of children) {
+    // Crash path: main's own teardown never ran. Close the browser, then
+    // hard-kill the service children and exit — a dev server that ignores
+    // SIGTERM must never hang the harness (its stdio pipes keep node alive).
+    (async () => {
       try {
-        child.kill("SIGTERM");
+        await globalThis.__e2eBrowser?.close();
       } catch {
-        /* already gone */
+        /* already closed */
       }
-    }
+      for (const child of children) {
+        try {
+          child.kill("SIGKILL");
+        } catch {
+          /* already gone */
+        }
+      }
+      process.exit(process.exitCode ?? 0);
+    })();
   });

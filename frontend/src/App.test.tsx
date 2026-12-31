@@ -30,6 +30,10 @@ vi.mock("@/api/endpoints", () => ({
   missionJobs: { list: vi.fn(), get: vi.fn(), enqueue: vi.fn(), cancel: vi.fn() },
 }));
 
+vi.mock("@/api/ai", () => ({
+  ai: { models: vi.fn(), turns: vi.fn(), agentTurn: vi.fn() },
+}));
+
 import {
   agents,
   alertRules,
@@ -43,10 +47,27 @@ import {
   tools,
 } from "@/api/endpoints";
 import { ApiError } from "@/api/client";
+import { ai as aiApi } from "@/api/ai";
 
 beforeEach(() => {
   clearSessionStorage();
   vi.clearAllMocks();
+  // Deterministic roster: one healthy free model (the deployed default).
+  vi.mocked(aiApi.models).mockResolvedValue([
+    {
+      model_id: "glm-test",
+      provider: "zai_cli",
+      kind: "zai_cli",
+      capabilities: ["reasoning", "tool_calling"],
+      free_tier: true,
+      context_limit_tokens: 128000,
+      source: "live-observed",
+      notes: "",
+      provider_status: "operational",
+      routing_eligible: true,
+    },
+  ]);
+  vi.mocked(aiApi.turns).mockResolvedValue({ items: [], limit: 10, offset: 0 });
 });
 
 afterEach(() => {

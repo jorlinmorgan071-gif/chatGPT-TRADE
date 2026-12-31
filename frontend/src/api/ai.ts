@@ -1,0 +1,118 @@
+/**
+ * AI contracts — typed against Lin's actual Mission 04/05 source
+ * (src/moneypulator/api/routes/ai.py + ai/contracts.py + ai/router.py,
+ * branch agent/lin-platform @ 29959cd; verified read-only before typing).
+ *
+ * Honesty rules mirrored from the backend:
+ * - `free_tier` is a hard routing gate; the UI never offers a paid model.
+ * - provider_status is the platform's own live state, never assumed.
+ * - Turn provenance (models, tool calls, disagreements, partial failures,
+ *   trace ids) is rendered exactly as the backend recorded it.
+ */
+import { apiFetch } from "./client";
+
+// --------------------------------------------------------------------- //
+// Model roster (GET /api/v1/ai/models)
+// --------------------------------------------------------------------- //
+
+export type ModelCapability =
+  | "reasoning"
+  | "tool_calling"
+  | "vision"
+  | "long_context"
+  | "coding";
+
+export interface AIModel {
+  model_id: string;
+  provider: string;
+  kind: "zai_cli" | "openai_compat" | string;
+  capabilities: ModelCapability[];
+  /** Hard routing gate — paid models are never eligible. */
+  free_tier: boolean;
+  context_limit_tokens: number | null;
+  /** Primary-source provenance: live-observed response or official docs. */
+  source: string;
+  notes: string;
+  provider_status: "operational" | "unconfigured" | "unavailable" | "degraded" | string;
+  routing_eligible: boolean;
+}
+
+// --------------------------------------------------------------------- //
+// Turn provenance history (GET /api/v1/ai/turns)
+// --------------------------------------------------------------------- //
+
+export interface AITurnRecord {
+  id: string;
+  trace_id: string;
+  conversation_id: string;
+  agent_id: string;
+  provider: string;
+  model_id: string;
+  routing: {
+    attempts?: {
+      provider: string;
+      model_id: string;
+      status: string;
+      error_code: string | null;
+      error_message: string | null;
+      latency_ms: number | null;
+    }[];
+    [k: string]: unknown;
+  } | null;
+  prompt_tokens: number | null;
+  completion_tokens: number | null;
+  latency_ms: number | null;
+  status: string;
+  error_code: string | null;
+  provider_request_id: string | null;
+  created_at: string;
+}
+
+// --------------------------------------------------------------------- //
+// Agent turn (POST /api/v1/ai/conversations/{id}/agent-turn)
+// --------------------------------------------------------------------- //
+
+export interface SpecialistTurn {
+  role_id: string;
+  status: string;
+  answer: string;
+  tool_calls: {
+    tool?: string;
+    status?: string;
+    [k: string]: unknown;
+  }[];
+  error_code: string | null;
+  error_message: string | null;
+  model_id: string | null;
+  provider: string | null;
+}
+
+export interface AgentTurnResponse {
+  conversation_id: string;
+  response: string;
+  planner_reasoning: string;
+  roles_used: string[];
+  specialists: SpecialistTurn[];
+  disagreement: string[];
+  partial_failures: string[];
+  trace_ids: string[];
+  assistant_message_id: string;
+}
+
+// --------------------------------------------------------------------- //
+// Endpoints
+// --------------------------------------------------------------------- //
+
+export const ai = {
+  models: () => apiFetch<AIModel[]>("/ai/models"),
+  turns: (conversationId?: string, limit = 50) =>
+    apiFetch<{ items: AITurnRecord[]; limit: number; offset: number }>(
+      `/ai/turns?limit=${limit}${conversationId ? `&conversation_id=${encodeURIComponent(conversationId)}` : ""}`,
+    ),
+  /** One multi-agent turn; the backend stores both messages and provenance. */
+  agentTurn: (conversationId: string, message: string, signal?: AbortSignal) =>
+    apiFetch<AgentTurnResponse>(
+      `/ai/conversations/${encodeURIComponent(conversationId)}/agent-turn`,
+      { method: "POST", body: { message }, signal },
+    ),
+};

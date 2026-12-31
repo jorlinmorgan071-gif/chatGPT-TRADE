@@ -46,6 +46,10 @@ vi.mock("@/api/endpoints", () => ({
   missionJobs: { list: vi.fn(), get: vi.fn(), enqueue: vi.fn(), cancel: vi.fn() },
 }));
 
+vi.mock("@/api/ai", () => ({
+  ai: { models: vi.fn(), turns: vi.fn(), agentTurn: vi.fn() },
+}));
+
 import {
   agents,
   auth as authMod,
@@ -58,8 +62,69 @@ import {
   strategy as strategyApi,
 } from "@/api/endpoints";
 import { ApiError } from "@/api/client";
+import { ai as aiApi, type AIModel } from "@/api/ai";
 
 const authWhoami = authMod.whoami;
+
+const freeModel = (overrides: Partial<AIModel> = {}): AIModel => ({
+  model_id: "glm-4.7",
+  provider: "zai_cli",
+  kind: "zai_cli",
+  capabilities: ["reasoning", "tool_calling"],
+  free_tier: true,
+  context_limit_tokens: 128000,
+  source: "live-observed",
+  notes: "",
+  provider_status: "operational",
+  routing_eligible: true,
+  ...overrides,
+});
+
+const paidModel = (): AIModel => ({
+  model_id: "gpt-5-pro",
+  provider: "openai_compat",
+  kind: "openai_compat",
+  capabilities: ["reasoning"],
+  free_tier: false,
+  context_limit_tokens: null,
+  source: "official docs",
+  notes: "paid tier",
+  provider_status: "operational",
+  routing_eligible: false,
+});
+
+const agentTurnFixture = () => ({
+  conversation_id: "cnv_a",
+  response: "**EURUSD** is ranging with weak structure.",
+  planner_reasoning: "route to quant + market data",
+  roles_used: ["quant_strategy", "market_news"],
+  specialists: [
+    {
+      role_id: "quant_strategy",
+      status: "succeeded",
+      answer: "range-bound",
+      tool_calls: [{ tool: "market.candles", status: "succeeded" }],
+      error_code: null,
+      error_message: null,
+      model_id: "glm-4.7",
+      provider: "zai_cli",
+    },
+    {
+      role_id: "market_news",
+      status: "succeeded",
+      answer: "no events",
+      tool_calls: [],
+      error_code: null,
+      error_message: null,
+      model_id: "glm-4.7",
+      provider: "zai_cli",
+    },
+  ],
+  disagreement: [],
+  partial_failures: [],
+  trace_ids: ["trc_ai_1"],
+  assistant_message_id: "msg_ai",
+});
 
 const convoA = conversationFixture("cnv_a", "EURUSD research");
 const convoB = conversationFixture("cnv_b", "Risk notes");
@@ -110,6 +175,10 @@ beforeEach(() => {
       note: "",
     },
   });
+  // Deterministic default roster: one healthy free model + one paid model
+  // (excluded). Individual tests override this to exercise gating.
+  vi.mocked(aiApi.models).mockResolvedValue([freeModel(), paidModel()]);
+  vi.mocked(aiApi.turns).mockResolvedValue({ items: [], limit: 10, offset: 0 });
 });
 
 const strategyMissionFixture = () => ({
@@ -346,14 +415,40 @@ describe("ConversationView", () => {
 });
 
 describe("ConversationView multi-agent surface", () => {
-  it("shows the honest AI-inference notice — no fabricated assistant", async () => {
+  it("offers the real AI flow when a free model is healthy, and hides the unavailable notice", async () => {
     renderWithProviders(<ConversationView />);
     await waitFor(() => expect(screen.getAllByText("EURUSD research").length).toBeGreaterThan(0));
-    expect(
-      screen.getByText(/Conversational AI replies are not available on this platform/i),
-    ).toBeInTheDocument();
-    expect(screen.getByText(/never fabricates assistant replies/i)).toBeInTheDocument();
-    expect(screen.getByText("AI replies: not configured")).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "✦ Ask AI" })).toBeEnabled();
+    expect(screen.queryByText("AI replies: unavailable")).not.toBeInTheDocument();
+    // Sidebar roster shows both models, with the paid one explicitly excluded.
+    expect(screen.getByText("AI models")).toBeInTheDocument();
+    expect(screen.getAllByText("glm-4.7").length).toBeGreaterThan(0);
+    expect(screen.getByText("paid — excluded")).toBeInTheDocument();
+  });
+
+  it("shows the honest AI-unavailable state when no free model is eligible", async () => {
+    vi.mocked(aiApi.models).mockResolvedValue([
+      paidModel(), // operational but paid — never a fallback
+      freeModel({ provider_status: "unavailable" }), // free but down
+    ]);
+    renderWithProviders(<ConversationView />);
+    await waitFor(() => expect(screen.getAllByText("EURUSD research").length).toBeGreaterThan(0));
+    expect(screen.getAllByText(/AI replies are unavailable right now/i).length).toBeGreaterThan(0);
+    expect(screen.getByText(/never falls back to a paid model/i)).toBeInTheDocument();
+    expect(screen.getByText("AI replies: unavailable")).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "✦ Ask AI" })).toBeDisabled();
+    expect(screen.getByText("paid — excluded")).toBeInTheDocument();
+  });
+
+  it("treats a roster error as AI-unavailable — never guesses availability", async () => {
+    vi.mocked(aiApi.models).mockRejectedValueOnce(
+      new ApiError({ status: 0, code: "network_error", message: "roster unreachable" }),
+    );
+    renderWithProviders(<ConversationView />);
+    await waitFor(() => expect(screen.getAllByText("EURUSD research").length).toBeGreaterThan(0));
+    expect(screen.getByRole("button", { name: "✦ Ask AI" })).toBeDisabled();
+    expect(screen.getByText(/AI replies are unavailable right now/i)).toBeInTheDocument();
+    expect(screen.getByText(/Roster unavailable: roster unreachable/i)).toBeInTheDocument();
   });
 
   it("shows the real agent registry in the sidebar with live counters", async () => {
@@ -644,5 +739,145 @@ describe("extractExpressions", () => {
 
   it("rejects prose with operators but long words", () => {
     expect(extractExpressions("risk/reward ratio matters")).toEqual([]);
+  });
+});
+
+describe("ConversationView conversational AI (real agent turns)", () => {
+  it("runs a real agent turn and renders the answer with stored provenance", async () => {
+    const turn = agentTurnFixture();
+    renderWithProviders(<ConversationView />);
+    await waitFor(() => expect(screen.getAllByText("EURUSD research").length).toBeGreaterThan(0));
+
+    await userEvent.click(screen.getByRole("button", { name: "✦ Ask AI" }));
+    await userEvent.type(screen.getByLabelText("Message"), "What is the trend on EURUSD?");
+    vi.mocked(aiApi.agentTurn).mockResolvedValue(turn);
+    vi.mocked(conversations.listMessages).mockResolvedValue({
+      items: [
+        messageFixture("msg_u1", "cnv_a", "user", "What is the trend on EURUSD?"),
+        messageFixture("msg_ai", "cnv_a", "assistant", turn.response, {
+          roles_used: turn.roles_used,
+          planner_reasoning: turn.planner_reasoning,
+          disagreement: [],
+          partial_failures: [],
+          trace_ids: turn.trace_ids,
+        }),
+      ],
+      limit: 200,
+      offset: 0,
+    });
+    await userEvent.click(screen.getByRole("button", { name: "Ask AI" }));
+
+    await waitFor(() =>
+      expect(aiApi.agentTurn).toHaveBeenCalledWith(
+        "cnv_a",
+        "What is the trend on EURUSD?",
+        expect.any(AbortSignal),
+      ),
+    );
+    // Draft cleared after the turn.
+    await waitFor(() => expect((screen.getByLabelText("Message") as HTMLTextAreaElement).value).toBe(""));
+    // Assistant answer rendered (markdown bold passthrough).
+    expect(screen.getByText("EURUSD")).toBeInTheDocument();
+    // Provenance from the stored assistant message.
+    const activity = screen.getByRole("button", { name: /Show agent activity/i });
+    expect(activity.textContent).toContain("2");
+    await userEvent.click(activity);
+    expect(screen.getByText("Planner reasoning")).toBeInTheDocument();
+    expect(screen.getByText("route to quant + market data")).toBeInTheDocument();
+    expect(screen.getByText("trc_ai_1")).toBeInTheDocument();
+  });
+
+  it("shows recent AI turn records with model, status and latency from /ai/turns", async () => {
+    vi.mocked(aiApi.turns).mockResolvedValue({
+      items: [
+        {
+          id: "turn_1",
+          trace_id: "trc_t1",
+          conversation_id: "cnv_a",
+          agent_id: "mission_operator",
+          provider: "zai_cli",
+          model_id: "glm-4.7",
+          routing: null,
+          prompt_tokens: 120,
+          completion_tokens: 80,
+          latency_ms: 2400.5,
+          status: "succeeded",
+          error_code: null,
+          provider_request_id: null,
+          created_at: "2026-01-02T10:30:00Z",
+        },
+        {
+          id: "turn_2",
+          trace_id: "trc_t2",
+          conversation_id: "cnv_a",
+          agent_id: "mission_operator",
+          provider: "zai_cli",
+          model_id: "glm-4.7",
+          routing: null,
+          prompt_tokens: null,
+          completion_tokens: null,
+          latency_ms: null,
+          status: "failed",
+          error_code: "ai_provider_failure",
+          provider_request_id: null,
+          created_at: "2026-01-02T10:35:00Z",
+        },
+      ],
+      limit: 10,
+      offset: 0,
+    });
+    renderWithProviders(<ConversationView />);
+    await waitFor(() => expect(screen.getByText("Recent AI turns")).toBeInTheDocument());
+    expect(screen.getAllByText("glm-4.7").length).toBeGreaterThan(0);
+    expect(screen.getByText("2401 ms")).toBeInTheDocument();
+    expect(screen.getByText("120+80 tok")).toBeInTheDocument();
+    // Failed turns render their real status, never a greenwash.
+    expect(screen.getAllByText("failed").length).toBeGreaterThan(0);
+  });
+
+  it("stop waiting aborts the turn, refreshes the thread and keeps the draft for retry", async () => {
+    renderWithProviders(<ConversationView />);
+    await waitFor(() => expect(screen.getAllByText("EURUSD research").length).toBeGreaterThan(0));
+
+    await userEvent.click(screen.getByRole("button", { name: "✦ Ask AI" }));
+    await userEvent.type(screen.getByLabelText("Message"), "slow question");
+    vi.mocked(aiApi.agentTurn).mockImplementation(
+      (_id, _msg, signal) =>
+        new Promise((_resolve, reject) => {
+          signal?.addEventListener("abort", () =>
+            reject(new DOMException("aborted", "AbortError")),
+          );
+        }),
+    );
+    await userEvent.click(screen.getByRole("button", { name: "Ask AI" }));
+
+    await waitFor(() =>
+      expect(screen.getByText(/Planner and specialists are working/i)).toBeInTheDocument(),
+    );
+    await userEvent.click(screen.getByRole("button", { name: "Stop waiting" }));
+
+    // Thread refreshed (the server may have finished the turn anyway).
+    await waitFor(() => expect(conversations.listMessages).toHaveBeenCalledTimes(2));
+    // No error banner for a user-initiated stop; draft retained for retry.
+    expect(screen.queryByRole("alert")).not.toBeInTheDocument();
+    expect((screen.getByLabelText("Message") as HTMLTextAreaElement).value).toBe("slow question");
+    expect(aiApi.agentTurn).toHaveBeenCalledWith("cnv_a", "slow question", expect.any(AbortSignal));
+  });
+
+  it("surfaces agent-turn failures with their platform error code and keeps the draft", async () => {
+    renderWithProviders(<ConversationView />);
+    await waitFor(() => expect(screen.getAllByText("EURUSD research").length).toBeGreaterThan(0));
+
+    await userEvent.click(screen.getByRole("button", { name: "✦ Ask AI" }));
+    await userEvent.type(screen.getByLabelText("Message"), "another question");
+    vi.mocked(aiApi.agentTurn).mockRejectedValueOnce(
+      new ApiError({ status: 503, code: "ai_provider_failure", message: "provider failed" }),
+    );
+    await userEvent.click(screen.getByRole("button", { name: "Ask AI" }));
+
+    await waitFor(() => expect(screen.getByRole("alert")).toBeInTheDocument());
+    expect(screen.getByText(/provider failed/i)).toBeInTheDocument();
+    // Draft preserved so the user can retry without retyping.
+    expect((screen.getByLabelText("Message") as HTMLTextAreaElement).value).toBe("another question");
   });
 });
