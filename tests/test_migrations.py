@@ -13,6 +13,7 @@ EXPECTED_TABLES = {
     "conversations", "messages", "memories",
     "agents", "tool_executions", "missions", "mission_tasks",
     "events", "audit_events", "notifications",
+    "ai_turns", "stored_files",
     "market_observations", "strategies", "demo_accounts",
     "orders", "positions", "journal_entries", "performance_metrics",
 }

@@ -15,8 +15,13 @@ from alembic.config import Config as AlembicConfig
 from fastapi import FastAPI
 
 from . import __version__
+from .agents.ai_runtime import AgentRuntime
 from .agents.builtin import register_builtin_agents
 from .agents.registry import AgentRegistry
+from .ai.providers import build_providers
+from .ai.roster import load_roster
+from .ai.router import AIRouter
+from .ai.service import AIService
 from .api.errors import install_error_handlers
 from .api.middleware import RateLimitMiddleware, RequestContextMiddleware
 from .api.routes import api_router
@@ -24,6 +29,7 @@ from .config import Settings
 from .db.session import build_engine, build_session_factory
 from .events.bus import EventBus
 from .events.store import EventStore, attach_default_subscribers
+from .files.intake import FileIntake
 from .logging import configure_logging, get_logger
 from .memory.service import MemoryService
 from .observability.health import HealthService
@@ -41,8 +47,11 @@ if TYPE_CHECKING:
     from sqlalchemy.orm import Session, sessionmaker
 
     from .agents.registry import AgentRegistry
+    from .ai.router import AIRouter
+    from .ai.service import AIService
     from .events.bus import EventBus
     from .events.store import EventStore
+    from .files.intake import FileIntake
     from .memory.service import MemoryService
     from .observability.health import HealthService
     from .orchestration.engine import Orchestrator
@@ -89,6 +98,10 @@ class PlatformServices:
         orchestrator: Orchestrator,
         health: HealthService,
         rate_limiter: RateLimiter,
+        ai_router: AIRouter,
+        ai_service: AIService,
+        file_intake: FileIntake,
+        agent_runtime: AgentRuntime,
     ) -> None:
         self.settings = settings
         self.engine = engine
@@ -102,6 +115,10 @@ class PlatformServices:
         self.orchestrator = orchestrator
         self.health = health
         self.rate_limiter = rate_limiter
+        self.ai_router = ai_router
+        self.ai_service = ai_service
+        self.file_intake = file_intake
+        self.agent_runtime = agent_runtime
 
 
 def build_platform(settings: Settings) -> PlatformServices:
@@ -126,11 +143,27 @@ def build_platform(settings: Settings) -> PlatformServices:
     event_store = EventStore(session_factory)
 
     # ---- Registries & services -------------------------------------------- #
+    ai_router = AIRouter(load_roster(settings.ai_roster_file), build_providers(settings))
+    ai_service = AIService(ai_router, bus)
+
+    file_intake = FileIntake(settings, bus)
+
     tools = ToolRegistry(
         default_timeout_seconds=settings.tool_timeout_seconds,
         session_factory=session_factory,
     )
-    register_builtin_tools(tools, settings)
+    register_builtin_tools(
+        tools, settings, file_intake=file_intake, ai_service=ai_service
+    )
+
+    agent_runtime = AgentRuntime(
+        settings=settings,
+        ai_service=ai_service,
+        tools=tools,
+        session_factory=session_factory,
+        memory=MemoryService(),
+        bus=bus,
+    )
 
     agents = AgentRegistry(session_factory, bus)
     register_builtin_agents(agents, tools)
@@ -147,13 +180,17 @@ def build_platform(settings: Settings) -> PlatformServices:
     )
     health = HealthService(
         engine=engine, settings=settings, tools=tools, agents=agents,
-        session_factory=session_factory,
+        session_factory=session_factory, ai_router=ai_router,
     )
     rate_limiter = RateLimiter(settings)
 
     platform = PlatformServices(
         settings=settings,
         engine=engine,
+        ai_router=ai_router,
+        ai_service=ai_service,
+        file_intake=file_intake,
+        agent_runtime=agent_runtime,
         session_factory=session_factory,
         bus=bus,
         event_store=event_store,
@@ -216,6 +253,10 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     app.state.orchestrator = platform.orchestrator
     app.state.health = platform.health
     app.state.rate_limiter = platform.rate_limiter
+    app.state.ai_router = platform.ai_router
+    app.state.ai_service = platform.ai_service
+    app.state.file_intake = platform.file_intake
+    app.state.agent_runtime = platform.agent_runtime
 
     app.add_middleware(RateLimitMiddleware)
     app.add_middleware(RequestContextMiddleware)

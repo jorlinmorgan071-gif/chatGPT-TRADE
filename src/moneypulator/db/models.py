@@ -279,9 +279,69 @@ class MissionJob(IdMixin, Base):
     finished_at: Mapped[datetime | None] = mapped_column(DateTime(), nullable=True)
 
 
-# --------------------------------------------------------------------------- #
-# Event infrastructure
-# --------------------------------------------------------------------------- #
+class AITurn(IdMixin, Base):
+    """Per-AI-turn provenance (Mission 04 §2).
+
+    Records exactly which provider/model served each turn, why it was
+    selected, the full free-model fallback history, real usage metadata
+    from the provider and the provider-side request id. Nothing here is
+    estimated: absent provider fields stay NULL.
+    """
+
+    __tablename__ = "ai_turns"
+    __table_args__ = (
+        Index("ix_ai_turns_user_created", "user_id", "created_at"),
+        Index("ix_ai_turns_conversation", "conversation_id", "created_at"),
+    )
+
+    id: Mapped[str] = _id("ait")
+    trace_id: Mapped[str] = mapped_column(String(44), nullable=False, index=True)
+    user_id: Mapped[str | None] = mapped_column(String(44), nullable=True)
+    conversation_id: Mapped[str | None] = mapped_column(String(44), nullable=True)
+    agent_id: Mapped[str | None] = mapped_column(String(64), nullable=True)
+
+    provider: Mapped[str | None] = mapped_column(String(64), nullable=True)
+    model_id: Mapped[str | None] = mapped_column(String(128), nullable=True)
+    #: Full routing decision JSON (requested capabilities, attempts,
+    #: deterministic reason) - the provenance contract.
+    routing: Mapped[dict[str, Any] | None] = mapped_column(JSON(), nullable=True)
+
+    prompt_tokens: Mapped[int | None] = mapped_column(Integer, nullable=True)
+    completion_tokens: Mapped[int | None] = mapped_column(Integer, nullable=True)
+    latency_ms: Mapped[int | None] = mapped_column(Integer, nullable=True)
+
+    status: Mapped[str] = mapped_column(String(16), default="started", nullable=False)
+    error_code: Mapped[str | None] = mapped_column(String(64), nullable=True)
+    error_message: Mapped[str | None] = mapped_column(Text(), nullable=True)
+    provider_request_id: Mapped[str | None] = mapped_column(String(128), nullable=True)
+
+    created_at: Mapped[datetime] = mapped_column(DateTime(), default=utcnow, nullable=False)
+
+
+class StoredFile(IdMixin, Base):
+    """Securely-intaked user file awaiting tool extraction (Mission 04 §4).
+
+    Content lives on disk under a per-user directory keyed by ``storage_key``
+    (never by client-supplied names). Validated by signature, not extension.
+    """
+
+    __tablename__ = "stored_files"
+    __table_args__ = (Index("ix_stored_files_user_created", "user_id", "created_at"),)
+
+    id: Mapped[str] = _id("fil")
+    user_id: Mapped[str] = mapped_column(
+        ForeignKey("users.id", ondelete="CASCADE"), nullable=False
+    )
+    storage_key: Mapped[str] = mapped_column(String(255), unique=True, nullable=False)
+    declared_name: Mapped[str] = mapped_column(String(255), default="", nullable=False)
+    #: Signature-verified MIME type (never the client's claim).
+    mime_type: Mapped[str] = mapped_column(String(64), nullable=False)
+    size_bytes: Mapped[int] = mapped_column(Integer, nullable=False)
+    sha256: Mapped[str] = mapped_column(String(64), nullable=False)
+    status: Mapped[str] = mapped_column(String(16), default="stored", nullable=False)
+    expires_at: Mapped[datetime] = mapped_column(DateTime(), nullable=False)
+    created_at: Mapped[datetime] = mapped_column(DateTime(), default=utcnow, nullable=False)
+    purged_at: Mapped[datetime | None] = mapped_column(DateTime(), nullable=True)
 
 
 class EventRecord(IdMixin, Base):

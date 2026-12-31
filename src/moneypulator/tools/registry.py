@@ -28,6 +28,26 @@ from .types import Tool, ToolContext, ToolDescriptor, ToolStatus
 log = get_logger("moneypulator.tools")
 
 
+def _jsonable(value: Any) -> Any:
+    """Recursively convert non-JSON-native values (datetime, Decimal, sets)
+    so evidence recording can never crash on a tool's rich output - found
+    by live testing (a datetime in file.list output broke the INSERT)."""
+    from datetime import date, datetime
+    from decimal import Decimal
+
+    if isinstance(value, dict):
+        return {k: _jsonable(v) for k, v in value.items()}
+    if isinstance(value, (list, tuple)):
+        return [_jsonable(v) for v in value]
+    if isinstance(value, (datetime, date)):
+        return value.isoformat()
+    if isinstance(value, Decimal):
+        return str(value)
+    if isinstance(value, (set, frozenset)):
+        return sorted(str(v) for v in value)
+    return value
+
+
 class ToolRegistry:
     def __init__(
         self, default_timeout_seconds: float, *, session_factory=None
@@ -252,10 +272,10 @@ class ToolRegistry:
                 mission_id=ctx.mission_id,
                 tool_name=tool_name,
                 principal_user_id=ctx.user_id,
-                input=payload,
+                input=_jsonable(payload),
                 status=status,
-                output=output,
-                error=error,
+                output=_jsonable(output),
+                error=_jsonable(error),
                 duration_ms=duration_ms,
                 created_at=utcnow(),
             )

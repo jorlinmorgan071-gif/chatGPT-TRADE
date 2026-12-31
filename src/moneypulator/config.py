@@ -65,6 +65,30 @@ class Settings(BaseSettings):
     worker_max_attempts: int = Field(default=3, ge=1, le=10)
     worker_backoff_base_seconds: float = Field(default=5.0, gt=0)
 
+    # AI core (Mission 04): free-model routing. NO paid inference is ever
+    # configured by default; the router hard-gates on free_tier.
+    ai_enabled: bool = True
+    ai_default_timeout_seconds: float = Field(default=60.0, gt=0)
+    #: Scratch dir for provider adapter output files (transient, cleaned).
+    ai_work_dir: str = "/tmp/moneypulator-ai"
+    #: Optional JSON roster override (adds operator-verified free models).
+    ai_roster_file: str = ""
+    #: Operator-wired OpenAI-compatible endpoint (must be a VERIFIED FREE
+    #: service). Empty => provider honestly unconfigured.
+    ai_openai_compat_base_url: str = ""
+    ai_openai_compat_api_key: str = Field(default="", repr=False)
+    #: Agent-runtime budgets.
+    ai_max_tool_calls_per_turn: int = Field(default=6, ge=1, le=32)
+    ai_max_parallel_agents: int = Field(default=4, ge=1, le=8)
+    ai_per_user_concurrency: int = Field(default=2, ge=1, le=8)
+    ai_max_prompt_chars: int = Field(default=120_000, ge=1000)
+
+    # File intake (Mission 04 §4): signature-validated secure storage.
+    files_root: str = "/tmp/moneypulator-files"
+    files_max_bytes: int = Field(default=10_485_760, ge=1024)   # 10 MiB
+    files_max_pages: int = Field(default=200, ge=1, le=2000)
+    files_ttl_seconds: int = Field(default=86_400, ge=60)      # 24h
+
     # Cross-origin browser access. Empty (default) installs no CORS
     # middleware at all — behaviour is identical to before this setting
     # existed. Set a comma-separated list of exact origins (e.g.

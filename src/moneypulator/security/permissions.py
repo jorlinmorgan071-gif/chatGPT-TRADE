@@ -40,6 +40,10 @@ class Permission(StrEnum):
     ADMIN_USERS = "admin:users"
     ADMIN_AUDIT = "admin:audit"
 
+    # File intake (Mission 04 visual/document tools)
+    FILES_READ = "files:read"
+    FILES_WRITE = "files:write"
+
     # Trading boundaries (deliberately separate tiers)
     MARKET_READ = "market:read"      # read-only market data
     DEMO_TRADE = "demo:trade"        # simulated/paper trading only
@@ -60,6 +64,8 @@ _USER_PERMISSIONS = frozenset(
         Permission.NOTIFICATIONS_WRITE,
         Permission.MARKET_READ,
         Permission.DEMO_TRADE,
+        Permission.FILES_READ,
+        Permission.FILES_WRITE,
     }
 )
 
@@ -72,6 +78,7 @@ _ADMIN_PERMISSIONS = _USER_PERMISSIONS | frozenset(
         Permission.REAL_TRADE,
     }
 )
+# files:read/write included in the user set above; admins inherit it.
 
 # Service keys start with nothing and must be granted scopes explicitly.
 _SERVICE_PERMISSIONS: frozenset[Permission] = frozenset()

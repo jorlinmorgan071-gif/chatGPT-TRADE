@@ -6,8 +6,10 @@ from fastapi import APIRouter
 
 from . import (
     agents,
+    ai,
     auth,
     conversations,
+    files,
     health,
     memories,
     mission_jobs,
@@ -25,4 +27,6 @@ api_router.include_router(agents.router)
 api_router.include_router(tools.router)
 api_router.include_router(missions.router)
 api_router.include_router(mission_jobs.router)
+api_router.include_router(files.router)
+api_router.include_router(ai.router)
 api_router.include_router(telemetry.router)

@@ -41,6 +41,15 @@ class EventName(StrEnum):
     MISSION_STARTED = "MISSION_STARTED"
     MISSION_COMPLETED = "MISSION_COMPLETED"
 
+    # AI core (Mission 04): per-turn lifecycle with full provenance
+    AI_TURN_STARTED = "AI_TURN_STARTED"
+    AI_TURN_COMPLETED = "AI_TURN_COMPLETED"
+    AI_TURN_FAILED = "AI_TURN_FAILED"
+
+    # File intake (Mission 04): signature-validated secure upload lifecycle
+    FILE_INTAKE_ACCEPTED = "FILE_INTAKE_ACCEPTED"
+    FILE_INTAKE_REJECTED = "FILE_INTAKE_REJECTED"
+
     # User-facing
     NOTIFICATION_CREATED = "NOTIFICATION_CREATED"
 

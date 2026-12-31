@@ -24,6 +24,7 @@ from .demo_trading import (
     RiskLimitsGetTool,
     RiskLimitsSetTool,
 )
+from .files import DocumentExtractTool, FileListTool, ImageAnalyzeTool, PdfExtractTool
 from .market_data import (
     MarketCandlesTool,
     MarketHealthTool,
@@ -46,7 +47,9 @@ from .missions_alerts import (
 from .trading import register_trading_tools
 
 
-def register_builtin_tools(registry: ToolRegistry, settings: Settings) -> None:
+def register_builtin_tools(
+    registry: ToolRegistry, settings: Settings, *, file_intake=None, ai_service=None
+) -> None:
     market_service = MarketDataService(settings)
     registry.register(CalculatorTool())
     registry.register(ClockTool())
@@ -77,3 +80,8 @@ def register_builtin_tools(registry: ToolRegistry, settings: Settings) -> None:
     registry.register(AlertRuleSetTool())
     registry.register(AlertRulesListTool())
     registry.register(AlertsEvaluateTool())
+    if file_intake is not None:
+        registry.register(PdfExtractTool(file_intake, settings))
+        registry.register(DocumentExtractTool(file_intake, settings))
+        registry.register(ImageAnalyzeTool(file_intake, settings, ai_service))
+        registry.register(FileListTool(file_intake))

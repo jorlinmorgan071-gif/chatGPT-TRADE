@@ -20,6 +20,7 @@ if TYPE_CHECKING:
     from sqlalchemy.orm import Session, sessionmaker
 
     from ..agents.registry import AgentRegistry
+    from ..ai.router import AIRouter
     from ..config import Settings
     from ..tools.registry import ToolRegistry
 
@@ -54,12 +55,14 @@ class HealthService:
         tools: ToolRegistry,
         agents: AgentRegistry,
         session_factory: sessionmaker[Session],
+        ai_router: AIRouter | None = None,
     ) -> None:
         self._engine = engine
         self._settings = settings
         self._tools = tools
         self._agents = agents
         self._session_factory = session_factory
+        self._ai_router = ai_router
 
     def components(self) -> list[ComponentReport]:
         reports: list[ComponentReport] = []
@@ -179,6 +182,48 @@ class HealthService:
                 ComponentReport("real_trading", ComponentStatus.DISABLED,
                                 "real-money trading disabled (safe default)")
             )
+
+        # AI providers (Mission 04): honest per-provider state; a dead
+        # provider degrades AI features but NEVER takes the API down.
+        if self._ai_router is not None:
+            try:
+                summary = self._ai_router.health_summary()
+                free = summary["free_models"]
+                operational = [
+                    kind for kind, state in summary["providers"].items()
+                    if state == "operational"
+                ]
+                if free == 0:
+                    reports.append(
+                        ComponentReport(
+                            "ai_providers", ComponentStatus.UNCONFIGURED,
+                            "no free-tier model in the roster; AI turns "
+                            "will honestly refuse",
+                        )
+                    )
+                elif operational:
+                    reports.append(
+                        ComponentReport(
+                            "ai_providers", ComponentStatus.OPERATIONAL,
+                            f"{free} free model(s); operational providers: "
+                            + ", ".join(sorted(operational)),
+                        )
+                    )
+                else:
+                    reports.append(
+                        ComponentReport(
+                            "ai_providers", ComponentStatus.DEGRADED,
+                            "free models exist but no provider is currently "
+                            "operational; AI turns will honestly refuse",
+                        )
+                    )
+            except Exception as exc:  # noqa: BLE001 - health must not raise
+                reports.append(
+                    ComponentReport(
+                        "ai_providers", ComponentStatus.UNAVAILABLE,
+                        f"router probe failed: {exc}",
+                    )
+                )
 
         # Tools & agents.
         if self._tools.any_operational():
