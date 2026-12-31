@@ -134,7 +134,15 @@ results required; the PostgreSQL suite runs when pgserver is installed
 (a missing install is reported as a skip - never as a pass). Live
 provider checks, frontend gates and E2E are explicitly labelled
 OPT-IN / NOT RUN - the gates never silently substitute a fixture for a
-live provider. Exit 0 only when every required gate is green.
+live provider. Exit 0 only when every required gate is green. The gates are
+candidate-aware: the candidate must carry all required modules
+(src/moneypulator, alembic/versions, scripts/integration_harness.py,
+tests, pyproject.toml) and is identified by ONE full SHA with one
+throwaway database per gate; an invalid candidate FAILS CLOSED - no
+gates run, the exact missing modules are reported, nothing is
+fabricated. The blocker register (docs/schemas/blocker-register.json)
+is validated by tests/test_blockers_gates.py, including that B7's
+acceptance test is executable and green.
 
 ## Migration control plane (Mission 06)
 
