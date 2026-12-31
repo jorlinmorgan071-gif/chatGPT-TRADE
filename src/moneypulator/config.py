@@ -81,6 +81,9 @@ class Settings(BaseSettings):
     market_data_api_key: str = Field(default="", repr=False)
     #: Optional REST base override for the provider (proxies/mirrors/tests).
     market_data_base_url: str = ""
+    #: OANDA practice accountID for the account-scoped pricing endpoint
+    #: (read-only market data; the LIVE environment is refused by the adapter).
+    oanda_account_id: str = ""
     #: Rows kept per (provider, instrument, timeframe) in market_observations.
     market_observations_retention: int = Field(default=2000, ge=100, le=100_000)
     #: WebSocket stream base for the binance stream manager (testing/mirrors).

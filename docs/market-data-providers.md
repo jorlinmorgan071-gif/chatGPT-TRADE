@@ -9,41 +9,47 @@ SIMULATED paper venue; the external broker registry ships empty).
 
 ## Capability matrix
 
-| | `binance` | `frankfurter` |
-|---|---|---|
-| Asset classes | crypto (spot) | forex (majors/minors/crosses), metals (XAU/XAG/XPT/XPD), 219 currencies |
-| Instruments | `BTCUSDT`, `ETHUSDT`… (BASEQUOTE) | `EURUSD`, `USDJPY`, `GBPJPY`, `XAUUSD`… (BASEQUOTE) |
-| Timeframes | 1m/5m/15m/30m/1h/4h/1d/1w | **1d only** (daily reference rates) |
-| Historical depth | klines, ≤1000 per request (paginated) | daily rates back to 1948 (USD; most currencies 1990s+) |
-| Transport | REST polling (`api.binance.com/api/v3`), WebSocket streams optional (`stream.binance.com`) | REST polling (`api.frankfurter.dev/v2`) |
-| Streaming | WebSocket bookTicker/kline streams — supported (public, no key) | **none** — daily publication, nothing to stream |
-| Auth | none (public market data) | none (public API, no key required) |
-| Rate limits | REQUEST_WEIGHT 6000/min, RAW_REQUESTS 300000/5min (from `/api/v3/exchangeInfo`) | no quotas; abuse-rate-limited, no monthly/daily caps (official FAQ) |
-| Sessions | 24/7 | business days; rates published once or a few times a day |
-| Timestamps | epoch ms, provider server time; converted to naive UTC | publication date only; stored as date 00:00 UTC (conservative) |
-| Quality | quotes `live`; candles `historical`; developing candle marked `complete=false` | `delayed` — published middle/reference rates |
-| Bid/ask | real two-sided book | **no book**: bid == ask == rate, `reference_rate: true`, `spread: 0` |
-| Volume | per-candle base volume | not published: candle volume `0` |
-| Official docs | https://developers.binance.com/docs/binance-spot-api-docs | https://frankfurter.dev/ |
-| Verified | live 2026-12-31 (quotes, klines, WS handshake) | live 2026-12-31 (`/v2/rates` latest + timeseries) |
+| | `binance` | `frankfurter` | `oanda` |
+|---|---|---|---|
+| Asset classes | crypto (spot) | forex (219 currencies), metals | forex majors/crosses, metals (practice) |
+| Instruments | `BTCUSDT`, `ETHUSDT`… (BASEQUOTE) | `EURUSD`, `USDJPY`, `GBPJPY`, `XAUUSD`… (BASEQUOTE) | `EURUSD`, `USDJPY`, `GBPUSD`, `EURGBP`, `XAUUSD` (internal BASEQUOTE; provider names are `EUR_USD` — explicit mapping) |
+| Timeframes | 1m/5m/15m/30m/1h/4h/1d/1w | **1d only** (daily reference rates) | 1m/5m/15m/30m/1h/4h/1d/1w (granularity M1…W, midpoint candles) |
+| Historical depth | klines, ≤1000 per request (paginated) | daily rates back to 1948 (USD; most currencies 1990s+) | candles by count (adapter bound: ≤5000/request); instrument metadata (pipLocation/displayPrecision) |
+| Transport | REST polling (`api.binance.com/api/v3`), WebSocket streams optional (`stream.binance.com`) | REST polling (`api.frankfurter.dev/v2`) | REST polling of the **PRACTICE** environment only (`api-fxpractice.oanda.com`); the LIVE environment (`api-fxtrade.oanda.com`) is refused structurally |
+| Streaming | WebSocket bookTicker/kline streams — supported (public, no key) | **none** — daily publication, nothing to stream | **none in this adapter** — OANDA documents a streaming pricing endpoint, but this adapter ships REST polling only (honest capability, no claim) |
+| Auth | none (public market data) | none (public API, no key required) | practice personal access token (`Authorization: Bearer`); token is NEVER logged or echoed in errors |
+| Rate limits | REQUEST_WEIGHT 6000/min, RAW_REQUESTS 300000/5min (from `/api/v3/exchangeInfo`) | no quotas; abuse-rate-limited, no monthly/daily caps (official FAQ) | pricing endpoint documented at 120 requests/second (REST-v20 pricing docs rate-limit section) |
+| Sessions | 24/7 | business days; rates published once or a few times a day | 24/5 FX market (weekend gaps) |
+| Timestamps | epoch ms, provider server time; converted to naive UTC | publication date only; stored as date 00:00 UTC (conservative) | RFC3339 with nanosecond precision; converted to naive UTC at the boundary |
+| Quality | quotes `live`; candles `historical`; developing candle marked `complete=false` | `delayed` — published middle/reference rates | quotes `live` (two-sided practice book); candles `historical`; the provider's own `complete` flag is honoured |
+| Bid/ask | real two-sided book | **no book**: bid == ask == rate, `reference_rate: true`, `spread: 0` | real two-sided book from the practice feed (`bids[0]/asks[0]` with liquidity); `reference_rate: false` |
+| Volume | per-candle base volume | not published: candle volume `0` | per-candle "number of prices created" (midpoint volume) |
+| Official docs | https://developers.binance.com/docs/binance-spot-api-docs | https://frankfurter.dev/ | https://developer.oanda.com/rest-live-v20/ (introduction, pricing, instrument, primitives — verified 2026-12-31) |
+| Verified | live 2026-12-31 (quotes, klines, WS handshake) | live 2026-12-31 (`/v2/rates` latest + timeseries) | contract-verified 2026-12-31 against official response shapes; **not live-tested: no practice credentials exist in this environment** (exact prerequisite: a practice account + personal access token) |
 
 ## Real / delayed / simulated — the classification that never blurs
 
 | Layer | Class | Marker |
 |---|---|---|
 | Binance quotes/candles | **real** | provider=`binance`, quality=`live`/`historical` |
+| OANDA practice quotes/candles | **real (practice environment)** | provider=`oanda`, quality=`live`/`historical`; read-only, practice base enforced |
 | Frankfurter rates | **real but delayed/reference** | provider=`frankfurter`, quality=`delayed`, `reference_rate: true` |
 | Paper venue fills | **SIMULATED** | `execution_source=paper_simulated`, `paper_simulated_fill` |
-| External brokers | **unavailable** | registry empty; no official public/demo REST API (HFM/FxPro research in the integration guide) |
+| External brokers | **unavailable** | registry empty; per-broker prerequisites in `docs/broker-research.md` |
 
 ## What this means for use
 
-- **Intraday market orders on FX reference data are refused by design.**
-  The risk guardian's market-order freshness gate (60 s by default) treats
-  a daily reference rate as stale; FX paper practice on `frankfurter` runs
-  at 1d cadence (timeframe-scaled windows) — documented, not accidental.
+- **Intraday FX paper practice belongs on `oanda` (practice) — never on
+  Frankfurter.** Frankfurter is a daily reference-rate source: the 60 s
+  market-order freshness gate treats a daily reference rate as stale by
+  design, so FX practice on `frankfurter` runs at 1d cadence only.
+- **OANDA quotes require the practice accountID**
+  (`MONEYPULATOR_OANDA_ACCOUNT_ID`): the pricing endpoint is
+  account-scoped; candles and instrument metadata work without it, and
+  the quote surface states this prerequisite exactly.
 - **Streaming claims only exist for Binance WS.** REST polling is labelled
-  "polling (not a stream)" everywhere it is surfaced.
+  "polling (not a stream)" everywhere it is surfaced; OANDA's documented
+  streaming endpoint is not implemented and not claimed.
 - **No invented bid/ask, volume or intraday candles.** Frankfurter
   observations declare exactly what a daily reference-rate series is.
 

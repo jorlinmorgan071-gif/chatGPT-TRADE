@@ -72,6 +72,8 @@ class MarketQuoteTool(Tool[MarketQuoteInput]):
 
     def __init__(self, service: MarketDataService) -> None:
         self._service = service
+        # Precise unconfigured/unavailable reasons (stable per config).
+        self.status_hint = service.status_detail()
 
     def status(self) -> ToolStatus:
         return self._service.tool_status()
@@ -118,6 +120,8 @@ class MarketCandlesTool(Tool[MarketCandlesInput]):
 
     def __init__(self, service: MarketDataService) -> None:
         self._service = service
+        # Precise unconfigured/unavailable reasons (stable per config).
+        self.status_hint = service.status_detail()
 
     def status(self) -> ToolStatus:
         return self._service.tool_status()

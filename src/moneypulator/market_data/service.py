@@ -23,6 +23,7 @@ from .contracts import (
     validate_series,
 )
 from .frankfurter import FrankfurterProvider
+from .oanda import OandaProvider
 from .persistence import prune_retention
 from .provider import (
     MarketDataProvider,
@@ -35,6 +36,13 @@ from .provider import (
 PROVIDER_CLASSES: dict[str, type[MarketDataProvider]] = {
     BinanceProvider.name: BinanceProvider,
     FrankfurterProvider.name: FrankfurterProvider,
+    OandaProvider.name: OandaProvider,
+}
+
+#: Extra constructor kwargs a provider class draws from settings (explicit
+#: per-provider plumbing; only the oanda adapter declares one today).
+_PROVIDER_EXTRA_FIELDS: dict[str, dict[str, str]] = {
+    OandaProvider.name: {"account_id": "oanda_account_id"},
 }
 
 
@@ -55,10 +63,18 @@ class MarketDataService:
             elif provider_cls.requires_api_key and not settings.market_data_api_key:
                 self._key_missing = True
             else:
-                self._provider = provider_cls(
-                    api_key=settings.market_data_api_key,
-                    base_url=settings.market_data_base_url or None,
-                )
+                extra = {
+                    kwarg: getattr(settings, field, "")
+                    for kwarg, field in _PROVIDER_EXTRA_FIELDS.get(
+                        self._provider_name, {}
+                    ).items()
+                }
+                provider_kwargs: dict[str, Any] = {
+                    "api_key": settings.market_data_api_key,
+                    "base_url": settings.market_data_base_url or None,
+                }
+                provider_kwargs.update(extra)
+                self._provider = provider_cls(**provider_kwargs)
                 self._tracker = ProviderHealthTracker(
                     provider_cls.name,
                     supports_streaming=provider_cls.supports_streaming,
@@ -91,6 +107,11 @@ class MarketDataService:
                 "(MONEYPULATOR_MARKET_DATA_API_KEY)"
             )
         detail = f"provider {self._provider_name!r} active (REST polling; not a stream)"
+        if self._provider_name == "oanda" and not self._settings.oanda_account_id:
+            detail += (
+                "; pricing (quotes) additionally requires "
+                "MONEYPULATOR_OANDA_ACCOUNT_ID"
+            )
         if self._provider is not None and self._provider.intended_use:
             detail += f"; {self._provider.intended_use}"
         return detail
