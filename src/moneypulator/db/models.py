@@ -446,3 +446,80 @@ class RiskLimitsRow(IdMixin, TimestampMixin, Base):
     emergency_stop: Mapped[bool] = mapped_column(Boolean(), default=False, nullable=False)
     emergency_stop_at: Mapped[datetime | None] = mapped_column(DateTime(), nullable=True)
     emergency_stop_reason: Mapped[str | None] = mapped_column(String(255), nullable=True)
+
+
+class DemoMissionRow(IdMixin, TimestampMixin, Base):
+    """Persistent autonomous demo mission (Eurelia).
+
+    Stores configuration, strategy reference, state, checkpoints and the
+    decision/observation journal. Missions advance ONLY when explicitly
+    driven (tick/resume tools or an orchestrator workflow): the platform has
+    no background scheduler, and nothing here promises overnight autonomy.
+    Execution additionally requires an operational demo broker adapter and
+    a registered strategy engine (Zhimski's interface — not yet available);
+    both gaps gate the mission honestly instead of fabricating decisions.
+    """
+
+    __tablename__ = "demo_missions"
+
+    id: Mapped[str] = _id("dmi")
+    user_id: Mapped[str] = mapped_column(
+        ForeignKey("users.id", ondelete="CASCADE"), nullable=False
+    )
+    demo_account_id: Mapped[str] = mapped_column(
+        ForeignKey("demo_accounts.id", ondelete="CASCADE"), nullable=False
+    )
+    name: Mapped[str] = mapped_column(String(128), nullable=False)
+    strategy_name: Mapped[str] = mapped_column(String(128), nullable=False)
+    strategy_version: Mapped[str] = mapped_column(String(32), default="", nullable=False)
+    config: Mapped[dict[str, Any] | None] = mapped_column(JSON(), nullable=True)
+    state: Mapped[str] = mapped_column(String(16), default="paused", nullable=False)
+    state_reason: Mapped[str] = mapped_column(String(255), default="", nullable=False)
+    started_at: Mapped[datetime | None] = mapped_column(DateTime(), nullable=True)
+    ended_at: Mapped[datetime | None] = mapped_column(DateTime(), nullable=True)
+    last_tick_at: Mapped[datetime | None] = mapped_column(DateTime(), nullable=True)
+
+
+class DemoMissionEventRow(IdMixin, Base):
+    """Append-only mission journal: state changes, checkpoints, observations,
+    decisions, errors. The audit trail of what the mission actually did."""
+
+    __tablename__ = "demo_mission_events"
+    __table_args__ = (Index("ix_demo_mission_events_mission", "mission_id", "occurred_at"),)
+
+    id: Mapped[str] = _id("dme")
+    mission_id: Mapped[str] = mapped_column(
+        ForeignKey("demo_missions.id", ondelete="CASCADE"), nullable=False
+    )
+    user_id: Mapped[str] = mapped_column(
+        ForeignKey("users.id", ondelete="CASCADE"), nullable=False
+    )
+    kind: Mapped[str] = mapped_column(String(32), nullable=False)
+    payload: Mapped[dict[str, Any] | None] = mapped_column(JSON(), nullable=True)
+    occurred_at: Mapped[datetime] = mapped_column(DateTime(), default=utcnow, nullable=False)
+    created_at: Mapped[datetime] = mapped_column(DateTime(), default=utcnow, nullable=False)
+
+
+class AlertRuleRow(IdMixin, TimestampMixin, Base):
+    """User-scoped market alert rule (Eurelia).
+
+    Rules evaluate ONLY against persisted market observations (never invented
+    prices) with per-rule cooldowns; triggering notifies the owning user via
+    the platform's notification fanout (ALERT_TRIGGERED event).
+    """
+
+    __tablename__ = "alert_rules"
+    __table_args__ = (Index("ix_alert_rules_user", "user_id", "status"),)
+
+    id: Mapped[str] = _id("alr")
+    user_id: Mapped[str] = mapped_column(
+        ForeignKey("users.id", ondelete="CASCADE"), nullable=False
+    )
+    instrument: Mapped[str] = mapped_column(String(32), nullable=False)
+    kind: Mapped[str] = mapped_column(String(16), nullable=False)
+    threshold: Mapped[float] = mapped_column(Numeric(20, 8), nullable=False)
+    window_minutes: Mapped[int] = mapped_column(Integer, default=60, nullable=False)
+    cooldown_seconds: Mapped[int] = mapped_column(Integer, default=300, nullable=False)
+    status: Mapped[str] = mapped_column(String(16), default="active", nullable=False)
+    last_triggered_at: Mapped[datetime | None] = mapped_column(DateTime(), nullable=True)
+    last_value: Mapped[float | None] = mapped_column(Numeric(20, 8), nullable=True)

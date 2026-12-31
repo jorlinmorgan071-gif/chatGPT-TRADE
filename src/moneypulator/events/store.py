@@ -70,6 +70,7 @@ class NotificationFanout:
     _TITLES = {
         EventName.MISSION_COMPLETED: "Mission completed",
         EventName.RISK_LIMIT_REACHED: "Risk limit reached",
+        EventName.ALERT_TRIGGERED: "Alert triggered",
     }
 
     def __init__(self, session_factory: sessionmaker[Session]) -> None:

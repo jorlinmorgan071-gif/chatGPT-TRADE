@@ -19,6 +19,18 @@ from .market_data import (
     MarketQuoteTool,
 )
 from .memory_tools import MemoryNoteTool, MemoryRecallTool
+from .missions_alerts import (
+    AlertRuleSetTool,
+    AlertRulesListTool,
+    AlertsEvaluateTool,
+    DemoMissionCancelTool,
+    DemoMissionCreateTool,
+    DemoMissionGetTool,
+    DemoMissionListTool,
+    DemoMissionPauseTool,
+    DemoMissionResumeTool,
+    DemoMissionTickTool,
+)
 from .trading import (
     DemoAccountCreateTool,
     DemoAccountListTool,
@@ -53,3 +65,13 @@ def register_builtin_tools(registry: ToolRegistry, settings: Settings) -> None:
     registry.register(RiskLimitsGetTool())
     registry.register(RiskLimitsSetTool())
     registry.register(RiskEmergencyStopTool())
+    registry.register(DemoMissionCreateTool(settings))
+    registry.register(DemoMissionGetTool(settings))
+    registry.register(DemoMissionListTool(settings))
+    registry.register(DemoMissionPauseTool(settings))
+    registry.register(DemoMissionResumeTool(settings))
+    registry.register(DemoMissionCancelTool(settings))
+    registry.register(DemoMissionTickTool(settings, market_service))
+    registry.register(AlertRuleSetTool())
+    registry.register(AlertRulesListTool())
+    registry.register(AlertsEvaluateTool())

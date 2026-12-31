@@ -34,6 +34,9 @@ class EventName(StrEnum):
     DEMO_ORDER_CONFIRMED = "DEMO_ORDER_CONFIRMED"
     RISK_LIMIT_REACHED = "RISK_LIMIT_REACHED"
 
+    # Alerts (emitted by Eurelia when an alert rule triggers on real observations)
+    ALERT_TRIGGERED = "ALERT_TRIGGERED"
+
     # Orchestration
     MISSION_STARTED = "MISSION_STARTED"
     MISSION_COMPLETED = "MISSION_COMPLETED"
