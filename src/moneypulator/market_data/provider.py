@@ -99,6 +99,28 @@ class MarketDataProvider(ABC):
     instrument_hint: ClassVar[str] = ""
     provider_docs: ClassVar[str] = ""
 
+    # ------------------------------------------------------------------ #
+    # Capability matrix (Mission 04): every provider declares its REAL
+    # capabilities; the matrix is surfaced in health output and
+    # docs/market-data-providers.md. Nothing here is aspirational.
+    # ------------------------------------------------------------------ #
+    #: Asset classes the provider genuinely serves.
+    asset_classes: ClassVar[frozenset[str]] = frozenset()
+    #: Authentication: "none" for public endpoints, "api_key" otherwise.
+    auth: ClassVar[str] = "none"
+    #: Documented rate limits (verbatim summary of the official docs).
+    rate_limits: ClassVar[str] = ""
+    #: Trading-session coverage (24/7 vs business days).
+    sessions: ClassVar[str] = ""
+    #: Historical depth honestly available.
+    historical_depth: ClassVar[str] = ""
+    #: Symbol convention, e.g. "BASEQUOTE (BTCUSDT)".
+    symbol_convention: ClassVar[str] = ""
+    #: Official documentation URL (primary source).
+    official_docs: ClassVar[str] = ""
+    #: Honest intended-use statement from the provider's own docs.
+    intended_use: ClassVar[str] = ""
+
     def __init__(
         self,
         *,

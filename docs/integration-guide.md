@@ -134,7 +134,16 @@ OpenAPI schema at `/openapi.json` (generate clients from it).
 order/position lifecycle, trading missions. **You do not build:** your
 own storage (schema is ready), permissions model, or event plumbing.
 
-### Market data — implemented (Eurelia, Mission 02)
+### Market data — implemented (Eurelia; Missions 02–04)
+
+Two genuine keyless providers ship (capability matrix:
+`docs/market-data-providers.md`): **`binance`** (crypto spot REST, live
+quality) and **`frankfurter`** (official ECB-blended FX reference rates —
+majors/minors/crosses and XAU/XAG; daily; quality `delayed`, declared
+`reference_rate` with bid==ask==mid; per the provider's own FAQ these are
+reference middle rates, not live-trading prices). FX paper practice on
+frankfurter runs at 1d cadence; intraday market orders on reference data
+are refused by the risk guardian's freshness gate by design.
 
 `tools/builtin/market_data.py` + the `market_data/` package implement the
 seam for real. `market.quote`, `market.candles`, `market.health` and

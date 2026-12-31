@@ -22,6 +22,7 @@ from .contracts import (
     validate_quote,
     validate_series,
 )
+from .frankfurter import FrankfurterProvider
 from .persistence import prune_retention
 from .provider import (
     MarketDataProvider,
@@ -33,6 +34,7 @@ from .provider import (
 #: Known provider drivers. Empty name (default) means unconfigured.
 PROVIDER_CLASSES: dict[str, type[MarketDataProvider]] = {
     BinanceProvider.name: BinanceProvider,
+    FrankfurterProvider.name: FrankfurterProvider,
 }
 
 
@@ -88,7 +90,34 @@ class MarketDataService:
                 f"provider {self._provider_name!r} requires an API key "
                 "(MONEYPULATOR_MARKET_DATA_API_KEY)"
             )
-        return f"provider {self._provider_name!r} active (REST polling; not a stream)"
+        detail = f"provider {self._provider_name!r} active (REST polling; not a stream)"
+        if self._provider is not None and self._provider.intended_use:
+            detail += f"; {self._provider.intended_use}"
+        return detail
+
+    def capability(self) -> dict[str, object] | None:
+        """The configured provider's declared capability matrix (or None).
+
+        Mirrors docs/market-data-providers.md; honest ClassVar declarations,
+        not aspirations."""
+        if self._provider is None:
+            return None
+        return {
+            "name": self._provider.name,
+            "asset_classes": sorted(self._provider.asset_classes),
+            "auth": self._provider.auth,
+            "rate_limits": self._provider.rate_limits,
+            "sessions": self._provider.sessions,
+            "historical_depth": self._provider.historical_depth,
+            "symbol_convention": self._provider.symbol_convention,
+            "official_docs": self._provider.official_docs,
+            "intended_use": self._provider.intended_use,
+            "timeframes": sorted(
+                timeframe.value for timeframe in self._provider.supported_timeframes
+            ),
+            "streaming": bool(self._provider.supports_streaming),
+            "transport": "websocket" if self._provider.supports_streaming else "rest polling",
+        }
 
     @property
     def provider_name(self) -> str | None:
@@ -183,6 +212,7 @@ class MarketDataService:
         health: ProviderHealth = tracker.health(note=self.status_detail())
         result = health.to_dict()
         result["status"] = str(self.tool_status())
+        result["capability"] = self.capability()
         return result
 
     def enforce_retention(self, session: Any) -> int:

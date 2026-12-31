@@ -76,6 +76,9 @@ class Quote(BaseModel):
     timestamp: datetime
     provider: str = Field(min_length=1, max_length=64)
     quality: DataQuality = DataQuality.LIVE
+    #: True for single-price reference/middle rates (no two-sided book):
+    #: bid == ask == the published rate. Declared, never hidden.
+    reference_rate: bool = False
     received_at: datetime = Field(default_factory=utcnow)
 
     @property

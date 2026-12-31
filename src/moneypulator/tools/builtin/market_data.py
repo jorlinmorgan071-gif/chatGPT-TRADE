@@ -99,9 +99,11 @@ class MarketQuoteTool(Tool[MarketQuoteInput]):
             "bid": quote.bid,
             "ask": quote.ask,
             "mid": quote.mid,
+            "spread": round(quote.ask - quote.bid, 10),
             "timestamp": quote.timestamp.isoformat(),
             "provider": quote.provider,
             "quality": str(quote.quality),
+            "reference_rate": quote.reference_rate,
             "inserted": inserted,
         }
 

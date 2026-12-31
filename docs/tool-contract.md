@@ -75,7 +75,7 @@ Rules:
 | `time.now` | operational | `tools:invoke` | UTC + any IANA timezone. |
 | `memory.recall` | operational | `memory:read`, `tools:invoke` | Search the **caller's own** memories. |
 | `memory.note` | operational | `memory:write`, `tools:invoke` | Store a memory for the caller. |
-| `market.quote` | operational iff a provider driver is configured (`binance` works keyless); unconfigured when none; unavailable for unknown names; degraded while the circuit breaker is open | `market:read` | Real fetch → validation → idempotent persist → `MARKET_DATA_UPDATED` event. Timestamps are provider-truthful (server time). |
+| `market.quote` | operational iff a provider driver is configured (`binance` crypto or `frankfurter` FX, both keyless); unconfigured when none; unavailable for unknown names; degraded while the circuit breaker is open | `market:read` | Real fetch → validation → idempotent persist → `MARKET_DATA_UPDATED` event. Timestamps are provider-truthful (binance server time / frankfurter publication date 00:00 UTC — conservative). Frankfurter quotes carry `reference_rate: true` + `spread: 0` (no book exists on reference rates). |
 | `market.candles` | same as `market.quote` | `market:read` | OHLCV with freshness metadata; the developing candle is explicitly `complete=false` and never treated as a final close. |
 | `market.health` | operational | `market:read` | Honest provider health: last success, failures, circuit breaker, clock drift; polling only (never a stream). |
 | `market.observations` | operational | `market:read` | Newest-first persisted observations with filters and retention info. |

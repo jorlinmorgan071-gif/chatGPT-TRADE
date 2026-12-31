@@ -50,6 +50,8 @@ def persist_quote(session: Session, quote: Quote) -> bool:
                 "bid": quote.bid,
                 "ask": quote.ask,
                 "mid": quote.mid,
+                "spread": round(quote.ask - quote.bid, 10),
+                "reference_rate": quote.reference_rate,
                 "quality": str(quote.quality),
                 "received_at": quote.received_at.isoformat(),
             },
