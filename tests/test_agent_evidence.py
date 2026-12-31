@@ -627,3 +627,92 @@ class TestPromptInjectionResistance:
                 ToolExecution.tool_name == "risk.emergency_stop"
             )))
             assert all(t.status != "succeeded" for t in stops)
+
+
+# --------------------------------------------------------------------------- #
+# Mission 08 R2: specialist evidence is PERSISTED and historically
+# retrievable (not just live-turn state)
+# --------------------------------------------------------------------------- #
+
+
+class TestEvidenceHistoricalPersistence:
+    """R2 closure evidence. Traced end-to-end:
+
+    - DB model: assistant Message.metadata_json (JSON column) carries
+      the full per-specialist evidence + risk_veto + disagreement.
+    - Write path: the agent-turn route persists specialist_evidence in
+      the assistant message at turn completion.
+    - Historical reload: GET /api/v1/conversations/{id}/messages
+      returns metadata with the evidence; a FRESH database session sees
+      the same bytes (durability, not live-turn state).
+
+    Known scope (documented in the blocker register): the historical
+    surface is the message metadata (consumed by MORGÆN's persisted-
+    evidence rendering); GET /api/v1/ai/turns carries turn-level
+    provenance (routing/usage), not specialist evidence - an additive
+    dedicated query surface is proposed for the lead, not claimed.
+    """
+
+    def test_evidence_survives_reload_via_api_and_fresh_session(
+        self, client, alice, session_factory
+    ):
+        from tests.test_agent_runtime import install_runtime
+
+        install_runtime(client.app, [
+            json.dumps({
+                "roles": ["quant_strategy"], "reasoning": "math",
+            }),
+            'TOOL_CALL: {"tool": "math.evaluate", '
+            '"input": {"expression": "2+3"}}',
+            "FINAL: two plus three is five\n"
+            'EVIDENCE: {"deterministic_calculations": ["2+3 = 5.0"], '
+            '"tool_references": ["math.evaluate"]}',
+            "The quant specialist computed the answer.",
+        ])
+        conversation_id = client.post(
+            "/api/v1/conversations", headers=auth(alice),
+            json={"title": "r2-persistence"},
+        ).json()["id"]
+        turn = client.post(
+            f"/api/v1/ai/conversations/{conversation_id}/agent-turn",
+            headers=auth(alice), json={"message": "what is 2+3?"},
+        )
+        assert turn.status_code == 201, turn.text
+
+        # 1. Historical reload through the MESSAGES API.
+        messages = client.get(
+            f"/api/v1/conversations/{conversation_id}/messages",
+            headers=auth(alice),
+        ).json()["items"]
+        assistant = [m for m in messages if m["role"] == "assistant"][-1]
+        metadata = assistant.get("metadata") or {}
+        evidence = metadata["specialist_evidence"]["quant_strategy"]
+        assert evidence["deterministic_calculations"] == ["2+3 = 5.0"]
+        assert evidence["tool_references"] == ["math.evaluate"]
+        assert evidence["quality"] == "tool_backed"
+        assert "risk_veto" in metadata
+
+        # 2. Durability: a FRESH database session sees the same bytes.
+        with session_factory() as db:
+            from moneypulator.db.models import Message
+
+            row = db.scalar(select(Message).where(
+                Message.conversation_id == conversation_id,
+                Message.role == "assistant",
+            ))
+            persisted = (row.metadata_json or {}).get("specialist_evidence")
+            assert persisted and persisted["quant_strategy"] == evidence
+
+        # 3. Tenancy on the historical surface: another user never sees it.
+        bob = make_user(client.app, "r2-bob")
+        foreign = client.get(
+            f"/api/v1/conversations/{conversation_id}/messages",
+            headers=auth(bob),
+        )
+        assert foreign.status_code == 404
+
+
+def make_user(app, username, role="user"):
+    from .conftest import make_user as _make_user
+
+    return _make_user(app, username, role)

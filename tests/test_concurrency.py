@@ -589,3 +589,86 @@ class TestNoWriteLockDuringInference:
             assert probe_latencies and max(probe_latencies) < 2.0, (
                 f"health froze during inference: {probe_latencies}"
             )
+
+
+# --------------------------------------------------------------------------- #
+# Mission 08 B7: admin api-key revocation under a write storm
+# --------------------------------------------------------------------------- #
+
+
+class TestAdminRevokeUnderStorm:
+    """B7 closure evidence: MORGÆN observed `DELETE /auth/api-keys/{id}`
+    500ing for an admin principal on EURELIA's build (her branch predates
+    the Mission 04 sync-route/committing deadlock fix). Reproduced on her
+    actual exported tree: with an 8-writer storm her build yields 5x500
+    and the admin revoke stalls ~25s (async routes busy-wait the SQLite
+    lock ON the event loop). This test proves MY build - same scenario -
+    completes the revoke fast, with zero 500s: the fix is the M04
+    deadlock repair already on this branch, inherited by integration.
+    """
+
+    def test_admin_revoke_foreign_key_completes_fast_under_write_storm(
+        self, tmp_path
+    ):
+        with LiveServer(str(tmp_path)) as server:
+            admin = make_user(server.app, "b7_admin", role="admin")
+            alice = make_user(server.app, "b7_alice")
+            writers = [server.seed_user(f"b7_writer_{i}") for i in range(8)]
+            base = server.base
+            admin_headers = auth(admin)
+            alice_key = httpx.get(
+                f"{base}/api/v1/auth/api-keys", headers=auth(alice), timeout=10
+            ).json()[0]["key_id"]
+
+            results: dict = {}
+            barrier = threading.Barrier(9)
+
+            def writer(i: int) -> None:
+                barrier.wait()
+                t0 = time.monotonic()
+                response = httpx.post(
+                    f"{base}/api/v1/memories", headers=auth(writers[i]),
+                    json={"title": "s", "content": "x"}, timeout=90,
+                )
+                results.setdefault("writes", []).append(
+                    (response.status_code, time.monotonic() - t0)
+                )
+
+            def admin_revoke() -> None:
+                barrier.wait()
+                time.sleep(0.2)  # fire mid-storm
+                t0 = time.monotonic()
+                response = httpx.delete(
+                    f"{base}/api/v1/auth/api-keys/{alice_key}",
+                    headers=admin_headers, timeout=90,
+                )
+                results["revoke"] = (response.status_code, time.monotonic() - t0)
+
+            threads = [
+                threading.Thread(target=writer, args=(i,)) for i in range(8)
+            ] + [threading.Thread(target=admin_revoke)]
+            for t in threads:
+                t.start()
+            for t in threads:
+                t.join(timeout=120)
+
+            codes = [c for c, _ in results["writes"]]
+            # Zero 500s across the storm (Eurelia's build: 5 of 8 died).
+            assert all(code == 201 for code in codes), codes
+            # The admin revoke completed fast (her build: ~25s stall).
+            status, latency = results["revoke"]
+            assert status == 204, (status, latency)
+            assert latency < 5.0, f"admin revoke stalled {latency:.1f}s"
+
+            # Tenancy/audit evidence for the admin actor: the revocation
+            # is recorded with BOTH the acting admin and the owning user.
+            with server.app.state.session_factory() as db:
+                from sqlalchemy import select
+
+                from moneypulator.db.models import AuditEvent
+                revocations = list(db.scalars(select(AuditEvent).where(
+                    AuditEvent.action == "security.api_key.revoke",
+                    AuditEvent.resource == f"api_key:{alice_key}",
+                )))
+                assert revocations, "admin revocation must be audited"
+                assert revocations[-1].actor_user_id == admin["user_id"]

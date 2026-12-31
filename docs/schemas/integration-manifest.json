@@ -2,7 +2,7 @@
   "component": {
     "api_version": "0.1.0",
     "branch": "agent/lin-platform",
-    "commit": "3a5b2859960cf8c2e35360e6e6b5dd93134b4163",
+    "commit": "5c5b7687a673c6f1bda0a07044ca8e0c77ffb85f",
     "migration_heads": [
       "a7c94e2bd301"
     ],
@@ -28,6 +28,7 @@
       "expected_compatible_contract": "consumer reads observed_facts; per-producer second field as documented in docs/contract-catalogue.md",
       "id": "F1-evidence-field-naming",
       "owner": "agent/morgaen-experience",
+      "recheck": "re-verified 2027-01-01 at a4e8911: ai.ts evidence interface still uses 'observed' - unchanged; blocker register entry B8",
       "resolution": "MORG\u00c6N renames observed -> observed_facts in ai.ts (frontend-only change; no producer change needed). Lin does NOT add speculative aliases: both producers are consistent on observed_facts and the mismatch is a consumer typo.",
       "severity": "contract-mismatch",
       "status": "open-request-to-owner"
@@ -35,20 +36,21 @@
   ],
   "generated_by": "scripts/export_manifest.py",
   "manifest_version": "1.0",
+  "peer_verification_note": "All three peer SHAs re-verified read-only on 2027-01-01 at the new tips; every recorded contract fact re-inspected at those SHAs (research.chart/documents.research/dataset tools + consent default; SSE v1.2 machine schema_version 2 + lowercase connected; MORG\u00c6N AI consumption incl. five-state mirror, additive).",
   "peers": {
     "agent/eurelia-market": {
       "role": "market infrastructure: SSE stream, providers, PaperBroker, runner",
-      "sha": "494dad4cb45ecab6fba6131a96e17f406113c1f3",
+      "sha": "48607a082462915558fcd0e808ff70274d14f205",
       "verified_read_only": true
     },
     "agent/morgaen-experience": {
       "role": "frontend workstation + e2e",
-      "sha": "d68530d2cbc430ca14c6b7fe70e4645e5e4afe15",
+      "sha": "a4e89113713d2b6553fd9b453fa075ceda41ccc5",
       "verified_read_only": true
     },
     "agent/zhimski-intelligence": {
       "role": "intelligence: chart/documents/dataset/research tools, quant engines",
-      "sha": "6d2bc18c7c3cdd4ef99f47af702dc6cba5fb67e5",
+      "sha": "e9d5d86931beeb974cf54b59be8e5f91b83ff7ee",
       "verified_read_only": true
     }
   },
