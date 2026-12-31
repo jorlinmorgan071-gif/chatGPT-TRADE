@@ -26,6 +26,7 @@ from __future__ import annotations
 import asyncio
 import json
 import queue
+import time
 from typing import Annotated, Any
 
 from fastapi import APIRouter, Depends, Query, Request
@@ -70,25 +71,57 @@ async def market_stream(
 
     _user_stream_counts[user_id] = _user_stream_counts.get(user_id, 0) + 1
 
+    def _reauthenticated() -> bool:
+        """Re-resolve the caller mid-stream; a revoked credential must end
+        the stream even though it started authenticated. Uses its own short
+        session (the request transaction is busy streaming)."""
+        auth_header = request.headers.get("authorization", "")
+        token = auth_header[7:].strip() if auth_header.lower().startswith("bearer ") else ""
+        if not token:
+            return False
+        from ...errors import UnauthenticatedError
+
+        session_factory = request.app.state.session_factory
+        try:
+            with session_factory() as db:
+                request.app.state.security.authenticate(db, token)
+        except UnauthenticatedError:
+            return False
+        return True
+
     async def event_source() -> Any:
         try:
             # Initial event: subscription metadata (honest transport state).
-            initial = json.dumps(
-                {"type": "subscribed", "stream": subscription, "transport": "websocket"}
-            )
+            # SSE schema v2 (backward compatible: existing fields unchanged,
+            # new keys additive; every event carries schema_version).
+            initial = json.dumps({
+                "type": "subscribed", "stream": subscription,
+                "transport": "websocket", "schema_version": 2,
+                "provider": "binance",
+            })
             yield f"data: {initial}\n\n".encode()
             loop = asyncio.get_running_loop()
+            last_reauth = time.monotonic()
             while True:
                 if await request.is_disconnected():
                     break
+                # Credential re-validation at heartbeat cadence (even while
+                # events flow): a revoked key ends the stream promptly.
+                if time.monotonic() - last_reauth >= HEARTBEAT_SECONDS:
+                    if not await loop.run_in_executor(None, _reauthenticated):
+                        break  # revoked/expired mid-stream
+                    last_reauth = time.monotonic()
                 try:
                     payload = await loop.run_in_executor(
                         None, listener_queue.get, True, HEARTBEAT_SECONDS
                     )
                 except queue.Empty:
+                    # Heartbeat comment: liveness + honest upstream state.
+                    last_message = manager.health.last_message_at or ""
                     yield (
                         f": heartbeat {subscription.get('stream', '')} "
-                        f"connected={manager.health.connected}\n\n"
+                        f"connected={manager.health.connected} "
+                        f"provider=binance last_message_at={last_message}\n\n"
                     ).encode()
                     continue
                 yield f"data: {json.dumps(payload)}\n\n".encode()

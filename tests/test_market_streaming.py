@@ -726,3 +726,311 @@ class TestSSEEndpoint:
             assert response.json()["error"]["code"] == "rate_limited"
         finally:
             route_module._user_stream_counts.clear()
+
+
+class TestSSESchemaV2:
+    def test_events_carry_schema_v2_metadata(self, stream_app):
+        client, stub, _routes = stream_app
+        from moneypulator.api.routes import market_stream as route_module
+
+        route_module._user_stream_counts.clear()
+        invoke_ok(client, "stream-admin", "market.stream.subscribe",
+                  {"instrument": "BTCUSDT"})
+        wait_for(lambda: len(stub.handshakes) == 1)
+        lines: list[str] = []
+        with client.stream(
+            "GET", "/api/v1/market/stream",
+            params={"instrument": "BTCUSDT"},
+            headers={"Authorization": "Bearer stream-admin"},
+        ) as response:
+            for line in response.iter_lines():
+                lines.append(line)
+                if len(lines) == 1:
+                    stub.send_stream(
+                        "btcusdt@bookTicker",
+                        book_ticker(1, "100.10", "100.20", now_ms() - 500),
+                    )
+                    continue
+                if '"type": "quote"' in line:
+                    break
+        import json as _json
+
+        initial = _json.loads(lines[0].removeprefix("data: "))
+        assert initial["schema_version"] == 2
+        assert initial["provider"] == "binance"
+        quote_event = _json.loads(lines[-1].removeprefix("data: "))
+        assert quote_event["schema_version"] == 2
+        assert quote_event["provider"] == "binance"
+        assert quote_event["quality"] == "live"
+        assert quote_event["update_id"] == 1
+        assert quote_event["gap"] is False
+        assert "stale" in quote_event and "age_seconds" in quote_event
+        # Backward compatibility: the original keys are all still present.
+        for key in ("type", "instrument", "bid", "ask", "timestamp", "transport"):
+            assert key in quote_event
+
+    def test_candle_events_carry_quality_and_gap_metadata(self, stream_app):
+        client, stub, _routes = stream_app
+        invoke_ok(client, "stream-admin", "market.stream.subscribe",
+                  {"instrument": "BTCUSDT", "timeframe": "1m"})
+        wait_for(lambda: len(stub.handshakes) == 1)
+        minute = 60_000
+        base = (now_ms() // minute) * minute - 10 * minute
+        lines: list[str] = []
+        with client.stream(
+            "GET", "/api/v1/market/stream",
+            params={"instrument": "BTCUSDT", "timeframe": "1m"},
+            headers={"Authorization": "Bearer stream-admin"},
+        ) as response:
+            for line in response.iter_lines():
+                lines.append(line)
+                if len(lines) == 1:
+                    stub.send_stream(
+                        "btcusdt@kline_1m",
+                        kline(base + 4 * minute, "100.50", False),
+                    )
+                    continue
+                if '"type": "candle"' in line:
+                    break
+        import json as _json
+
+        candle_event = _json.loads(lines[-1].removeprefix("data: "))
+        assert candle_event["schema_version"] == 2
+        assert candle_event["provider"] == "binance"
+        # A developing candle is live data; only completed candles are
+        # historical - and the complete flag stays explicit.
+        assert candle_event["quality"] == "live"
+        assert candle_event["complete"] is False
+        assert "gap" in candle_event
+
+
+class TestSubscriberRobustness:
+    def test_two_sse_clients_and_one_leaves(self, stream_app):
+        # Two subscribers on the same stream: both receive the SAME event;
+        # the first leaving never kills the second's feed.
+        client, stub, _routes = stream_app
+        from moneypulator.api.routes import market_stream as route_module
+
+        route_module._user_stream_counts.clear()
+        invoke_ok(client, "stream-admin", "market.stream.subscribe",
+                  {"instrument": "BTCUSDT"})
+        wait_for(lambda: len(stub.handshakes) == 1)
+
+        lines_a: list[str] = []
+        with client.stream(
+            "GET", "/api/v1/market/stream",
+            params={"instrument": "BTCUSDT"},
+            headers={"Authorization": "Bearer stream-admin"},
+        ) as response_a:
+            assert response_a.status_code == 200
+            # ONE iterator, resumed later (httpx streams iterate once).
+            stream_a = response_a.iter_lines()
+            lines_a.append(next(stream_a))  # subscribed event
+            with client.stream(
+                "GET", "/api/v1/market/stream",
+                params={"instrument": "BTCUSDT"},
+                headers={"Authorization": "Bearer stream-admin"},
+            ) as response_b:
+                assert response_b.status_code == 200
+                stream_b = response_b.iter_lines()
+                lines_b: list[str] = [next(stream_b)]
+                stub.send_stream(
+                    "btcusdt@bookTicker",
+                    book_ticker(1, "100.10", "100.20", now_ms() - 500),
+                )
+                for line in stream_b:
+                    lines_b.append(line)
+                    if '"type": "quote"' in line:
+                        break
+                # client B disconnects HERE (context exit): A still live.
+            # After B left, a new event still reaches A.
+            stub.send_stream(
+                "btcusdt@bookTicker",
+                book_ticker(2, "100.11", "100.21", now_ms() - 400),
+            )
+            for line in stream_a:
+                lines_a.append(line)
+                if '"update_id": 2' in line:
+                    break
+        assert '"type": "subscribed"' in lines_a[0]
+        assert any('"update_id": 2' in line for line in lines_a)
+
+    def test_event_ordering_is_preserved_per_listener(self, stream_app):
+        client, stub, _routes = stream_app
+        invoke_ok(client, "stream-admin", "market.stream.subscribe",
+                  {"instrument": "BTCUSDT"})
+        wait_for(lambda: len(stub.handshakes) == 1)
+        lines: list[str] = []
+        with client.stream(
+            "GET", "/api/v1/market/stream",
+            params={"instrument": "BTCUSDT"},
+            headers={"Authorization": "Bearer stream-admin"},
+        ) as response:
+            event_ms = now_ms() - 600
+            seen_subscribed = False
+            for line in response.iter_lines():
+                lines.append(line)
+                if not seen_subscribed:
+                    seen_subscribed = True  # the subscribed event
+                    for uid in (1, 2, 3, 4, 5):
+                        stub.send_stream(
+                            "btcusdt@bookTicker",
+                            book_ticker(uid, f"100.1{uid}", f"100.2{uid}", event_ms + uid),
+                        )
+                    continue
+                if '"update_id": 5' in line:
+                    break
+        update_ids = []
+        for line in lines:
+            if line.startswith("data: ") and '"type": "quote"' in line:
+                import json as _json
+
+                update_ids.append(_json.loads(line.removeprefix("data: "))["update_id"])
+        assert update_ids == [1, 2, 3, 4, 5]
+
+    def test_slow_listener_drops_are_counted_and_surfaced(self, stream_app):
+        # A listener that never drains (a slow consumer): its bounded queue
+        # drops the OLDEST events and the drop count is surfaced in status -
+        # backpressure is never hidden.
+        client, _stub, _routes = stream_app
+        manager = client.app.state.market_stream
+        listener_id, listener_queue = manager.add_listener()
+        try:
+            # Bound is 2000 (settings default): push 2100 direct notifications.
+            for i in range(2100):
+                manager._notify({"type": "quote", "n": i})
+            status = manager.status()
+            assert status["listener_drops"] >= 90
+            assert status["listeners"] >= 1
+        finally:
+            manager.remove_listener(listener_id)
+        assert manager.status()["listeners"] == 0  # cleaned up
+
+    def test_revoked_credential_ends_the_stream(self, stream_app):
+        # Authentication revocation DURING a stream: the endpoint
+        # re-validates the credential at heartbeat cadence and closes.
+        client, stub, _routes = stream_app
+        from moneypulator.api.routes import market_stream as route_module
+
+        route_module._user_stream_counts.clear()
+        route_module.HEARTBEAT_SECONDS_ORIG = route_module.HEARTBEAT_SECONDS
+        route_module.HEARTBEAT_SECONDS = 0.3
+        app = client.app
+        with app.state.session_factory() as db:
+            from moneypulator.events.ambient import bind_session
+
+            with bind_session(db):
+                user = app.state.security.create_user(
+                    db, username="streamuser", role="user"
+                )
+                key_row, token = app.state.security.create_api_key(
+                    db, user_id=user.id, label="stream-key"
+                )
+            db.commit()
+        invoke_ok(client, "stream-admin", "market.stream.subscribe",
+                  {"instrument": "BTCUSDT"})
+        wait_for(lambda: len(stub.handshakes) == 1)
+
+        received: list[str] = []
+        with client.stream(
+            "GET", "/api/v1/market/stream",
+            params={"instrument": "BTCUSDT"},
+            headers={"Authorization": f"Bearer {token}"},
+        ) as response:
+            assert response.status_code == 200
+            stream_lines = response.iter_lines()
+            received.append(next(stream_lines))
+            # Revoke the credential while the stream is open.
+            with app.state.session_factory() as db:
+                from moneypulator.events.ambient import bind_session
+
+                with bind_session(db):
+                    app.state.security.revoke_api_key(
+                        db, key_id=key_row.key_id, actor_user_id=user.id
+                    )
+                db.commit()
+            # The stream must end on its own within a few re-auth cycles.
+            for line in stream_lines:
+                received.append(line)
+        assert len(received) >= 1  # the subscribed event arrived
+        route_module.HEARTBEAT_SECONDS = route_module.HEARTBEAT_SECONDS_ORIG
+        # The listener is cleaned up after the revocation close.
+        assert wait_for(lambda: not client.app.state.market_stream._listeners)
+
+
+class TestReconnectStormControl:
+    def test_unreachable_server_reconnect_attempts_are_bounded(self, tmp_path):
+        # Storm control: with the server unreachable, reconnect attempts
+        # follow the capped exponential backoff (0.5s, 1s, 2s...), so a few
+        # seconds produce only a handful of attempts - no tight retry loop.
+        stub = StubStreamServer()
+        stub.stop()  # close the port: nothing listens
+        try:
+            manager = BinanceStreamManager(
+                rest_provider=None,
+                stream_base=stub.url,
+                stale_seconds=90.0,
+                queue_bound=100,
+                session_factory=None,
+                bus=None,
+            )
+            manager.subscribe("BTCUSDT", None)
+            time.sleep(2.5)
+            status = manager.status()
+            assert status["connect_attempts"] <= 5, status["connect_attempts"]
+            assert status["connected"] is False
+            assert status["last_error"] is not None
+            assert status["running"] is True  # keeps trying, politely
+            manager.stop()
+        finally:
+            stub.stop()
+
+    def test_provider_outage_is_reported_never_faked(self, stream_app):
+        # The upstream socket dies: honest disconnected state, no fabricated
+        # data (message count unchanged), and a scheduled reconnect.
+        client, stub, _routes = stream_app
+        invoke_ok(client, "stream-admin", "market.stream.subscribe",
+                  {"instrument": "BTCUSDT"})
+        wait_for(lambda: len(stub.handshakes) == 1)
+        event_ms = now_ms() - 500
+        stub.send_stream("btcusdt@bookTicker",
+                         book_ticker(1, "100.10", "100.20", event_ms))
+        assert wait_for(lambda: manager_status(client)["messages"] == 1)
+        stub.stop()  # outage: the server itself dies
+        dropped = wait_for(
+            lambda: manager_status(client)["connected"] is False, timeout=8.0
+        )
+        assert dropped
+        status = manager_status(client)
+        assert status["transport"] == "disconnected"
+        assert status["messages"] == 1  # exactly what really arrived
+        assert status["running"] is True  # reconnect scheduled with backoff
+
+
+class TestRateLimitedBackfill:
+    def test_rate_limited_backfill_is_surfaced(self, stream_app):
+        # A kline gap whose REST backfill hits a provider rate limit (429):
+        # surfaced in last_error, the manager keeps running, nothing is
+        # fabricated for the missing candles.
+        client, stub, routes = stream_app
+        invoke_ok(client, "stream-admin", "market.stream.subscribe",
+                  {"instrument": "BTCUSDT", "timeframe": "1m"})
+        wait_for(lambda: len(stub.handshakes) == 1)
+        minute = 60_000
+        base = (now_ms() // minute) * minute - 10 * minute
+        stub.send_stream("btcusdt@kline_1m", kline(base, "100.00", True))
+        assert wait_for(lambda: len(_observations(client)) == 1)
+        routes["/api/v3/klines"] = (
+            429, {"code": 429, "msg": "too many requests"}, None,
+        )
+        stub.send_stream("btcusdt@kline_1m",
+                         kline(base + 3 * minute, "101.00", True))
+        surfaced = wait_for(
+            lambda: "backfill failed" in (manager_status(client)["last_error"] or "")
+        )
+        assert surfaced
+        status = manager_status(client)
+        assert status["running"] is True
+        assert status["sequence_gaps"] == 1
+        # The streamed candles persisted; the gap was NOT fabricated.
+        assert len(_observations(client)) == 2

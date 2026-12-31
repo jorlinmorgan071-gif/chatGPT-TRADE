@@ -125,11 +125,21 @@ class MarketStreamStatusTool(Tool[StreamStatusInput]):
         result = self._manager.status()
         provider = self._settings.market_data_provider.strip().lower()
         result["provider_supports_streaming"] = provider == "binance"
-        result["note"] = (
-            "genuine WebSocket streaming (binance public streams); REST "
-            "surfaces are polling and are never called streaming"
-            if provider == "binance"
-            else "the configured provider does not support streaming; "
-            f"provider {provider or 'unconfigured'!r} is REST polling only"
-        )
+        if provider == "binance":
+            result["note"] = (
+                "genuine WebSocket streaming (binance public streams); REST "
+                "surfaces are polling and are never called streaming"
+            )
+        elif provider == "oanda":
+            result["note"] = (
+                "oanda documents a streaming pricing endpoint, but this "
+                "adapter ships REST polling only (Mission 05) and no "
+                "practice credentials exist to verify a stream - honest "
+                "unavailable, never a fake stream"
+            )
+        else:
+            result["note"] = (
+                "the configured provider does not support streaming; "
+                f"provider {provider or 'unconfigured'!r} is REST polling only"
+            )
         return result

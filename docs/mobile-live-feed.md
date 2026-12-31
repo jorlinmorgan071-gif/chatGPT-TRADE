@@ -27,19 +27,45 @@ tested; the client work is scoped, not built.
 - Events carry `transport: "websocket"`; developing candles are labelled
   `complete: false` — only closed candles are persisted as final bars.
 
-### Event shapes (SSE `data:` payloads, JSON)
+### Event shapes — SSE schema v2 (Mission 05)
+
+Every event carries `schema_version: 2` and the enriching metadata:
+provider, source quality, bid/ask, the complete-candle flag, sequence/gap
+metadata and (for quotes) a stale flag. The v1 fields are unchanged —
+the schema is additive and backward compatible.
 
 ```
-data: {"type": "subscribed", "stream": {"instrument": "BTCUSDT", ...}, "transport": "websocket"}
+data: {"type": "subscribed", "stream": {"instrument": "BTCUSDT", ...},
+       "transport": "websocket", "schema_version": 2, "provider": "binance"}
 
 data: {"type": "quote", "instrument": "BTCUSDT", "bid": 100.1, "ask": 100.2,
-       "timestamp": "2026-12-31T12:00:00", "transport": "websocket"}
+       "timestamp": "2026-12-31T12:00:00", "transport": "websocket",
+       "schema_version": 2, "provider": "binance", "quality": "live",
+       "update_id": 741, "gap": false, "stale": false, "age_seconds": 0.4}
 
 data: {"type": "candle", "instrument": "BTCUSDT", "timeframe": "1m",
        "opened_at": "...", "open": 100.0, "high": 101.0, "low": 99.0,
        "close": 100.5, "volume": 12.5, "complete": false,
-       "transport": "websocket"}
+       "transport": "websocket", "schema_version": 2, "provider": "binance",
+       "quality": "live", "gap": false}
 ```
+
+- `quality` on a candle: `live` while developing, `historical` once
+  complete — `complete` stays the explicit authority.
+- `gap` marks events following a detected sequence gap (skipped update
+  ids / skipped candle intervals); `update_id` is Binance's `u`.
+- `stale`/`age_seconds` let consumers judge per-event fitness.
+- The heartbeat comment carries upstream state:
+  `: heartbeat <stream> connected=<bool> provider=binance last_message_at=<iso>`.
+
+**Authentication revocation mid-stream**: the endpoint re-validates the
+bearer credential at heartbeat cadence; a revoked/expired key closes the
+stream (the listener and its subscription are cleaned up). Consumers
+should treat an unexplained close as "re-authenticate, then reconnect".
+
+**Slow consumers**: each listener has a bounded queue; overflow drops the
+OLDEST events and is counted (`listener_drops` in `market.stream.status`)
+— a slow client never blocks others and never grows server memory.
 
 ## Consuming it
 

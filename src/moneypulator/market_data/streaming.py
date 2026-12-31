@@ -104,6 +104,8 @@ class StreamHealth:
     sequence_gaps: int = 0
     backfills: int = 0
     dropped_events: int = 0
+    listeners: int = 0
+    listener_drops: int = 0
     subscriptions: list[dict[str, Any]] = field(default_factory=list)
 
     def to_dict(self) -> dict[str, Any]:
@@ -122,6 +124,8 @@ class StreamHealth:
             "sequence_gaps": self.sequence_gaps,
             "backfills": self.backfills,
             "dropped_events": self.dropped_events,  # backpressure, surfaced
+            "listeners": self.listeners,
+            "listener_drops": self.listener_drops,  # slow consumers, surfaced
             "subscriptions": self.subscriptions,
         }
 
@@ -308,6 +312,10 @@ class BinanceStreamManager:
             self.health.subscriptions = [
                 state.view() for state in self._subscriptions.values()
             ]
+            self.health.listeners = len(self._listeners)
+            self.health.listener_drops = sum(
+                drops[0] for drops in self._listener_drops.values()
+            )
             return self.health.to_dict()
 
     # ------------------------------------------------------------------ #
@@ -453,6 +461,7 @@ class BinanceStreamManager:
         except (KeyError, TypeError, ValueError):
             self.health.last_error = "malformed bookTicker payload"
             return
+        gap = False
         if state.last_update_id is not None:
             if update_id <= state.last_update_id:
                 return  # late/duplicate update id: drop
@@ -461,6 +470,7 @@ class BinanceStreamManager:
                 # next tick; a missed top-of-book tick is not a REST-back-
                 # fillable hole - the book has moved).
                 self.health.sequence_gaps += 1
+                gap = True
         state.last_update_id = update_id
         state.messages += 1
         timestamp = _event_time_ms_to_naive_utc(event_ms)
@@ -468,10 +478,20 @@ class BinanceStreamManager:
             ("quote", {"instrument": instrument, "bid": bid, "ask": ask,
                        "timestamp": timestamp}),
         )
+        # SSE schema v2: provider, source quality, sequence/gap metadata and
+        # a stale flag - consumers can judge data fitness per event.
+        age_seconds = max(0.0, (utcnow() - timestamp).total_seconds())
         self._notify({
             "type": "quote", "instrument": instrument,
             "bid": bid, "ask": ask,
             "timestamp": timestamp.isoformat(), "transport": "websocket",
+            "schema_version": 2,
+            "provider": "binance",
+            "quality": "live",
+            "update_id": update_id,
+            "gap": gap,
+            "stale": age_seconds > self._stale_seconds,
+            "age_seconds": round(age_seconds, 3),
         })
 
     def _ingest_kline(self, state: _SubscriptionState, data: dict[str, Any]) -> None:
@@ -495,6 +515,7 @@ class BinanceStreamManager:
             self.health.last_error = "malformed kline fields"
             return
         state.messages += 1
+        gap = False
         if state.last_kline_open_ms is not None and open_ms > state.last_kline_open_ms:
             try:
                 timeframe = _interval_to_timeframe(interval)
@@ -504,11 +525,14 @@ class BinanceStreamManager:
             skipped = (open_ms - state.last_kline_open_ms) // (timeframe.seconds * 1000)
             if skipped > 1:
                 self.health.sequence_gaps += 1
+                gap = True
                 self._backfill_gap(state, state.last_kline_open_ms, open_ms, timeframe)
         state.last_kline_open_ms = open_ms
         # Developing candles fan out (labelled) but persist only when closed.
         self._enqueue(("kline", {"state": state, "candle": candle,
                                   "interval": interval}))
+        # SSE schema v2: provider + source quality (a developing candle is
+        # live data; only completed candles are historical) + gap metadata.
         self._notify({
             "type": "candle", "instrument": state.instrument,
             "timeframe": interval,
@@ -517,6 +541,10 @@ class BinanceStreamManager:
             "close": candle.close, "volume": candle.volume,
             "complete": candle.complete,  # the developing candle is explicit
             "transport": "websocket",
+            "schema_version": 2,
+            "provider": "binance",
+            "quality": "historical" if candle.complete else "live",
+            "gap": gap,
         })
 
     def _backfill_gap(
