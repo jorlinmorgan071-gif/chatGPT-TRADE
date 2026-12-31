@@ -67,6 +67,10 @@ class DemoMissionStartInput(BaseModel):
     reason: str = Field(default="started by user", max_length=255)
 
 
+class DemoMissionPerformanceInput(BaseModel):
+    mission_id: str = Field(min_length=8, max_length=44)
+
+
 class AlertRuleSetInput(BaseModel):
     instrument: str = Field(min_length=1, max_length=32)
     kind: str = Field(pattern=r"^(price_above|price_below|percent_change)$")
@@ -296,6 +300,29 @@ class DemoMissionStartTool(_MissionMixin, Tool[DemoMissionStartInput]):
         result = runner_service.start_mission(ctx.db, mission, reason=payload.reason)
         result["runner"] = runner_service.runner_status(ctx.db, mission)
         return result
+
+
+class DemoMissionPerformanceTool(_MissionMixin, Tool[DemoMissionPerformanceInput]):
+    name = "demo.mission.performance"
+    description = (
+        "SIMULATED performance summary of a mission: realised/unrealised "
+        "P&L, equity curve, drawdown, costs, WAIT count, pause/rejection "
+        "reasons. All metrics computed by Zhimski's deterministic stats and "
+        "persisted to performance_metrics (source eurelia:paper). Paper "
+        "performance never predicts live returns."
+    )
+    input_model = DemoMissionPerformanceInput
+    required_permissions = _DEMO_PERMISSIONS
+    external = False
+    timeout_seconds = None
+
+    def invoke(
+        self, payload: DemoMissionPerformanceInput, ctx: ToolContext
+    ) -> dict[str, Any]:
+        from ...trading import performance as performance_service
+
+        mission = self._own_mission(ctx, payload.mission_id)
+        return performance_service.mission_performance(ctx.db, mission)
 
 
 class DemoMissionTickTool(_MissionMixin, Tool[DemoMissionTickInput]):

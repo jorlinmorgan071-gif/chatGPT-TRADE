@@ -48,7 +48,7 @@ that the migrated database equals the models.
 | `market_observations` | Provider-sourced observations: `provider`, `instrument`, `timeframe`, `observed_at`, `payload` JSON. Quotes persist with the empty timeframe, candles with theirs — idempotent per (provider, instrument, timeframe, observed_at), bounded retention. |
 | `strategies` | Registered strategies: `user_id?`, `kind`, `parameters` JSON, `status` (draft/active/archived), `evidence` JSON. |
 | `demo_accounts` | Simulated accounts: `broker`, `currency`, `starting_balance`, `current_balance`, `status`. |
-| `orders` | `demo_account_id` FK, `instrument`, `side`, `order_type`, `quantity`, `limit_price?`, `status`, `broker_order_id`, `idempotency_key?` (duplicate-order protection, indexed per user), timings. |
+| `orders` | `demo_account_id` FK, `instrument`, `side`, `order_type`, `quantity`, `limit_price?`, `status`, `broker_order_id`, `idempotency_key?` (duplicate-order protection, indexed per user), `execution_source` (`paper_simulated` for the internal PAPER venue), timings. |
 | `positions` | `demo_account_id` FK, `instrument`, `side`, `quantity`, `avg_price`, `realized_pnl`, `status`, timings. |
 | `journal_entries` | Trading journal: `occurred_at`, `title`, `content`, `tags`, `trade_refs` JSON. |
 | `performance_metrics` | Named metrics per period: `metric_name`, `period_start/end`, `value`, `unit`, `source`. |
@@ -56,6 +56,7 @@ that the migrated database equals the models.
 | `demo_missions` (Eurelia) | Persistent demo missions: account FK, strategy name/version, config JSON, state (paused/running/completed/failed/halted), state_reason, start/end/last-tick timings. |
 | `demo_mission_events` (Eurelia) | Append-only mission journal: state changes, checkpoints, observations, decisions (kind, payload, occurred_at). |
 | `alert_rules` (Eurelia) | User-scoped alert rules: instrument, kind (price_above/price_below/percent_change), threshold, window, cooldown, status, last-triggered tracking. |
+| `paper_fills` (Eurelia) | Append-only SIMULATED paper fills: price, quantity, costs, full deterministic assumption snapshot, pricing provenance (the exact observation used), applied flag ((order_id, fill_seq) unique — exactly-once ledger application). |
 
 ## Integrity rules
 

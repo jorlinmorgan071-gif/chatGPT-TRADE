@@ -614,6 +614,60 @@ def advance_mission(
     )
     orders_service.apply_submission(order, submission)
     resolution.driver.apply_fills_to_positions(session, order)
+    # Journal the execution record: fills, costs and the resulting position
+    # state (append-only; corrections would be new records, never mutations).
+    from sqlalchemy import select as _select
+
+    from ..db.models import PaperFillRow
+    from ..db.models import Position as _Position
+    from .performance import _spec_for  # noqa: F401 - documented import for parity
+
+    fills = list(
+        session.scalars(
+            _select(PaperFillRow).where(PaperFillRow.order_id == order.id)
+        )
+    )
+    position = session.scalar(
+        _select(_Position).where(
+            _Position.demo_account_id == order.demo_account_id,
+            _Position.instrument == order.instrument,
+            _Position.status == "open",
+        )
+    )
+    _append_event(
+        session, mission=mission, user_id=user_id, kind="execution",
+        payload={
+            "tick_id": tick_id,
+            "order_id": order.id,
+            "execution": "paper_simulated",
+            "fill_status": "paper_simulated_fill",
+            "fills": [
+                {
+                    "seq": fill.fill_seq,
+                    "price": float(fill.price),
+                    "quantity": float(fill.quantity),
+                    "costs": fill.costs or {},
+                    "assumptions": (fill.assumptions or {}).get(
+                        "fill_model_version"
+                    ),
+                    "pricing_source": (fill.pricing_source or {}).get("kind"),
+                }
+                for fill in fills
+            ],
+            "position_after": {
+                "side": position.side if position else None,
+                "quantity": float(position.quantity) if position else 0.0,
+                "avg_price": (
+                    float(position.avg_price) if position and position.avg_price
+                    else None
+                ),
+                "realized_pnl": (
+                    float(position.realized_pnl)
+                    if position and position.realized_pnl is not None else None
+                ),
+            },
+        },
+    )
     from ..events.contracts import EventName
 
     bus.publish_new(

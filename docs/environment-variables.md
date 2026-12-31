@@ -29,9 +29,12 @@ invalid configuration refuses to boot with a precise error.
 | `MONEYPULATOR_MARKET_DATA_API_KEY` | *(empty)* | Provider credential. Never logged. Binance public market data needs NO key. |
 | `MONEYPULATOR_MARKET_DATA_BASE_URL` | *(empty)* | REST base override for the provider (proxies/mirrors/tests; default `https://api.binance.com` for binance). |
 | `MONEYPULATOR_MARKET_OBSERVATIONS_RETENTION` | `2000` | Rows kept per (provider, instrument, timeframe) in `market_observations` (bounded retention; 100–100000). |
-| `MONEYPULATOR_DEMO_BROKER` | *(empty)* | Demo-broker adapter name. **No driver ships with the platform**: any value ⇒ order tools honestly report `unavailable`; empty ⇒ `unconfigured`. Real money is structurally out of this seam. |
+| `MONEYPULATOR_DEMO_BROKER` | *(empty)* | Demo execution venue. **`paper-simulated`** selects Eurelia's internal PAPER venue (Mission 03): genuine deterministic simulator — SIMULATED labels everywhere, fills `paper_simulated_fill`, priced from real observations. Empty ⇒ `unconfigured`; any other name ⇒ `unavailable` (no EXTERNAL driver ships; HFM/FxPro have no official public/demo REST API — see integration guide). Real money is structurally out of this seam. |
 | `MONEYPULATOR_DEMO_BROKER_API_KEY` | *(empty)* | Demo-broker credential. Never logged. |
 | `MONEYPULATOR_DEMO_BROKER_API_SECRET` | *(empty)* | Demo-broker secret. Never logged. |
+| `MONEYPULATOR_PAPER_SPREAD` | `0` | Paper venue fill assumption: full bid-ask spread (price units). Persisted with every fill. |
+| `MONEYPULATOR_PAPER_SLIPPAGE` | `0` | Paper venue fill assumption: adverse slippage per side (price units). |
+| `MONEYPULATOR_PAPER_COMMISSION_PER_UNIT` | `0` | Paper venue fill assumption: commission per volume unit per side (account currency). |
 | `MONEYPULATOR_REAL_TRADING_ENABLED` | `false` | Real-money trading switch. **Requires acknowledgement.** |
 | `MONEYPULATOR_REAL_TRADING_ACK` | *(empty)* | Must equal `REAL-TRADING-ENABLED-I-ACCEPT-RISK` when the switch above is `true`, or startup fails. |
 

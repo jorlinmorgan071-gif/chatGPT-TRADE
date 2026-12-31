@@ -183,20 +183,56 @@ Implemented as tools: `demo.order.submit` / `.status` / `.cancel`,
 `demo.orders.list`, `demo.positions.list`, `demo.account.create/.list`,
 `risk.limits.get/.set`, `risk.emergency_stop` (all `demo:trade`;
 recorded, evented, auditable). Every submission passes the SERVER-SIDE
-RiskGuardian immediately before routing (per-trade risk, position value,
-aggregate exposure, open positions, daily loss, drawdown, frequency,
-allowed instruments, stale-data/provider-health refusal, emergency
-stop); denials return `409 risk_limit_reached` and emit
-`RISK_LIMIT_REACHED` + a user notification. Orders carry idempotency keys
-(duplicate submissions return the original order); broker-confirmed
-reconciliation — never the submission response — moves positions, costs
-and balances. The provider-neutral `BrokerAdapter` contract exists in
-`trading/broker.py`; **no demo-broker driver ships yet**, so order tools
-honestly report `unconfigured` and refuse to trade (no simulated broker,
-no fake fills). Register a real demo adapter + credentials there to light
-them up. **Real-money operations are forbidden in this scope**: the
-`real:trade` permission is runtime-gated off by configuration; do not
-build against it in this milestone.
+RiskGuardian immediately before routing (per-trade risk — stop-based for
+strategy-sized orders, position value, aggregate exposure, open
+positions, daily loss, drawdown, frequency, allowed instruments,
+stale-data/provider-health refusal, emergency stop); denials return
+`409 risk_limit_reached` and emit `RISK_LIMIT_REACHED` + a user
+notification. Orders carry idempotency keys (duplicate submissions return
+the original order); venue-confirmed reconciliation — never the
+submission response — moves positions, costs and balances.
+
+**Mission 03 — the internal PAPER venue.** Set
+`MONEYPULATOR_DEMO_BROKER=paper-simulated` for Eurelia's first-party
+deterministic simulator (NOT an external broker, NOT a test double):
+fills are priced from REAL persisted observations (fresh quote mid, else
+the latest closed candle close; stale/missing data rejects the order with
+the precise reason), fill assumptions (spread, slippage, commission,
+deterministic_immediate latency policy, session rule, versioned fill
+model — `MONEYPULATOR_PAPER_*`) are persisted with EVERY fill for
+reproducibility, fills land in the append-only `paper_fills` table and
+apply to the side-aware position ledger exactly once (realised P&L with
+instrument-spec conversion, position flips, commission debits). Every
+account/order/fill/event/view is labelled SIMULATED; fill status is the
+distinct `paper_simulated_fill` — never "broker-confirmed". The EXTERNAL
+`BROKER_ADAPTERS` registry stays separate and EMPTY; HFM/FxPro research
+(official sites, 2026-12): automation is via MT terminals / cTrader
+Automate; no official public/demo REST API is documented for either —
+the external seam stays honestly `unavailable` with that exact
+prerequisite recorded. The Binance market-data driver remains read-only
+and is never used as a broker. **Real-money operations are forbidden in
+this scope**: the `real:trade` permission is runtime-gated off by
+configuration; do not build against it in this milestone.
+
+**Missions (Mission 03 — real strategy execution).** Missions reference
+Zhimski's versioned CATALOG kinds (unknown kinds are rejected at
+creation) with validated configs (instrument, timeframe, candle window,
+risk_pct, InstrumentSpec, optional cadence/session-hours/stop_at/
+max_runtime). `demo.mission.tick` runs the honest pipeline end-to-end:
+fresh provider candles (developing candle excluded) →
+`evaluate_strategy` → Zhimski stop-based sizing → RiskGuardian →
+SIMULATED paper order → journal; ticks are IDEMPOTENT per closed candle;
+WAIT creates no order; engine/provider failures pause the mission with
+the precise error. `demo.mission.start` schedules ticks on Lin's
+durable worker queue (`demo_mission_tick` workflow via the mission-runner
+agent): one queued job per running mission, data-driven cadence,
+stop_at/max_runtime, emergency-stop halt, honest overdue reporting —
+prerequisites (worker process, provider, account, no halt) are stated,
+and no in-process scheduler or overnight autonomy is ever claimed.
+`demo.mission.performance` reports SIMULATED performance (realised/
+unrealised P&L, equity curve, drawdown, costs, WAIT count, rejection
+reasons) computed with Zhimski's deterministic stats and persisted to
+`performance_metrics` (source `eurelia:paper`).
 
 **Dependencies:** provider/broker credentials via env (never in code);
 HTTP client of your choice; the platform provides validation,

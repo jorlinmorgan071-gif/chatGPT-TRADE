@@ -81,14 +81,14 @@ Rules:
 | `market.observations` | operational | `market:read` | Newest-first persisted observations with filters and retention info. |
 | `demo.account.create` | operational | `demo:trade` | Local simulated ledger (clearly labelled); execution state always reported. |
 | `demo.account.list` | operational | `demo:trade` | Caller's accounts only. |
-| `demo.order.submit` | unconfigured (no demo broker driver ships) / operational with a real driver | `demo:trade` | Validation → server-side risk guardian → broker adapter; idempotency keys return the original order; refusal emits `RISK_LIMIT_REACHED` + notification. |
+| `demo.order.submit` | operational when `MONEYPULATOR_DEMO_BROKER=paper-simulated` (Eurelia's internal PAPER venue, Mission 03); unconfigured with no venue; unavailable for unknown external names (no external driver ships) | `demo:trade` | Validation → server-side risk guardian → venue; idempotency keys return the original order; paper fills are labelled `paper_simulated_fill` (never broker-confirmed); refusal emits `RISK_LIMIT_REACHED` + notification. |
 | `demo.order.status` | same as submit | `demo:trade` | Reconciles broker-confirmed status/fills (idempotent); a submission response is never treated as execution. |
 | `demo.order.cancel` | same | `demo:trade` | Cancellation requested; truth read back via reconciliation. |
 | `demo.orders.list` | operational | `demo:trade` | Caller's orders, newest first. |
 | `demo.positions.list` | operational | `demo:trade` | Broker-confirmed fills only. |
 | `risk.limits.get` / `risk.limits.set` | operational | `demo:trade` | Server-enforced limits with conservative defaults. |
 | `risk.emergency_stop` | operational | `demo:trade` | Halts (or clears) all demo order submission for the caller. |
-| `demo.mission.create/get/list/pause/resume/cancel/tick` | operational | `demo:trade` | Persistent missions with journal; tick-driven only (no scheduler); honest gates for missing strategy engine (Zhimski pending) and broker adapter. |
+| `demo.mission.create/get/list/pause/resume/cancel/tick/start/performance` | operational | `demo:trade` | Persistent missions on Zhimski's REAL catalog engine (unknown kinds rejected 422; config validated). `tick` is the honest idempotent pipeline: fresh provider candles → strategy evaluation (incomplete candle excluded) → Zhimski sizing → risk guardian → SIMULATED paper order → journal; WAIT creates no order; failures pause with the precise error. `start` schedules ticks on Lin's durable worker queue (one job per running mission, data-driven cadence, stop_at/max_runtime, emergency-stop halt, honest overdue reporting). `performance` computes realised/unrealised P&L, drawdown, WAIT count and rejection reasons with Zhimski's stats (SIMULATED labels; never predicts live returns). |
 | `alerts.rule.set` / `alerts.rules.list` / `alerts.evaluate` | operational | `market:read` | Rules evaluated ONLY against persisted observations; cooldowns dedupe; triggers emit `ALERT_TRIGGERED` + notification. |
 
 ### Zhimski trading-intelligence tools (branch `agent/zhimski-intelligence`)

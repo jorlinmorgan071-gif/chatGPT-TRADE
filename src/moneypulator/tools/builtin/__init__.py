@@ -40,6 +40,7 @@ from .missions_alerts import (
     DemoMissionGetTool,
     DemoMissionListTool,
     DemoMissionPauseTool,
+    DemoMissionPerformanceTool,
     DemoMissionResumeTool,
     DemoMissionStartTool,
     DemoMissionTickTool,
@@ -74,6 +75,7 @@ def register_builtin_tools(registry: ToolRegistry, settings: Settings) -> None:
     registry.register(DemoMissionPauseTool(settings))
     registry.register(DemoMissionResumeTool(settings))
     registry.register(DemoMissionStartTool(settings))
+    registry.register(DemoMissionPerformanceTool(settings))
     registry.register(DemoMissionCancelTool(settings))
     registry.register(DemoMissionTickTool(settings, market_service))
     registry.register(AlertRuleSetTool())

@@ -51,6 +51,32 @@ bounded by that single writer; for production multi-worker deployments
 point `MONEYPULATOR_DATABASE_URL` at PostgreSQL - the claim is plain
 SQLAlchemy Core and runs on both dialects unchanged.
 
+
+### 4. Demo missions on the worker (Eurelia paper practice)
+
+- Configure the internal PAPER venue: `MONEYPULATOR_DEMO_BROKER=paper-simulated`
+  (SIMULATED execution; deterministic fill assumptions via
+  `MONEYPULATOR_PAPER_*`; every fill labelled `paper_simulated_fill`).
+- Keep the market-data provider configured (`MONEYPULATOR_MARKET_DATA_PROVIDER=binance`):
+  mission ticks price and decide on REAL provider observations only.
+- Start a mission (`demo.mission.start`): the worker executes its ticks via the
+  `demo_mission_tick` workflow (orchestrator -> mission-runner agent ->
+  `demo.mission.tick` tool). One queued job per running mission; each completed
+  tick schedules the next (data-driven cadence or `cadence_seconds`).
+- `demo.mission.get` shows the runner state: `next_run_at`, an honest
+  `overdue` flag when a due job sits unclaimed (start the worker), and the
+  exact prerequisites. Pause/cancel remove scheduled jobs; the emergency stop
+  (`risk.emergency_stop`) halts the runner.
+- No in-process scheduler exists: no ticks run while the worker process (or
+  the host) is down. Nothing promises overnight autonomy.
+- Paper performance: `demo.mission.performance` (SIMULATED; never predicts
+  live returns).
+
+Troubleshooting: jobs stuck `queued` -> worker not running; `overdue` on a
+mission -> same cause; mission `paused` with `market data ...` reason ->
+provider unconfigured/unavailable; order tools `unconfigured` ->
+`MONEYPULATOR_DEMO_BROKER` not set to `paper-simulated`.
+
 ### 4. Frontend workstation
 
 ```bash
