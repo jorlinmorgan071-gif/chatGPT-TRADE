@@ -3,7 +3,7 @@
   "private": true,
   "version": "0.1.0",
   "type": "module",
-  "description": "Moneypulator trading intelligence workstation (MORGÆN frontend)",
+  "description": "Moneypulator trading intelligence workstation (MORG\u00c6N frontend)",
   "scripts": {
     "dev": "vite",
     "build": "tsc --noEmit && vite build",
@@ -12,7 +12,8 @@
     "typecheck": "tsc --noEmit",
     "test": "vitest run",
     "test:watch": "vitest",
-    "e2e": "node e2e/smoke.mjs"
+    "e2e": "node e2e/smoke.mjs",
+    "doctor": "node e2e/doctor.mjs"
   },
   "dependencies": {
     "react": "^18.3.1",

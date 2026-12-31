@@ -165,7 +165,7 @@ concurrently; a unit test pins that behaviour.
 | Chart keyboard operation, pinch-zoom, local drawing drafts (level/trendline) | implemented and tested — drawings are tab-local drafts, honestly labelled, never synced |
 | Battery-aware polling (pauses when the tab is hidden) | implemented and tested |
 | WCAG contrast (both themes) | verified by test (light-theme faint text fixed 3.63→5.26) |
-| Conversational AI replies (multi-agent agent-turn) | implemented and tested — roster-gated on free models, provenance rendered from the recorded turn (live turn shows full specialist detail incl. typed evidence + risk veto), abort/retry supported, roster-unreachable ≠ empty-roster enforced; live model-backed E2E against the z-ai CLI environment |
+| Conversational AI replies (multi-agent agent-turn) | implemented and tested — roster-gated on free models, provenance rendered from the recorded turn (live turn shows full specialist detail incl. typed evidence + risk veto), abort/retry supported, three honest failure states (unknown ≠ blocked ≠ unavailable), five-state governance roster mirrored from the platform (Lin 99cf7e1: reachable/degraded/unavailable/unconfigured + verified_free/stale evidence); live model-backed E2E against the z-ai CLI environment |
 | Market provider health (provider, state, circuit breaker, clock drift) | implemented and tested — honestly labelled REST polling, never a stream |
 | Candle chart from real `market.candles` (zoom/pan/crosshair, forming-candle marker) | implemented and tested |
 | Bid/ask/mid/spread from real `market.quote` | implemented and tested |
@@ -275,10 +275,31 @@ own note rendered verbatim.
   honest unavailable states, WCAG contrast verification for both themes,
   navigation routing and keyboard accessibility, and API-failure
   rendering.
+- **E2E profiles (Mission 07 §2)**: `E2E_PROFILE=unified` runs the
+  single-candidate profile — it REQUIRES `E2E_BACKEND_DIR` (the authorised
+  integration worktree), verifies the candidate's git identity (clean
+  tree; `E2E_CANDIDATE_SHA` pins the expected full SHA), and REFUSES
+  (exit 2, missing-contract listing) unless ONE backend + ONE database
+  serves every required contract: auth, AI, files, `research.chart`,
+  `documents.research`, `dataset.csv`, market data, SSE and paper
+  missions. Every run — unified or supplemental — writes a
+  machine-readable report (candidate SHA, migration heads, registered
+  tools with live statuses, provider capability states, per-step results
+  with live/fixture/simulated classifications) to `E2E_REPORT` (default
+  `/tmp/morgaen-e2e-report-<profile>-<ts>.json`). `E2E_PROFILE=
+  supplemental` (the default) is peer-compatibility evidence against one
+  named worktree — labelled SUPPLEMENTAL, never integrated proof.
+- `npm run doctor` (`e2e/doctor.mjs`) — reproducible environment check:
+  Node ≥ 18, frontend deps, Playwright Chromium present, and (when
+  `E2E_BACKEND_DIR` is set) that the candidate's Python imports
+  moneypulator FROM the candidate tree (a user-venv editable install of
+  a different tree silently shadowing the candidate is exactly the
+  failure it catches), with the candidate's git identity and clean/dirty
+  state. Every failure prints an actionable fix.
 - The E2E smoke (`e2e/smoke.mjs`) drives the real app in real chromium
   against the real backend (real migrations, real tools/workflows) with
   market data through the real provider code path backed by a local
-  deterministic Binance-shaped mirror: **48 steps** across login,
+  deterministic Binance-shaped mirror: **58 steps** across login,
   conversation (math + a real model-backed AI turn when the build serves
   the AI stack), market (incl. provider-outage → circuit-breaker →
   recovery and a real 429 envelope via the fault-injecting mirror, and
@@ -299,9 +320,14 @@ own note rendered verbatim.
   app shell rendering offline, the honest offline banner, and an API
   call failing offline (proving zero private-data caching).
 - `e2e/perf.mjs` — production-bundle measurements against the real
-  backend: bundle sizes, FCP/LCP, chart keyboard-pan frame times.
-  Latest: JS 100.0 kB gzip / CSS 5.6 kB gzip, FCP 92 ms, chart pan
-  median 16.7 ms/frame.
+  backend: bundle sizes, FCP/LCP, chart keyboard-pan frame times, route
+  navigation cost (click → landmark across all six primary routes), JS
+  heap after the loaded workstation, the chart-upload round-trip (real
+  files API), and SSE time-to-first-event when the build serves the
+  stream (reconnect behaviour is unit-tested: capped backoff 1 s→15 s,
+  stale after 20 s). The service worker's never-cache-private-data rule
+  (`/api/*`, `/health*` pass through before any cache lookup) is pinned
+  by a unit test.
 - Accessibility: semantic landmarks, focus-visible styles, keyboard
   operation, Escape-to-close modals with focus moved to the first form
   field (never a button), `prefers-reduced-motion` + in-app override,

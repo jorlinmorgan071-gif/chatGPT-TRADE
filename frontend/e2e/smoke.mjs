@@ -26,7 +26,7 @@
  *  8. reload persistence; sign-out revokes the session server-side
  */
 
-import { spawn } from "node:child_process";
+import { spawn, spawnSync } from "node:child_process";
 import { mkdirSync, rmSync } from "node:fs";
 import { writeFile as writeFileAsync } from "node:fs/promises";
 import { tmpdir } from "node:os";
@@ -36,14 +36,35 @@ import { chromium } from "playwright";
 
 const REPO_ROOT = path.resolve(import.meta.dirname, "..", "..");
 /**
- * The platform backend under test. Defaults to this branch's tree; point
- * E2E_BACKEND_DIR (and E2E_PYTHON) at the platform branch worktree to
- * exercise endpoints that are not integrated into this branch yet (Lin's
- * AI stack). The harness probes for them and SKIPS (loudly, never silently)
- * what the tree does not serve.
+ * E2E PROFILES (Mission 07 §2):
+ *
+ *  - supplemental (default): peer-compatibility evidence against ONE named
+ *    backend worktree. Probe-gated steps SKIP loudly with named blockers.
+ *    This is NOT integrated proof and is labelled as such everywhere.
+ *
+ *  - unified: the single-candidate profile. Requires E2E_BACKEND_DIR (the
+ *    authorised integration candidate worktree) and REFUSES to run unless
+ *    ONE backend process + ONE database serves every required contract:
+ *    auth, AI, files, research.chart, documents.research, dataset.csv,
+ *    market data, SSE v2 and paper missions. The candidate's exact git
+ *    identity (branch, full SHA, dirty state) is verified before boot and
+ *    recorded in the machine-readable report. Optional E2E_CANDIDATE_SHA
+ *    pins the expected full SHA — a mismatch refuses the run.
+ *
+ * The platform backend under test defaults to this branch's tree; point
+ * E2E_BACKEND_DIR (and E2E_PYTHON) at a platform worktree to exercise
+ * endpoints that are not integrated into this branch yet (Lin's AI stack).
+ * The harness probes for them and SKIPS (loudly, never silently) what the
+ * tree does not serve — except in the unified profile, where an absent
+ * required contract is a REFUSAL, never a skip.
  */
+const PROFILE = process.env.E2E_PROFILE === "unified" ? "unified" : "supplemental";
 const BACKEND_DIR = process.env.E2E_BACKEND_DIR ?? REPO_ROOT;
 const BACKEND_PYTHON = process.env.E2E_PYTHON ?? "python";
+const CANDIDATE_SHA = process.env.E2E_CANDIDATE_SHA?.trim() || null;
+const REPORT_PATH =
+  process.env.E2E_REPORT?.trim() ||
+  path.join(tmpdir(), `morgaen-e2e-report-${PROFILE}-${Date.now()}.json`);
 const BACKEND_PORT = 8871;
 const FRONTEND_PORT = 5199;
 const BACKEND_URL = `http://127.0.0.1:${BACKEND_PORT}`;
@@ -52,6 +73,60 @@ const SHOT_DIR = path.join(tmpdir(), "morgaen-e2e-shots");
 
 const BOOTSTRAP_TOKEN =
   "e2e-bootstrap-" + Math.random().toString(36).slice(2) + "-not-a-real-secret";
+
+/** Run a command and capture stdout (for identity probes, not services). */
+function capture(command, args, cwd) {
+  const res = spawnSync(command, args, { cwd, encoding: "utf8", timeout: 15_000 });
+  if (res.status !== 0) return null;
+  return res.stdout.trim();
+}
+
+/** Git identity of a worktree (component-SHA manifest, Lin dac2787 style). */
+function gitIdentity(dir) {
+  return {
+    component: "moneypulator-backend",
+    backend_dir: dir,
+    branch: capture("git", ["rev-parse", "--abbrev-ref", "HEAD"], dir),
+    commit: capture("git", ["rev-parse", "HEAD"], dir),
+    dirty: (capture("git", ["status", "--porcelain"], dir) ?? "unknown") !== "",
+  };
+}
+
+/** The machine-readable E2E report (Mission 07 §2), written on every exit. */
+const report = {
+  schema: "morgaen-e2e-report/1",
+  profile: PROFILE,
+  classification:
+    PROFILE === "unified" ? "UNIFIED-CANDIDATE" : "SUPPLEMENTAL-PEER-COMPATIBILITY",
+  generated_at: new Date().toISOString(),
+  frontend: {
+    component: "morgaen-frontend",
+    ...gitIdentity(REPO_ROOT),
+  },
+  candidate: null,
+  environment: {
+    node: process.version,
+    os: `${process.platform} ${process.arch}`,
+    backend_python: BACKEND_PYTHON,
+    demo_broker: process.env.E2E_DEMO_BROKER?.trim() || null,
+    market_data: "local Binance-shaped mirror (deterministic fixture; live SSE)",
+  },
+  preflight: { required: [], verdict: null, refusal_reasons: [] },
+  backend_identity: { migration_heads: null, registered_tools: [] },
+  provider_capabilities: {},
+  steps: [],
+  summary: { passed: 0, failed: 0, skipped: 0, total: 0, exit_code: null },
+};
+
+async function writeReport(exitCode) {
+  report.summary.exit_code = exitCode;
+  try {
+    await writeFileAsync(REPORT_PATH, JSON.stringify(report, null, 2) + "\n");
+    console.log(`      machine-readable report: ${REPORT_PATH}`);
+  } catch (err) {
+    console.error(`      report write failed: ${String(err)}`);
+  }
+}
 
 /** Child processes to tear down no matter how the run ends. */
 const children = [];
@@ -201,6 +276,48 @@ async function main() {
   mkdirSync(dbDir, { recursive: true });
   const dbUrl = `sqlite:///${path.join(dbDir, "e2e.db")}`;
 
+  console.log(
+    PROFILE === "unified"
+      ? "0/8  PROFILE: unified candidate — ONE backend, ONE database; refusal if any required contract is absent."
+      : "0/8  PROFILE: supplemental (peer-compatibility evidence — NOT integrated proof).",
+  );
+
+  // -- candidate identity (unified: verified BEFORE anything boots) ----- //
+  const candidate = gitIdentity(BACKEND_DIR);
+  report.candidate = candidate;
+  if (PROFILE === "unified") {
+    const refusals = [];
+    if (!process.env.E2E_BACKEND_DIR) {
+      refusals.push(
+        "E2E_BACKEND_DIR is required for the unified profile — point it at the authorised integration candidate worktree.",
+      );
+    }
+    if (candidate.branch == null || candidate.commit == null) {
+      refusals.push(
+        `backend dir is not a git worktree (branch/commit unreadable): ${BACKEND_DIR}`,
+      );
+    }
+    if (candidate.dirty) {
+      refusals.push(
+        "candidate worktree is DIRTY — a unified green result must be reproducible from the committed tree; commit or stash first.",
+      );
+    }
+    if (CANDIDATE_SHA && candidate.commit !== CANDIDATE_SHA) {
+      refusals.push(
+        `candidate SHA mismatch: E2E_CANDIDATE_SHA=${CANDIDATE_SHA} but the worktree HEAD is ${candidate.commit}.`,
+      );
+    }
+    if (refusals.length > 0) {
+      console.error("UNIFIED PROFILE REFUSED — candidate identity check failed:");
+      for (const r of refusals) console.error(`      - ${r}`);
+      report.preflight.verdict = "refused";
+      report.preflight.refusal_reasons.push(...refusals);
+      await writeReport(2);
+      process.exit(2);
+    }
+    console.log(`     candidate: ${candidate.branch} @ ${candidate.commit} (clean tree)`);
+  }
+
   console.log("1/8  starting local Binance-shaped mirror (deterministic)…");
   const mirror = await startMirror();
   const mirrorPort = mirror.address().port;
@@ -274,38 +391,7 @@ async function main() {
     .then((r) => r.status)
     .catch(() => 0);
   const sseLive = sseProbe === 401 || sseProbe === 200;
-  // Dataset validation tools (Zhimski): present in the tool registry?
-  const datasetLive = await authed("/tools")
-    .then((status) => status === 200)
-    .then(async (ok) => {
-      if (!ok) return false;
-      const tools = await fetch(`${BACKEND_URL}/api/v1/tools`, {
-        headers: { Authorization: `Bearer ${key.token}` },
-      }).then((r) => r.json());
-      return (tools.items ?? []).some((t) => t.name === "dataset.csv");
-    })
-    .catch(() => false);
-  console.log(
-    aiLive
-      ? "     AI routes present — live model-backed agent turn will run (z-ai CLI provider)."
-      : `     AI routes NOT served by this backend tree (probe -> ${aiProbe}). Live AI step SKIPPED. Named blocker: Lin's AI stack (branch agent/lin-platform) is not integrated into this branch yet.`,
-  );
-  console.log(
-    filesLive
-      ? "     Files routes present — chart-screenshot workflow will run live (upload + file.image.analyze)."
-      : `     Files routes NOT served by this backend tree (probe -> ${filesProbe}). Chart workflow step SKIPPED. Named blocker: Lin's files module (branch agent/lin-platform) is not integrated into this branch yet.`,
-  );
-  console.log(
-    sseLive
-      ? "     SSE stream endpoint present — live market stream steps will run."
-      : `     SSE stream endpoint NOT served by this backend tree (probe -> ${sseProbe}). Live stream steps SKIPPED. Named blocker: Eurelia's streaming module (branch agent/eurelia-market) is not integrated into this branch yet.`,
-  );
-  console.log(
-    datasetLive
-      ? "     dataset.csv tool registered — dataset validation step will run live."
-      : "     dataset.csv tool NOT registered on this build. Dataset validation step SKIPPED (unit-tested against Zhimski's verified contract). Named blocker: Zhimski's dataset module is not integrated into this branch yet.",
-  );
-  // Canonical research workflows (Zhimski 25eca0b): research.chart /
+  // Canonical research workflows (Zhimski): research.chart /
   // documents.research resolve Lin's file tools BY NAME — they are only
   // OPERATIONAL on a build that registers both layers.
   const toolList = await authed("/tools")
@@ -318,15 +404,176 @@ async function main() {
   const paperVenueLive = toolStatus("demo.order.submit") === "operational";
   const chartResearchLive = toolStatus("research.chart") === "operational";
   const documentsResearchLive = toolStatus("documents.research") === "operational";
+  const datasetLive = toolStatus("dataset.csv") === "operational";
+  const marketCandlesLive = toolStatus("market.candles") === "operational";
+  const paperMissionLive = toolStatus("demo.mission.create") === "operational";
+
+  // Machine-readable backend identity: every registered tool with its live
+  // status, plus the run database's migration head(s).
+  report.backend_identity.registered_tools = (toolList?.items ?? toolList ?? []).map(
+    (t) => ({ name: t.name, status: t.status ?? "unknown" }),
+  );
+  const dbFile = dbUrl.replace("sqlite:///", "");
+  const migrationHeads = capture(
+    BACKEND_PYTHON,
+    [
+      "-c",
+      "import sqlite3,sys;print(';'.join(r[0] for r in sqlite3.connect(sys.argv[1]).execute('SELECT version_num FROM alembic_version')))",
+      dbFile,
+    ],
+    BACKEND_DIR,
+  );
+  report.backend_identity.migration_heads = migrationHeads ? migrationHeads.split(";") : null;
+
+  // Provider capability states for the report (the platform's own probes).
+  let rosterSummary = null;
+  if (aiLive) {
+    try {
+      const roster = await fetch(`${BACKEND_URL}/api/v1/ai/models`, {
+        headers: { Authorization: `Bearer ${key.token}` },
+      }).then((r) => r.json());
+      const models = Array.isArray(roster) ? roster : [];
+      const state = (m) =>
+        m.governance_state ??
+        (m.provider_status === "operational" ? "reachable" : m.provider_status);
+      rosterSummary = {
+        configured: models.length,
+        free_configured: models.filter((m) => m.free_tier).length,
+        free_reachable: models.filter((m) => m.free_tier && state(m) === "reachable").length,
+      };
+    } catch {
+      rosterSummary = { configured: null, free_configured: null, free_reachable: null };
+    }
+  }
+  report.provider_capabilities = {
+    ai_routes: aiLive,
+    ai_roster: rosterSummary,
+    files_routes: filesLive,
+    research_chart: toolStatus("research.chart"),
+    documents_research: toolStatus("documents.research"),
+    dataset_csv: toolStatus("dataset.csv"),
+    market_candles: toolStatus("market.candles"),
+    sse_stream: sseLive,
+    paper_mission_create: toolStatus("demo.mission.create"),
+    paper_venue: toolStatus("demo.order.submit"),
+  };
+
+  // ---- unified preflight: refusal, never a silent split --------------- //
+  if (PROFILE === "unified") {
+    const required = [
+      { name: "auth (admin user + api key minted)", ok: key.token.startsWith("mpk_") },
+      { name: "AI routes (GET /ai/models)", ok: aiLive },
+      { name: "files routes (GET /files)", ok: filesLive },
+      { name: "tool research.chart operational", ok: chartResearchLive },
+      { name: "tool documents.research operational", ok: documentsResearchLive },
+      { name: "tool dataset.csv operational", ok: datasetLive },
+      { name: "tool market.candles operational", ok: marketCandlesLive },
+      { name: "SSE stream endpoint served", ok: sseLive },
+      { name: "tool demo.mission.create operational", ok: paperMissionLive },
+    ];
+    report.preflight.required = required.map((r) => ({
+      contract: r.name,
+      satisfied: r.ok,
+    }));
+    const missing = required.filter((r) => !r.ok);
+    if (missing.length > 0) {
+      console.error(
+        "UNIFIED PROFILE REFUSED — the candidate does not serve every required contract on ONE backend:",
+      );
+      for (const m of missing) console.error(`      - ${m.name}`);
+      console.error(
+        "      The unified journey must run against ONE backend and ONE database; it is never split across builds.",
+      );
+      report.preflight.verdict = "refused";
+      report.preflight.refusal_reasons.push(
+        ...missing.map((m) => `required contract absent: ${m.name}`),
+      );
+      await writeReport(2);
+      await new Promise((resolve) => mirror.close(resolve));
+      for (const child of children) child.kill("SIGTERM");
+      process.exit(2);
+    }
+    report.preflight.verdict = "pass";
+    console.log("     preflight PASSED — every required contract served by this one backend.");
+  }
+
+  // Recorded skips (supplemental profile): each probe-gated journey step
+  // that will not run is reported with its exact reason.
+  const recordSkip = (step, reason) => {
+    report.steps.push({ name: step, status: "skipped", classification: "not-run", detail: reason });
+  };
+  console.log(
+    aiLive
+      ? "     AI routes present — live model-backed agent turn will run (z-ai CLI provider)."
+      : `     AI routes NOT served by this backend tree (probe -> ${aiProbe}). Live AI step SKIPPED. Named blocker: Lin's AI stack (branch agent/lin-platform) is not integrated into this branch yet.`,
+  );
+  if (!aiLive) {
+    recordSkip(
+      "AI: real multi-agent turn answered with recorded provenance",
+      `AI routes not served by this backend (probe -> ${aiProbe}); named blocker: Lin's AI stack is not integrated into this branch.`,
+    );
+  }
+  console.log(
+    filesLive
+      ? "     Files routes present — chart-screenshot workflow will run live (upload + file.image.analyze)."
+      : `     Files routes NOT served by this backend tree (probe -> ${filesProbe}). Chart workflow step SKIPPED. Named blocker: Lin's files module (branch agent/lin-platform) is not integrated into this branch yet.`,
+  );
+  if (!filesLive) {
+    recordSkip(
+      "chart: uploaded through the signed file intake (file id + sha256)",
+      `Files routes not served (probe -> ${filesProbe}); named blocker: Lin's files module is not integrated into this branch.`,
+    );
+  }
+  console.log(
+    sseLive
+      ? "     SSE stream endpoint present — live market stream steps will run."
+      : `     SSE stream endpoint NOT served by this backend tree (probe -> ${sseProbe}). Live stream steps SKIPPED. Named blocker: Eurelia's streaming module (branch agent/eurelia-market) is not integrated into this branch yet.`,
+  );
+  if (!sseLive) {
+    recordSkip(
+      "SSE: subscribed + live phase with truthful transport label",
+      `SSE endpoint not served (probe -> ${sseProbe}); named blocker: Eurelia's streaming module is not integrated into this branch.`,
+    );
+    recordSkip(
+      "SSE v2: provider + quality fields from the live events",
+      "SSE endpoint not served (as above).",
+    );
+  }
+  console.log(
+    datasetLive
+      ? "     dataset.csv tool registered — dataset validation step will run live."
+      : `     dataset.csv tool NOT registered on this build. Dataset validation step SKIPPED (unit-tested against Zhimski's verified contract). Named blocker: Zhimski's dataset module is not integrated into this branch yet.`,
+  );
+  if (!datasetLive) {
+    recordSkip(
+      "documents: CSV validated as an OHLCV dataset (Zhimski tool)",
+      `dataset.csv is ${toolStatus("dataset.csv")} on this build; unit-tested against Zhimski's verified contract.`,
+    );
+  }
   console.log(
     chartResearchLive
       ? "     research.chart OPERATIONAL — canonical chart research will run live."
       : `     research.chart ${toolStatus("research.chart")} on this build. Canonical chart research step SKIPPED (unit-tested against Zhimski's 25eca0b contract; the layered fallback runs). Named blocker: no single build registers Lin's file layer + Zhimski's research tools.`,
   );
+  if (!chartResearchLive) {
+    recordSkip(
+      "chart research: CANONICAL research.chart workflow runs live",
+      `research.chart is ${toolStatus("research.chart")} on this build; unit-tested against Zhimski's verified contract; the layered fallback runs.`,
+    );
+  }
   console.log(
     documentsResearchLive
       ? "     documents.research OPERATIONAL — canonical document research will run live."
       : `     documents.research ${toolStatus("documents.research")} on this build. Canonical document research step SKIPPED (unit-tested; the extraction fallback runs). Named blocker: as above.`,
+  );
+  if (!documentsResearchLive) {
+    recordSkip(
+      "documents research: CANONICAL documents.research pipeline runs live",
+      `documents.research is ${toolStatus("documents.research")} on this build; unit-tested against Zhimski's verified contract; the extraction fallback runs.`,
+    );
+  }
+  console.log(
+    `     paper venue (demo.order.submit): ${toolStatus("demo.order.submit")} — recorded as a capability state (the venue is the lead's integration decision; mission lifecycle steps assert the platform's own truth either way).`,
   );
 
   console.log("4/8  booting frontend dev server…");
@@ -345,11 +592,22 @@ async function main() {
   const page = await browser.newPage({ viewport: { width: 1280, height: 800 } });
   page.setDefaultTimeout(20_000);
   const failures = [];
-  const check = (label, fn) =>
+  // Every journey step lands in the machine-readable report with an
+  // explicit evidence classification: live | simulated | fixture:<what>.
+  const check = (label, fn, classification = "live") =>
     fn().then(
-      () => console.log(`      ✓ ${label}`),
+      () => {
+        report.steps.push({ name: label, status: "passed", classification });
+        console.log(`      ✓ ${label}`);
+      },
       (err) => {
         failures.push({ label, err: String(err).slice(0, 400) });
+        report.steps.push({
+          name: label,
+          status: "failed",
+          classification,
+          detail: String(err).slice(0, 400),
+        });
         console.error(`      ✗ ${label}\n        ${String(err).slice(0, 400)}`);
       },
     );
@@ -403,6 +661,25 @@ async function main() {
     await check("AI roster visible in the sidebar (free models only)", async () => {
       await page.getByText("AI models").waitFor();
       await page.locator('[aria-label="AI model roster"] .agent-row').first().waitFor();
+      // Mission 07 §4 regression (no paid fallback): the roster header is
+      // explicitly free-tier-only and every paid row carries the exclusion
+      // chip — the UI never offers a paid model. (The composer's gate —
+      // enabled ONLY on a reachable FREE model — is unit-tested; the real
+      // turn below runs on the free model.)
+      await page.getByText("free tier only").waitFor();
+      const paidRows = await page
+        .locator('[aria-label="AI model roster"] .agent-row', {
+          hasText: "paid — excluded",
+        })
+        .count();
+      const freeRows = await page
+        .locator('[aria-label="AI model roster"] .agent-row')
+        .count();
+      if (freeRows === paidRows) {
+        throw new Error(
+          "roster shows only excluded rows — no free model would be eligible for the turn",
+        );
+      }
     });
     await page.getByRole("button", { name: "✦ Ask AI" }).click();
     await page.getByLabel("Message").fill("Use the math tool to compute 6 * 7 and answer with the result.");
@@ -410,8 +687,9 @@ async function main() {
     await page.getByRole("button", { name: "Ask AI", exact: true }).click();
     await check("AI: real multi-agent turn answered with recorded provenance", async () => {
       // Real planner + specialists on the free z-ai models: this can take
-      // a while (real tool calls, real model latency) — generous timeout.
-      await page.getByText(/Show agent activity/i).waitFor({ timeout: 120_000 });
+      // a while (real tool calls, real model latency, provider-side
+      // negotiation retries under throttling — observed live at >120 s).
+      await page.getByText(/Show agent activity/i).waitFor({ timeout: 240_000 });
       const answer = page.locator(".agent-turn-answer");
       await answer.waitFor({ timeout: 5_000 });
       const text = (await answer.textContent()) ?? "";
@@ -425,18 +703,22 @@ async function main() {
   await check("provider bar shows binance + REST polling honestly", async () => {
     await page.getByText("binance", { exact: true }).first().waitFor();
     await page.getByText("REST polling · not a stream").waitFor();
-  });
+  },
+      "fixture: Binance-shaped mirror (deterministic)");
   await check("candle chart renders from real market.candles", async () => {
     await page.getByRole("img", { name: /candlestick chart/i }).waitFor();
     await page.getByText(/candles · provider binance/).waitFor();
-  });
+  },
+      "fixture: Binance-shaped mirror (deterministic)");
   await check("forming candle marked on the chart", () =>
-    page.getByText(/last candle forming/i).waitFor());
+    page.getByText(/last candle forming/i).waitFor(),
+      "fixture: Binance-shaped mirror (deterministic)");
   await check("quote cells labelled bid/ask/mid/spread", async () => {
     for (const label of ["bid", "ask", "mid", "spread"]) {
       await page.getByText(label, { exact: true }).waitFor();
     }
-  });
+  },
+      "fixture: Binance-shaped mirror (deterministic)");
   await shot(page, "04-market");
 
   // -- live SSE stream (when the build serves the endpoint) ------------- //
@@ -481,10 +763,12 @@ async function main() {
   await page.getByLabel("Threshold").fill("60000");
   await page.getByRole("button", { name: "Create rule" }).click();
   await check("alert rule created through the real tool", () =>
-    page.getByText(/window 60m · cooldown/).waitFor());
+    page.getByText(/window 60m · cooldown/).waitFor(),
+      "fixture: fault-injected mirror / persisted observations");
   await page.getByRole("button", { name: "Evaluate now" }).click();
   await check("evaluation reports a real trigger", () =>
-    page.getByText(/1 triggered/).waitFor());
+    page.getByText(/1 triggered/).waitFor(),
+      "fixture: fault-injected mirror / persisted observations");
   await shot(page, "05-alerts");
 
   // -- provider outage + rate limit: honest error envelopes ------------- //
@@ -499,7 +783,8 @@ async function main() {
       .getByText(/connection to provider|provider failure|Service Unavailable|circuit_open|degraded/i)
       .first()
       .waitFor({ timeout: 20_000 });
-  });
+  },
+      "fixture: fault-injected mirror / persisted observations");
   await shot(page, "05b-outage");
   await check("recovery: the feed restores after the breaker cooldown", async () => {
     await fetch(`http://127.0.0.1:${mirrorPort}/__test/fault?mode=none`);
@@ -508,7 +793,8 @@ async function main() {
     // (cooldown_seconds=30, failure_threshold=3) — recovery is honest and
     // eventual, not instant.
     await page.getByRole("img", { name: /candlestick chart/i }).waitFor({ timeout: 75_000 });
-  });
+  },
+      "fixture: fault-injected mirror / persisted observations");
   await check("rate limit: a real 429 renders the platform's envelope", async () => {
     await fetch(`http://127.0.0.1:${mirrorPort}/__test/fault?mode=ratelimit`);
     await page.reload();
@@ -517,7 +803,8 @@ async function main() {
       .first()
       .waitFor({ timeout: 30_000 });
     await fetch(`http://127.0.0.1:${mirrorPort}/__test/fault?mode=none`);
-  });
+  },
+      "fixture: fault-injected mirror / persisted observations");
   await page.reload();
   // The 429 streak also trips the breaker (3 consecutive failures) —
   // recovery is eventual, same as the outage path.
@@ -538,21 +825,27 @@ async function main() {
     if (!options.some((t) => t.includes("trend_following"))) {
       throw new Error(`catalog options were: ${options.join(" | ")}`);
     }
-  });
+  },
+      "fixture: Binance-shaped mirror (deterministic)");
   await page.getByRole("button", { name: "Fetch candles" }).click();
   await check("real candles fetched through the provider", () =>
-    page.getByText(/Loaded 120 real candles/).waitFor());
+    page.getByText(/Loaded 120 real candles/).waitFor(),
+      "fixture: Binance-shaped mirror (deterministic)");
   await page.getByRole("button", { name: "Run research" }).click();
   await check("evidence card renders a real action", async () => {
     await page.getByText("strategy_research", { exact: true }).waitFor();
     await page.locator(".action-badge").waitFor(); // BUY / SELL / WAIT — real
-  });
+  },
+      "fixture: Binance-shaped mirror (deterministic)");
   await check("no-calibrated-probability note shown verbatim", () =>
-    page.getByText(/no calibrated probability is available/i).waitFor());
+    page.getByText(/no calibrated probability is available/i).waitFor(),
+      "fixture: Binance-shaped mirror (deterministic)");
   await check("backtest summary from the deterministic engine", () =>
-    page.getByText(/Backtest \(same deterministic engine\)/).waitFor());
+    page.getByText(/Backtest \(same deterministic engine\)/).waitFor(),
+      "fixture: Binance-shaped mirror (deterministic)");
   await check("chart shows the strategy's own levels", () =>
-    page.getByText(/with levels from the strategy result/).waitFor());
+    page.getByText(/with levels from the strategy result/).waitFor(),
+      "fixture: Binance-shaped mirror (deterministic)");
   await shot(page, "06-research");
 
   // A REAL chart screenshot generated in the browser itself (canvas with
@@ -622,6 +915,33 @@ async function main() {
       await page.getByText(/file fil_[a-z0-9]+/i).waitFor({ timeout: 15_000 });
       await page.getByText(/sha256/i).waitFor();
     });
+    await check(
+      "chart: vision consent defaults OFF with the routing disclosure (Mission 07 §4)",
+      async () => {
+        if (chartResearchLive) {
+          // Canonical path: the banner states the consent framing — vision
+          // is OFF unless the user acts (the button press IS the consent).
+          await page
+            .getByText(/keeps vision OFF unless you act here/i)
+            .waitFor({ timeout: 10_000 });
+          await page
+            .getByText(/by your consent: running this workflow/i)
+            .waitFor();
+        } else {
+          // Layered path: the explicit opt-in checkbox defaults OFF.
+          const consent = page.getByRole("checkbox", {
+            name: /Also run vision-model analysis/i,
+          });
+          await consent.waitFor();
+          if (await consent.isChecked()) {
+            throw new Error("vision consent must default to OFF (no consent, no routing)");
+          }
+          await page
+            .getByText(/External routing: the image's deterministic facts/i)
+            .waitFor();
+        }
+      },
+    );
     await page.getByRole("button", { name: /Analyze \(local extraction first\)/i }).click();
     await check("chart: real tesseract OCR reads the chart text (ground-truth layer)", async () => {
       await page.getByText(/Image facts · ground truth/i).waitFor({ timeout: 30_000 });
@@ -729,7 +1049,7 @@ async function main() {
         } catch {
           await shot(page, "06d-pdf-research-retry");
           await page.getByRole("button", { name: "Ask AI" }).click();
-          await answered.waitFor({ timeout: 90_000 });
+          await answered.waitFor({ timeout: 180_000 });
         }
       });
       await shot(page, "06d-pdf-research");
@@ -756,14 +1076,32 @@ async function main() {
   // -- paper: simulated account + mission lifecycle --------------------- //
   await page.getByRole("link", { name: "Paper" }).click();
   await check("SIMULATED · PAPER labels present", () =>
-    page.getByText("SIMULATED · PAPER").first().waitFor());
+    page.getByText("SIMULATED · PAPER").first().waitFor(),
+      "simulated (paper venue)");
   await page.getByRole("button", { name: "+ New paper account" }).click();
   await page.getByLabel("Label").fill("e2e practice");
   await page.getByRole("button", { name: "Create", exact: true }).click();
   await check("paper account created via the real tool", () =>
-    page.getByText("e2e practice").waitFor());
+    page.getByText("e2e practice").waitFor(),
+      "simulated (paper venue)");
   await page.getByRole("button", { name: "+ New mission" }).click();
   await page.getByLabel("Name").fill("E2E trend practice");
+  // Mission 07 §4 regression: an invalid mission config is rejected INLINE
+  // (exact decimal pre-flight — no request leaves the browser), the form
+  // stays open with the actionable error, and correcting it recovers.
+  await page.getByLabel("Risk per trade (%)").fill("0");
+  await page.getByRole("button", { name: "Create (paused)" }).click();
+  await check(
+    "mission config: invalid risk is rejected inline with the form kept open",
+    async () => {
+      await page
+        .getByText(/Risk per trade must be greater than 0/i)
+        .waitFor({ timeout: 10_000 });
+      // The modal is still open — nothing was lost, no request was made.
+      await page.getByLabel("Name").waitFor();
+    },
+  );
+  await page.getByLabel("Risk per trade (%)").fill("1");
   await page.getByRole("button", { name: "Create (paused)" }).click();
   await check("mission created paused with honest engine state", async () => {
     await page.getByText("E2E trend practice").waitFor();
@@ -777,7 +1115,8 @@ async function main() {
       // Lin's build: no registered engine — the gate text must show.
       await page.getByText("engine not registered").waitFor();
     }
-  });
+  },
+      "simulated (paper venue)");
   await check("execution gate shown verbatim", async () => {
     if (paperVenueLive) {
       // Her build's broker resolution text, verbatim from the platform:
@@ -786,19 +1125,23 @@ async function main() {
     } else {
       await page.getByText(/no demo broker adapter configured/i).first().waitFor();
     }
-  });
+  },
+      "simulated (paper venue)");
   await shot(page, "07-paper-paused");
   await page.getByRole("button", { name: "Resume" }).click();
   await check("mission resumed (running)", () =>
-    page.getByText("running", { exact: true }).first().waitFor());
+    page.getByText("running", { exact: true }).first().waitFor(),
+      "simulated (paper venue)");
   await page.getByRole("button", { name: "Tick once" }).click();
   await page.waitForTimeout(600);
   await page.getByRole("button", { name: "Pause" }).click();
   await check("mission paused again", () =>
-    page.getByText("paused", { exact: true }).first().waitFor());
+    page.getByText("paused", { exact: true }).first().waitFor(),
+      "simulated (paper venue)");
   await page.getByRole("button", { name: "Cancel" }).click();
   await check("mission cancelled (terminal state)", () =>
-    page.getByText("completed", { exact: true }).first().waitFor());
+    page.getByText("completed", { exact: true }).first().waitFor(),
+      "simulated (paper venue)");
   await shot(page, "08-paper-lifecycle");
 
   // -- notifications: the alert created a platform notification -------- //
@@ -919,6 +1262,149 @@ async function main() {
   await check("history persists after reload (math answer)", () =>
     page.getByText("2500", { exact: true }).waitFor());
 
+  // -- partial provenance: the stored AI turn renders what the platform
+  //    persists and states plainly what it does NOT (Mission 07 §3). ---- //
+  if (aiLive) {
+    await check(
+      "historical provenance: stored turn renders summary + the not-persisted note",
+      async () => {
+        // The AI turn lives in the SAME thread the reload just restored —
+        // the stored record now renders from server-persisted metadata.
+        // The provenance detail starts COLLAPSED; expand it.
+        await page.getByRole("button", { name: /Show agent activity/i }).first().click();
+        // The summary-only note is the honest statement that per-specialist
+        // detail is NOT persisted in the thread — never rendered as an
+        // empty/complete record.
+        await page.getByText(/turn summary only/i).first().waitFor({ timeout: 20_000 });
+        await page.getByText(/per-specialist answers/i).first().waitFor();
+      },
+    );
+  }
+
+  // -- tenancy: a second account sees NOTHING of the first (Mission 07 §3) //
+  await check("second account: isolation of conversations and paper data", async () => {
+    const user2 = await api("POST", "/users", { username: "e2e_isolated", role: "user" }, BOOTSTRAP_TOKEN);
+    const key2 = await api(
+      "POST",
+      "/auth/api-keys",
+      { user_id: user2.id, label: "e2e isolation" },
+      BOOTSTRAP_TOKEN,
+    );
+    const ctx = await browser.newContext({ viewport: { width: 1280, height: 800 } });
+    const page2 = await ctx.newPage();
+    page2.setDefaultTimeout(20_000);
+    await page2.goto(FRONTEND_URL);
+    await page2.getByLabel("API key").fill(key2.token);
+    await page2.getByRole("button", { name: "Sign in" }).click();
+    await page2.getByRole("navigation", { name: "Main navigation" }).waitFor();
+    await page2.getByText("e2e_isolated").first().waitFor();
+    // Conversations: user 2 has none of user 1's threads.
+    await page2.getByText("E2E smoke conversation").waitFor({ state: "detached", timeout: 10_000 });
+    // Paper accounts/missions: none of user 1's either.
+    await page2.getByRole("link", { name: "Paper" }).click();
+    await page2.getByText("e2e practice").waitFor({ state: "detached", timeout: 10_000 });
+    await page2.getByText("E2E trend practice").waitFor({ state: "detached", timeout: 10_000 });
+    // Sign user 2 out and clean up the context.
+    await page2.getByRole("button", { name: "Sign out" }).click();
+    await page2.getByRole("button", { name: "Sign in" }).waitFor();
+    await ctx.close();
+  });
+
+  // -- revoked API key: the honest forced sign-out (Mission 07 §3) ------- //
+  await check("revoked API key: new sign-ins refused honestly; the live session survives (its own credential)", async () => {
+    const user3 = await api("POST", "/users", { username: "e2e_revoked", role: "user" }, BOOTSTRAP_TOKEN);
+    const key3 = await api(
+      "POST",
+      "/auth/api-keys",
+      { user_id: user3.id, label: "e2e revocation" },
+      BOOTSTRAP_TOKEN,
+    );
+    const ctx = await browser.newContext({ viewport: { width: 1280, height: 800 } });
+    const page3 = await ctx.newPage();
+    page3.setDefaultTimeout(20_000);
+    await page3.goto(FRONTEND_URL);
+    await page3.getByLabel("API key").fill(key3.token);
+    await page3.getByRole("button", { name: "Sign in" }).click();
+    await page3.getByRole("navigation", { name: "Main navigation" }).waitFor();
+    // Revoke the underlying key server-side — via the OWNER's own
+    // credential (self-revocation, the real user path; the admin-token
+    // path diverges across peer builds and is not this journey's point).
+    // Sessions are SEPARATE credentials: the already-minted session keeps
+    // working — that truth is asserted, not hidden.
+    await api("DELETE", `/auth/api-keys/${key3.key_id}`, undefined, key3.token);
+    await page3.getByRole("link", { name: "Memory" }).click();
+    await page3.getByText(/memor/i).first().waitFor({ timeout: 15_000 });
+    // Sign out, then try to sign in AGAIN with the revoked key: the
+    // platform refuses with its honest 401 envelope.
+    await page3.getByRole("button", { name: "Sign out" }).click();
+    await page3.getByRole("button", { name: "Sign in" }).waitFor();
+    await page3.getByLabel("API key").fill(key3.token);
+    await page3.getByRole("button", { name: "Sign in" }).click();
+    await page3
+      .getByText(/Check that the key is valid and has not been revoked/i)
+      .waitFor({ timeout: 15_000 });
+    await page3.getByText(/no longer valid/i).first().waitFor();
+    await ctx.close();
+  });
+
+  // -- server unavailable: the honest error state, then recovery --------- //
+  await check("server unavailable: honest error, never fabricated data", async () => {
+    // The harness records every child in start(); find the uvicorn process.
+    const be = children.find((c) => c.spawnargs?.some((a) => String(a).includes("uvicorn")));
+    if (!be) throw new Error("backend child not found by the harness");
+    be.kill("SIGTERM");
+    // Wait for the port to actually CLOSE (uvicorn shuts down gracefully;
+    // a fetch against a dying server could still succeed and no error
+    // would ever surface).
+    let down = false;
+    for (let i = 0; i < 40 && !down; i++) {
+      await new Promise((r) => setTimeout(r, 500));
+      try {
+        await fetch(`${BACKEND_URL}/health/live`, { signal: AbortSignal.timeout(800) });
+      } catch {
+        down = true;
+      }
+    }
+    if (!down) throw new Error("backend did not close its port after SIGTERM");
+    await page.getByRole("link", { name: "Market" }).click();
+    // The UI must surface the failure honestly. Through the dev/preview
+    // proxy a dead backend surfaces as a proxied 500 (not a browser
+    // network error), so the exact sentence depends on the proxy — what is
+    // INVARIANT and asserted here: an error surface renders and NO
+    // fabricated chart or quotes appear.
+    await page.getByRole("alert").first().waitFor({ timeout: 20_000 });
+    const chartWhileDown = await page
+      .getByRole("img", { name: /candlestick chart/i })
+      .count();
+    if (chartWhileDown > 0) {
+      throw new Error("candle chart rendered while the platform was down — fabricated data");
+    }
+    await shot(page, "11b-server-unavailable");
+  });
+  await check("server recovery: the same database serves the restored UI", async () => {
+    // Restart the SAME backend on the SAME database (state survives).
+    start(
+      "backend-restart",
+      BACKEND_PYTHON,
+      ["-m", "uvicorn", "moneypulator.app:create_app", "--factory", "--port", String(BACKEND_PORT)],
+      {
+        MONEYPULATOR_DATABASE_URL: dbUrl,
+        MONEYPULATOR_BOOTSTRAP_ADMIN_TOKEN: BOOTSTRAP_TOKEN,
+        MONEYPULATOR_LOG_LEVEL: "warning",
+        MONEYPULATOR_MARKET_DATA_PROVIDER: "binance",
+        MONEYPULATOR_MARKET_DATA_BASE_URL: `http://127.0.0.1:${mirrorPort}`,
+        ...brokerEnv,
+      },
+      BACKEND_DIR,
+    );
+    await waitReady(`${BACKEND_URL}/health/live`, 30_000);
+    // Navigate to the conversation route FIRST: a reload restores the
+    // current route, and the math answer lives in the thread.
+    await page.getByRole("link", { name: "Conversation", exact: true }).click();
+    await page.reload();
+    await page.getByText("2500", { exact: true }).waitFor({ timeout: 20_000 });
+  });
+
   // -- sign out: server-side session revocation ------------------------ //
   await page.getByRole("button", { name: "Sign out" }).click();
   await check("back on the login screen after sign-out", () =>
@@ -952,16 +1438,37 @@ async function main() {
   );
 
   console.log("7/8  result:");
+  const passed = report.steps.filter((st) => st.status === "passed").length;
+  const skipped = report.steps.filter((st) => st.status === "skipped").length;
+  report.summary = {
+    passed,
+    failed: failures.length,
+    skipped,
+    total: report.steps.length,
+    exit_code: null,
+  };
   if (failures.length > 0) {
-    console.error(`      SMOKE FAILED — ${failures.length} step(s) failed`);
+    console.error(
+      `      SMOKE FAILED — ${failures.length} step(s) failed` +
+        (skipped ? `, ${skipped} skipped (reasons in the report)` : ""),
+    );
     process.exitCode = 1;
   } else {
-    console.log("      SMOKE PASSED — all steps green (mirror-backed market data)");
+    console.log(
+      `      SMOKE PASSED — all ${passed} steps green` +
+        (skipped ? ` (${skipped} skipped with recorded reasons)` : "") +
+        " (market data from the deterministic mirror; SSE/AI/OCR live where served)",
+    );
   }
 
   console.log(`8/8  screenshots: ${SHOT_DIR}`);
-  if (process.env.E2E_KEEP_DB !== "1") {
+  await writeReport(process.exitCode ?? 0);
+  // Keep the run database for debugging when steps failed; remove it only
+  // after a fully green run (or when E2E_KEEP_DB is set).
+  if (process.env.E2E_KEEP_DB !== "1" && failures.length === 0) {
     rmSync(dbDir, { recursive: true, force: true });
+  } else {
+    console.log(`      run database kept for debugging: ${dbDir}`);
   }
   process.exit(process.exitCode ?? 0);
 }
@@ -969,6 +1476,12 @@ async function main() {
 main()
   .catch((err) => {
     console.error("smoke run crashed:", err);
+    report.steps.push({
+      name: "harness",
+      status: "failed",
+      classification: "harness",
+      detail: String(err).slice(0, 600),
+    });
     process.exitCode = 1;
   })
   .finally(() => {
@@ -987,6 +1500,11 @@ main()
         } catch {
           /* already gone */
         }
+      }
+      try {
+        await writeReport(process.exitCode ?? 1);
+      } catch {
+        /* the report is best-effort on the crash path */
       }
       process.exit(process.exitCode ?? 0);
     })();

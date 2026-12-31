@@ -5,6 +5,8 @@
  * e2e/offline.mjs (production build + real offline context).
  */
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { readFileSync } from "node:fs";
+import path from "node:path";
 import { cleanup, screen } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import {
@@ -26,6 +28,28 @@ afterEach(() => {
   cleanup();
   sessionStorage.clear();
   localStorage.clear();
+});
+
+describe("service worker cache policy (Mission 07 §5: never cache private data)", () => {
+  it("public/sw.js passes /api/* and /health* through BEFORE any cache lookup", () => {
+    const sw = readFileSync(path.join(import.meta.dirname, "..", "public", "sw.js"), "utf8");
+    // The pass-through guard must exist...
+    const guard = sw.indexOf(
+      'url.pathname.startsWith("/api/") || url.pathname.startsWith("/health")',
+    );
+    expect(guard).toBeGreaterThan(-1);
+    // ...and must run before the first caches.match call in the fetch
+    // handler (i.e. private requests can never reach the cache).
+    const fetchHandler = sw.indexOf("addEventListener(\"fetch\",");
+    const firstCacheMatch = sw.indexOf("caches.match", fetchHandler);
+    expect(firstCacheMatch).toBeGreaterThan(-1);
+    expect(guard).toBeGreaterThan(fetchHandler);
+    expect(guard).toBeLessThan(firstCacheMatch);
+    // The shell cache list contains only the document shell — no API paths.
+    const shellList = sw.match(/addAll\(\[([^\]]*)\]\)/);
+    expect(shellList).not.toBeNull();
+    expect(shellList?.[1] ?? "").not.toMatch(/api|health/);
+  });
 });
 
 describe("registerServiceWorker", () => {

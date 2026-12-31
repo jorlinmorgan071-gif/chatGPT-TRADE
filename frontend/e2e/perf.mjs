@@ -202,6 +202,115 @@ async function main() {
   });
   console.log(`      chart pan frames: median ${panStats.medianMs?.toFixed(1)} ms · p95 ${panStats.p95Ms?.toFixed(1)} ms · worst ${panStats.worstMs?.toFixed(1)} ms (${panStats.samples} frames)`);
 
+  // -- Mission 07 §5: route/interaction timings ------------------------ //
+  console.log("6/9  measuring route navigation cost (click → landmark)…");
+  const routes = [
+    { link: "Conversation", landmark: 'button[name="+ New"]' },
+    { link: "Market", landmark: 'img[aria-label*="candlestick"]' },
+    { link: "Research", landmark: 'text=/Prepare the screenshot/i' },
+    { link: "Paper", landmark: 'text=/SIMULATED · PAPER/' },
+    { link: "Memory", landmark: 'text=/memor/i' },
+    { link: "System", landmark: 'text=/readiness/i' },
+  ];
+  for (const r of routes) {
+    const t0 = Date.now();
+    await page.getByRole("link", { name: r.link, exact: true }).click();
+    await page.locator(r.landmark).first().waitFor({ timeout: 20_000 });
+    console.log(`      route ${r.link}: ${Date.now() - t0} ms`);
+  }
+  // Back to market for the memory measurement (workstation loaded).
+  await page.getByRole("link", { name: "Market", exact: true }).click();
+  await page.getByRole("img", { name: /candlestick chart/i }).waitFor({ timeout: 30_000 });
+
+  // -- Mission 07 §5: memory use --------------------------------------- //
+  console.log("7/9  measuring JS heap after the loaded workstation…");
+  const heap = await page.evaluate(() => {
+    const m = performance.memory;
+    return m
+      ? {
+          usedMB: (m.usedJSHeapSize / 1048576).toFixed(1),
+          totalMB: (m.totalJSHeapSize / 1048576).toFixed(1),
+          limitMB: (m.jsHeapSizeLimit / 1048576).toFixed(0),
+        }
+      : null;
+  });
+  if (heap) {
+    console.log(
+      `      JS heap: used ${heap.usedMB} MB · allocated ${heap.totalMB} MB (limit ${heap.limitMB} MB) — no leak claim, one sample after loaded market + pan + 6 routes`,
+    );
+  } else {
+    console.log("      JS heap: performance.memory unavailable in this browser");
+  }
+
+  // -- Mission 07 §5: upload cost (real files API round-trip) ---------- //
+  console.log("8/9  measuring chart-upload round-trip (files API)…");
+  const filesProbe = await fetch(`${BACKEND_URL}/api/v1/files`, {
+    headers: { Authorization: `Bearer ${key.token}` },
+  }).then((res) => res.status);
+  if (filesProbe === 200) {
+    // A real PNG (1x1 transparent) — the cost measured is the platform's
+    // signed intake round-trip, not image generation.
+    const png = Buffer.from(
+      "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNkYPhfDwAChwGA60e6kgAAAABJRU5ErkJggg==",
+      "base64",
+    );
+    const form = new FormData();
+    form.append("file", new Blob([png], { type: "image/png" }), "perf.png");
+    const t0 = Date.now();
+    const up = await fetch(`${BACKEND_URL}/api/v1/files`, {
+      method: "POST",
+      headers: { Authorization: `Bearer ${key.token}` },
+      body: form,
+    });
+    const upMs = Date.now() - t0;
+    const upJson = await up.json();
+    console.log(
+      `      upload round-trip: ${upMs} ms -> ${up.status} ${upJson.file_id ?? "(no id)"} · the UI has no progress bar by design (single multipart POST; no verified workflow needs one)`,
+    );
+  } else {
+    console.log(
+      `      files API not served on this build (probe -> ${filesProbe}) — upload cost not measurable here`,
+    );
+  }
+
+  // -- Mission 07 §5: SSE behaviour (time-to-first event) -------------- //
+  console.log("9/9  measuring SSE time-to-first event (when the build serves it)…");
+  const sseProbe = await fetch(`${BACKEND_URL}/api/v1/market/stream?instrument=BTCUSDT`)
+    .then((res) => res.status)
+    .catch(() => 0);
+  if (sseProbe === 401 || sseProbe === 200) {
+    const t0 = Date.now();
+    let firstEventMs = null;
+    let firstHeartbeatMs = null;
+    const controller = new AbortController();
+    const res = await fetch(`${BACKEND_URL}/api/v1/market/stream?instrument=BTCUSDT&timeframe=1m`, {
+      headers: { Authorization: `Bearer ${key.token}` },
+      signal: controller.signal,
+    });
+    if (res.ok && res.body) {
+      const reader = res.body.getReader();
+      const decoder = new TextDecoder();
+      const deadline = Date.now() + 30_000;
+      let buf = "";
+      while (Date.now() < deadline && (firstEventMs === null || firstHeartbeatMs === null)) {
+        const { done, value } = await reader.read();
+        if (done) break;
+        buf += decoder.decode(value, { stream: true });
+        if (firstEventMs === null && buf.includes('"type"')) firstEventMs = Date.now() - t0;
+        if (firstHeartbeatMs === null && buf.includes(": heartbeat")) firstHeartbeatMs = Date.now() - t0;
+        if (firstEventMs !== null && buf.includes("\n\n") && buf.split("\n\n").length > 3) break;
+      }
+      controller.abort();
+    }
+    console.log(
+      `      SSE: first data event ${firstEventMs !== null ? `${firstEventMs} ms` : "not observed in 30 s"} · heartbeat comment observed: ${firstHeartbeatMs !== null ? `yes (${firstHeartbeatMs} ms)` : "not within the window"} · reconnect policy is unit-tested (capped backoff 1s→15s, stale after 20 s)`,
+    );
+  } else {
+    console.log(
+      `      SSE endpoint not served on this build (probe -> ${sseProbe}) — stream timing not measurable here (reconnect behaviour is unit-tested)`,
+    );
+  }
+
   await browser.close();
   for (const child of children) child.kill("SIGKILL");
   mirror.close();
