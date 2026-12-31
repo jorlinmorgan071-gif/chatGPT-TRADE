@@ -117,6 +117,25 @@ reason on this branch. The critical-suite acceptance gate:
 
 (twice consecutively; both runs must be green).
 
+The harness accepts an explicit candidate checkout and reports exact
+identity, migration head count, registered tools + permission map,
+provider capabilities (five-state roster) and frontend/E2E presence:
+
+    python scripts/integration_harness.py --candidate /path/to/candidate
+
+## Single-command deterministic gates (Mission 07)
+
+    python scripts/integration_gates.py [--candidate PATH]
+
+One command running the deterministic gate battery against the
+candidate: doctor, ruff, mypy, default pytest, migration single-head,
+contract drift, and the integration harness TWICE with identical
+results required; the PostgreSQL suite runs when pgserver is installed
+(a missing install is reported as a skip - never as a pass). Live
+provider checks, frontend gates and E2E are explicitly labelled
+OPT-IN / NOT RUN - the gates never silently substitute a fixture for a
+live provider. Exit 0 only when every required gate is green.
+
 ## Migration control plane (Mission 06)
 
     python scripts/migration_map.py                # four-branch union graph

@@ -334,9 +334,84 @@ def run_harness(root: Path | None = None) -> dict[str, Any]:
             f"code={order.json().get('error', {}).get('code')}",
         )
 
+    # --- capability report (Mission 07): exact, from the live app --- #
+    descriptors = app.state.tools.list_descriptors()
+    permission_map = {
+        d.name: sorted(d.required_permissions) for d in descriptors
+    }
+    roster_view = []
+    try:
+        roster_view = app.state.ai_router.list_models()
+    except Exception:  # noqa: BLE001 - absent AI stack stays absent
+        roster_view = []
+    provider_states = [
+        {
+            "model_id": m["model_id"],
+            "governance_state": m["governance_state"],
+            "verified_free": m["verified_free"],
+            "stale": m["stale"],
+            "free_tier": m["free_tier"],
+        }
+        for m in roster_view
+    ]
+    frontend_dir = root / "frontend"
+    frontend = (
+        {
+            "present": True,
+            "package_json": (frontend_dir / "package.json").exists(),
+            "gates": "npm run lint && npm run typecheck && "
+                     "npx vitest run && npm run build  (run inside "
+                     "frontend/ - opt-in for this harness)",
+        }
+        if frontend_dir.is_dir()
+        else {
+            "present": False,
+            "note": "no frontend/ directory on this candidate - "
+                    "reported absent, never faked",
+        }
+    )
+    e2e = {"present": False, "note": "no e2e surface on this candidate"}
+    if frontend_dir.is_dir():
+        e2e_dir = frontend_dir / "e2e"
+        package_json = frontend_dir / "package.json"
+        has_script = False
+        if package_json.exists():
+            try:
+                has_script = bool(
+                    json.loads(package_json.read_text())
+                    .get("scripts", {})
+                    .get("e2e")
+                )
+            except json.JSONDecodeError:
+                has_script = False
+        if e2e_dir.is_dir() and any(e2e_dir.iterdir()) and has_script:
+            e2e = {
+                "present": True,
+                "runner": "npm run e2e (inside frontend/)",
+                "note": (
+                    "E2E against a real backend is opt-in and NOT run "
+                    "by this harness; run it on the candidate"
+                ),
+            }
+
     identity = component_identity(root)
     return {
         "identity": identity,
+        "capabilities": {
+            "migration_head_count": len(heads),
+            "migration_heads": heads,
+            "registered_tools": len(descriptors),
+            "permission_map": permission_map,
+            "provider_states": provider_states,
+            "frontend": frontend,
+            "e2e": e2e,
+            "live_provider_checks": (
+                "OPT-IN, NOT RUN by this harness "
+                "(MONEYPULATOR_LIVE_TESTS=1 pytest tests/test_ai_live.py "
+                "tests/test_market_live.py) - the harness never "
+                "substitutes a fixture for a live provider"
+            ),
+        },
         "checks": harness.results,
         "summary": {
             "total": len(harness.results),
@@ -351,14 +426,31 @@ def run_harness(root: Path | None = None) -> dict[str, Any]:
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--json", action="store_true")
+    parser.add_argument(
+        "--candidate", metavar="PATH", default=None,
+        help="explicit candidate checkout to run against (default: the "
+             "repository this script lives in)",
+    )
     args = parser.parse_args(argv)
-    report = run_harness()
+    root = Path(args.candidate).resolve() if args.candidate else None
+    report = run_harness(root)
     if args.json:
         print(json.dumps(report, indent=1, sort_keys=True))
     else:
         ident = report["identity"]
         print(f"component: {ident['component']} @ {ident['commit']}"
               f" (branch {ident['branch']}, dirty={ident['dirty']})")
+        caps = report.get("capabilities", {})
+        print(f"migration heads: {caps.get('migration_head_count')} "
+              f"{caps.get('migration_heads', [])}")
+        print(f"registered tools: {caps.get('registered_tools')}")
+        print(f"provider roster: {caps.get('provider_states')}")
+        print(f"frontend: {caps.get('frontend')}")
+        print(f"e2e: {caps.get('e2e')}")
+        for tool, perms in sorted(
+            caps.get("permission_map", {}).items()
+        ):
+            print(f"  tool {tool}: {','.join(perms) or '(none)'}")
         for check in report["checks"]:
             print(f"  [{check['status']:^7}] {check['check']}")
         summary = report["summary"]
