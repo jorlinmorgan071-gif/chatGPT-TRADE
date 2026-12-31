@@ -26,7 +26,7 @@ from moneypulator.trading import broker as broker_module
 from moneypulator.trading.missions import STRATEGY_ENGINES, StrategyDecision, StrategyEvaluation
 
 from .conftest import auth, make_user
-from .test_trading_tools import FAKE_KEY, FakeDemoBroker
+from .test_demo_trading_tools import FAKE_KEY, FakeDemoBroker
 
 ALERTS_INVOKE = "alerts.evaluate"
 
