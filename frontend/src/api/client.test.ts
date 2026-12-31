@@ -99,30 +99,28 @@ describe("apiFetch", () => {
   });
 });
 
-describe("request serialization (platform single-writer accommodation)", () => {
-  it("runs requests strictly one at a time (FIFO)", async () => {
+describe("request concurrency (Mission 05: the FIFO accommodation is removed)", () => {
+  it("runs requests concurrently — the server now handles parallel writes", async () => {
     setTokenProvider(() => null);
-    const active: number[] = [];
-    const order: string[] = [];
-    // Each mocked fetch takes a tick; record overlap.
-    let call = 0;
+    // The FIFO existed because two concurrent writes deadlocked the
+    // platform (Mission 03). Lin fixed the server (commit 54941ce;
+    // verified 2026-12-31: tests/test_concurrency.py passes and a live
+    // 12-write burst completes in 0.07 s) — so the client must NOT
+    // serialize anymore.
+    let active = 0;
+    let maxConcurrent = 0;
     const fetchMock = vi.fn().mockImplementation(async () => {
-      const id = ++call;
-      active.push(id);
-      if (active.length > 1) throw new Error("concurrent requests detected");
+      active += 1;
+      maxConcurrent = Math.max(maxConcurrent, active);
       await new Promise((r) => setTimeout(r, 10));
-      order.push(`done-${id}`);
-      active.pop();
+      active -= 1;
       return new Response(JSON.stringify({ ok: true }), { status: 200 });
     });
     vi.stubGlobal("fetch", fetchMock);
 
-    const p1 = apiFetch("/a");
-    const p2 = apiFetch("/b");
-    const p3 = apiFetch("/c");
-    await Promise.all([p1, p2, p3]);
-
-    expect(order).toEqual(["done-1", "done-2", "done-3"]);
+    const results = await Promise.all([apiFetch("/a"), apiFetch("/b"), apiFetch("/c")]);
+    expect(results).toEqual([{ ok: true }, { ok: true }, { ok: true }]);
+    expect(maxConcurrent).toBeGreaterThan(1); // genuinely parallel
     expect(fetchMock).toHaveBeenCalledTimes(3);
   });
 

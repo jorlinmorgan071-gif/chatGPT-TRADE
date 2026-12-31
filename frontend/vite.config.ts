@@ -15,7 +15,18 @@ export default defineConfig({
     port: 5173,
     strictPort: true,
     proxy: {
-      "/api": { target: apiTarget, changeOrigin: true },
+      "/api": {
+        target: apiTarget,
+        changeOrigin: true,
+        // SSE support (GET /api/v1/market/stream): no compression and no
+        // buffering — http-proxy must pass the streaming response through
+        // untouched or the browser connection drops mid-stream.
+        configure: (proxy) => {
+          proxy.on("proxyReq", (proxyReq) => {
+            proxyReq.setHeader("Accept-Encoding", "identity");
+          });
+        },
+      },
       "/health": { target: apiTarget, changeOrigin: true },
     },
   },

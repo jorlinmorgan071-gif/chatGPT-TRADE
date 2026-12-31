@@ -187,6 +187,7 @@ button { font: inherit; color: inherit; }
 .banner-danger { background: var(--danger-soft); border-color: rgba(207, 125, 104, 0.4); color: var(--danger); }
 .banner-warn { background: var(--warn-soft); border-color: rgba(207, 159, 82, 0.4); color: var(--warn); }
 .banner-info { background: var(--info-soft); border-color: rgba(133, 167, 204, 0.4); color: var(--info); }
+.banner-ok { background: var(--ok-soft); border-color: rgba(127, 184, 148, 0.4); color: var(--ok); }
 .banner .banner-body { flex: 1; min-width: 0; }
 .banner .trace {
   display: block;

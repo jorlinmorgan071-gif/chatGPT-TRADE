@@ -71,17 +71,19 @@ e2e/          smoke.mjs — 29-step end-to-end path against the real
               platform + local Binance-shaped mirror
 ```
 
-### Request serialization (platform accommodation)
+### Request concurrency (the FIFO accommodation is removed)
 
-The platform's SQLite persistence is single-writer and its API commits
-request transactions at dependency teardown — after the response phase.
-Two concurrent writing requests can therefore deadlock the server (one
-holds the write lock across its response awaits while the other
-busy-waits for the lock inside the event loop; reproduced and
-root-caused with py-spy during Mission 03). Until the server-side fix
-lands, this client issues at most one request at a time (FIFO, with a
-15-second stall release). The full evidence and proposed backend fixes
-are in the Mission 03 engineering report.
+From Mission 03 this client serialized every request through a FIFO
+queue because two concurrent writes deadlocked the platform's SQLite
+persistence (commit-at-teardown held the write lock across the response
+phase; root-caused with py-spy). Lin fixed the server side (commit
+`54941ce`: explicit `committing` decorator + threadpool routes). Before
+removing the queue (Mission 05, 2026-12-31) the fix was verified:
+`tests/test_concurrency.py` passes in his tree, and a live burst of 12
+concurrent authenticated writes (6 messages + 3 memories + 3 tool
+invocations) completed in **0.07 s** with a responsive follow-up read —
+the exact load that froze the server in Mission 03. Requests now run
+concurrently; a unit test pins that behaviour.
 
 ### Authentication model (honest by design)
 
@@ -120,6 +122,20 @@ are in the Mission 03 engineering report.
   explicitly excluded) and **recent turn records** (`/ai/turns`) with the
   model, status, latency and token counts the platform actually recorded
   — failed turns render as failed, never greenwashed.
+- **Documents** (Research view): upload PDF (incl. scanned → OCR, honestly
+  marked per page), TXT, Markdown, CSV, DOCX or XLSX through the signed
+  intake; extraction renders with **source anchors** (PDF page + ocr_used,
+  text line, CSV row, DOCX paragraph index + heading style, XLSX
+  sheet + row) as the ground-truth layer, always separate from AI
+  interpretation. "Ask the document-research specialist" runs a real
+  agent turn referencing the file id — the specialist extracts with its
+  own tools and cites anchors; the external-routing disclosure states
+  plainly that content goes to the platform's free models. CSV/XLSX can
+  be validated as OHLCV datasets through Zhimski's `dataset.csv` /
+  `dataset.xlsx` (provenance, columns, timezone, gaps, precision, volume,
+  classification; rejection details on failure) — with the prerequisite
+  stated when the connected build lacks the tool. Imported datasets are
+  never treated as live market data.
 
 ### Honest states everywhere
 
@@ -164,12 +180,31 @@ are in the Mission 03 engineering report.
 | Sessions/API-key management in settings | implemented and tested |
 | Risk calculator via `math.evaluate` | implemented and tested |
 | Order submission (paper or real) | **not available**: the platform ships no demo broker driver (`BROKER_ADAPTERS` is empty) and real-money trading is forbidden — no order controls exist in this app |
-| Chart screenshot analysis | interface only — local validation + preview + quality-preparation guidance; no backend analysis endpoint exists |
-| Document reading (PDF/TXT/MD/DOCX/CSV/XLSX) | **intentionally unavailable** — no backend contracts; explicit prerequisite stated, nothing uploaded |
+| Chart screenshot analysis (upload → image facts + OCR → chart candidates → confirmed comparison → save to thread) | implemented and tested (unit + live evidence vs Lin's build for the file layer; live evidence vs Zhimski's build for chart.parse/chart.analyze incl. the ambiguity path). Named blocker: no single platform build registers BOTH the file tools and the chart tools — the lead architect's integration is required for a one-build E2E |
+| Document intelligence (upload → anchored extraction → AI questions with file ids → dataset validation) | implemented and tested (unit + live evidence vs Lin's build: scanned-PDF OCR with `ocr_used`, CSV row anchors, a real document_research turn citing the page anchor; dataset.csv live evidence vs Zhimski's build) |
 | Model/provider visibility | implemented and tested — `/ai/models` roster (free-tier gate mirrored, paid excluded) + `/ai/turns` recent records |
 | Google OIDC | **not implemented** (reserved in platform schema) — no fake button |
-| Live market streaming | **does not exist** — the platform polls REST; every surface says so |
+| Live market streaming (SSE workstation) | implemented and tested — opt-in fetch/ReadableStream SSE client (bearer in the Authorization header, never the URL; heartbeat + upstream state from the platform's own comments; capped-backoff reconnect; 20 s staleness detection; 404/429 handled honestly), live quote + developing/completed candle rendering, hidden-tab suspension, local-only watchlist drafts. Live evidence: genuine Binance WebSocket ticks (BTCUSDT, 1 m klines with `complete:false` → `true`) captured from Eurelia's running build. Named blocker: no single platform build serves BOTH the AI/files stack and the SSE endpoint — one-build E2E of the stream awaits the lead architect's integration |
 | Cross-device sync | conversations/memories/missions are account-sourced via the API; UI preferences are local-only and labelled as such |
+
+### PWA, offline and mobile (Mission 05 §5)
+
+- **Installable**: `public/manifest.webmanifest` + generated icons (192/512
+  + maskable + apple-touch). The service worker (`public/sw.js`) registers
+  **only in production builds** — dev stays unregistered (HMR).
+- **Offline shell, zero private caching**: the SW caches only the document
+  shell and hashed static assets. `/api/*` and `/health/*` are never
+  intercepted — verified by an E2E that goes offline and proves an API call
+  FAILS rather than serving a cached private response. The offline banner
+  states exactly what works (the shell) and what does not (data, sign-in,
+  every action).
+- **Update lifecycle, user-consented**: a new worker waits; the banner asks
+  and `SKIP_WAITING` is sent only when the user clicks reload.
+- **Mobile**: 360×640 / 390×844 / 430×932 + desktop audited by the E2E
+  (navigation, chart, ≥44px touch targets, no horizontal overflow);
+  safe-area insets (`viewport-fit=cover` + `env(safe-area-inset-*)`) keep
+  nav clear of the home indicator; hidden-tab suspension applies to polling
+  (Mission 04) and to the live stream; the stream is explicit opt-in.
 
 ## Testing
 

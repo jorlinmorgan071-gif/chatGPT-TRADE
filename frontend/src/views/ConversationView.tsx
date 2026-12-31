@@ -15,6 +15,7 @@ import type { Conversation, Mission, Message } from "@/api/types";
 import { AgentsPanel } from "@/components/AgentsPanel";
 import { InferenceNotice } from "@/components/InferenceNotice";
 import { AgentTurnCard } from "@/components/ai/AgentTurnCard";
+import { ChartAnalysisCard, parseChartAnalysisMessage } from "@/components/ChartAnalysisCard";
 import { ModelRosterPanel, TurnRecordsPanel } from "@/components/ai/ModelRosterPanel";
 import { AIStatusProvider, useAIStatus } from "@/components/ai/AIStatus";
 import { JobTracker } from "@/components/JobTracker";
@@ -620,6 +621,16 @@ function ConversationViewInner() {
                                 assistant_message_id: m.id,
                               }}
                             />
+                          </div>
+                        </div>
+                      );
+                    }
+                    const chartAnalysis = parseChartAnalysisMessage(m);
+                    if (chartAnalysis) {
+                      return (
+                        <div className="msg" key={m.id}>
+                          <div style={{ width: "100%" }}>
+                            <ChartAnalysisCard record={chartAnalysis} />
                           </div>
                         </div>
                       );

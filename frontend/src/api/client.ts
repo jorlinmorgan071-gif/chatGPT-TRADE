@@ -92,48 +92,58 @@ export function setTokenProvider(provider: TokenProvider): void {
   tokenProvider = provider;
 }
 
-// --------------------------------------------------------------------------- //
-// Request serialization (platform accommodation — see frontend/README.md)
-//
-// The platform's SQLite persistence is single-writer and its API commits
-// request transactions at dependency teardown (after the response phase).
-// Two concurrent writing requests can therefore deadlock the server: the
-// first holds the write lock across its response awaits while the second
-// busy-waits for the lock inside the event loop, freezing it (reproduced
-// and root-caused during Mission 03; full evidence and the proposed
-// server-side fix are in the mission report).
-//
-// Until the server fix lands, this client issues AT MOST ONE request at a
-// time (FIFO). The platform is single-user-per-credential in practice and
-// every call is fast, so the latency cost is negligible — and the queue
-// cannot deadlock the UI: if one request stalls for STALL_RELEASE_MS, the
-// next is released anyway (the stalled request still hangs on its own).
-// --------------------------------------------------------------------------- //
-
-const STALL_RELEASE_MS = 15_000;
-let queueTail: Promise<unknown> = Promise.resolve();
-
-function enqueue<T>(operation: () => Promise<T>): Promise<T> {
-  const result = queueTail.then(operation, operation);
-  // Advance the chain regardless of outcome; release it after a stall so a
-  // single hung request cannot freeze every later call.
-  queueTail = Promise.race([
-    result.then(
-      () => undefined,
-      () => undefined,
-    ),
-    new Promise<void>((resolve) => setTimeout(resolve, STALL_RELEASE_MS)),
-  ]);
-  return result;
+/**
+ * The current bearer token, for call sites that cannot go through apiFetch
+ * but must still authenticate — e.g. the SSE stream, which fetch()es with a
+ * ReadableStream (EventSource cannot set headers; tokens never go in URLs).
+ */
+export function getAuthToken(): string | null {
+  return tokenProvider();
 }
 
+// --------------------------------------------------------------------------- //
+// Concurrency note (Mission 05): the client-side FIFO request queue that
+// this app carried since Mission 03 has been REMOVED. It existed to
+// accommodate the platform's SQLite single-writer deadlock (two concurrent
+// writing requests froze the server — reproduced and root-caused with
+// py-spy in Mission 03). Lin fixed the server side (commit 54941ce:
+// commit-at-dependency teardown replaced by an explicit `committing`
+// decorator + threadpool routes). Verified before removal (2026-12-31):
+// Lin's tests/test_concurrency.py (7 tests) passes, and a live burst of 12
+// concurrent authenticated writes (6 messages + 3 memories + 3 tool
+// invocations) against his running server completes in 0.07 s with a
+// responsive follow-up read. Requests now run concurrently, as designed.
+// --------------------------------------------------------------------------- //
+
 /**
- * Public queue access for call sites that cannot go through apiFetch but
- * still write server-side (the session-exchange POST must serialize like
- * every other request).
+ * Multipart upload through the same FIFO queue and error envelope as
+ * apiFetch. The browser sets the multipart boundary Content-Type itself.
  */
-export function enqueueRequest<T>(operation: () => Promise<T>): Promise<T> {
-  return enqueue(operation);
+export async function apiUpload<T>(
+  path: string,
+  form: FormData,
+  signal?: AbortSignal,
+): Promise<T> {
+  let response: Response;
+  try {
+    const headers: Record<string, string> = {};
+    const token = tokenProvider();
+    if (token) headers["Authorization"] = `Bearer ${token}`;
+    response = await fetch(`${API_BASE}${path}`, {
+      method: "POST",
+      headers,
+      body: form,
+      signal,
+    });
+  } catch (err) {
+    if (err instanceof DOMException && err.name === "AbortError") throw err;
+    throw new ApiError({
+      status: 0,
+      code: "network_error",
+      message: "Could not reach the server.",
+    });
+  }
+  return parseResponse<T>(response);
 }
 
 export async function apiFetch<T>(
@@ -141,29 +151,27 @@ export async function apiFetch<T>(
   options: CallOptions = {},
 ): Promise<T> {
   const { method = "GET", body, signal } = options;
-  return enqueue(async () => {
-    let response: Response;
-    try {
-      const headers: Record<string, string> = {};
-      if (body !== undefined) headers["Content-Type"] = "application/json";
-      const token = tokenProvider();
-      if (token) headers["Authorization"] = `Bearer ${token}`;
-      response = await fetch(`${API_BASE}${path}`, {
-        method,
-        headers,
-        body: body === undefined ? undefined : JSON.stringify(body),
-        signal,
-      });
-    } catch (err) {
-      if (err instanceof DOMException && err.name === "AbortError") throw err;
-      throw new ApiError({
-        status: 0,
-        code: "network_error",
-        message: "Could not reach the server.",
-      });
-    }
-    return parseResponse<T>(response);
-  });
+  let response: Response;
+  try {
+    const headers: Record<string, string> = {};
+    if (body !== undefined) headers["Content-Type"] = "application/json";
+    const token = tokenProvider();
+    if (token) headers["Authorization"] = `Bearer ${token}`;
+    response = await fetch(`${API_BASE}${path}`, {
+      method,
+      headers,
+      body: body === undefined ? undefined : JSON.stringify(body),
+      signal,
+    });
+  } catch (err) {
+    if (err instanceof DOMException && err.name === "AbortError") throw err;
+    throw new ApiError({
+      status: 0,
+      code: "network_error",
+      message: "Could not reach the server.",
+    });
+  }
+  return parseResponse<T>(response);
 }
 
 async function parseResponse<T>(response: Response): Promise<T> {

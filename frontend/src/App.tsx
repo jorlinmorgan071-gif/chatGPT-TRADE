@@ -11,6 +11,10 @@ import { ResearchView } from "@/views/ResearchView";
 import { SettingsView } from "@/views/SettingsView";
 import { SystemView } from "@/views/SystemView";
 import { SessionProvider, useSession } from "@/state/session";
+import { ShellBanners } from "@/components/ShellBanners";
+import { registerServiceWorker } from "@/pwa";
+
+registerServiceWorker();
 
 function AuthenticatedApp() {
   const { stage } = useSession();
@@ -53,6 +57,9 @@ function AuthenticatedApp() {
 export default function App() {
   return (
     <BrowserRouter>
+      {/* Shell banners live OUTSIDE the auth gate: offline/update states
+          apply on the login screen too. */}
+      <ShellBanners />
       <SessionProvider>
         <AuthenticatedApp />
       </SessionProvider>

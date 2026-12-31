@@ -3,7 +3,7 @@
  * Every call maps 1:1 onto a real route in src/moneypulator/api/routes/.
  */
 
-import { ApiError, apiFetch, enqueueRequest, healthFetch } from "./client";
+import { ApiError, apiFetch, healthFetch } from "./client";
 import type {
   AgentStatus,
   AlertRule,
@@ -55,9 +55,9 @@ export const auth = {
  * memory; only the resulting session token is retained.
  */
 export async function loginWithApiKey(apiKey: string): Promise<SessionCreated> {
-  // Serialized like every other request: session creation writes server-side
-  // (see the queue rationale in client.ts).
-  return enqueueRequest(async () => {
+  // Session creation writes server-side; the platform now handles
+  // concurrent writes correctly (see the concurrency note in client.ts).
+  return (async () => {
   let response: Response;
   try {
     response = await fetch("/api/v1/auth/sessions", {
@@ -90,7 +90,7 @@ export async function loginWithApiKey(apiKey: string): Promise<SessionCreated> {
     });
   }
   return parsed as unknown as SessionCreated;
-  });
+})();
 }
 
 // ------------------------ Conversations -------------------------------- //

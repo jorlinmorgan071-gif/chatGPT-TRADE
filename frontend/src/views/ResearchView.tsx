@@ -24,9 +24,10 @@ import {
 } from "@/api/types";
 import { CandleChart, type StrategyLevels } from "@/components/CandleChart";
 import { ChartIntakePanel } from "@/components/ChartIntake";
+import { DocumentsPanel } from "@/components/DocumentsPanel";
 import { ResearchResultCard } from "@/components/ResearchResultCard";
 import { RiskCalculator } from "@/components/RiskCalculator";
-import { ErrorBanner, InfoBanner, UnavailableBanner } from "@/components/ErrorBanner";
+import { ErrorBanner, InfoBanner } from "@/components/ErrorBanner";
 import { EmptyState, Loading } from "@/components/ui";
 import { useApiError, useSession } from "@/state/session";
 
@@ -438,19 +439,7 @@ export function ResearchView() {
         <RiskCalculator onComputeError={capture} />
         <div style={{ display: "flex", flexDirection: "column", gap: "var(--space-4)" }}>
           <ChartIntakePanel />
-          <section className="panel panel-pad" aria-label="Document workspace">
-            <h3>Documents</h3>
-            <UnavailableBanner title="Document reading is not available">
-              <p style={{ margin: "6px 0 0" }}>
-                The platform has no document-processing contracts — no
-                upload, extraction or OCR endpoints for PDF, TXT, Markdown,
-                DOCX, CSV or XLSX. Files are never uploaded or routed to any
-                external model. Prerequisite: real backend contracts with
-                anchored extraction (PDF page, heading, sheet/row/column) and
-                explicit disclosure of any external routing.
-              </p>
-            </UnavailableBanner>
-          </section>
+          <DocumentsPanel />
         </div>
       </div>
     </div>

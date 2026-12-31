@@ -259,34 +259,26 @@ describe("ResearchView", () => {
 });
 
 describe("ResearchView honest unavailable states (Mission 04 §2-§3)", () => {
-  it("states chart analysis unavailability with the exact prerequisite", async () => {
+  it("offers the real chart-screenshot workflow with pre-upload quality guidance", async () => {
     renderWithProviders(<ResearchView />);
     await waitFor(() =>
-      expect(screen.getByText("Chart analysis not connected")).toBeInTheDocument(),
+      expect(screen.getByText("Chart screenshot analysis")).toBeInTheDocument(),
     );
-    expect(screen.getByText(/no upload or vision endpoint/i)).toBeInTheDocument();
-    expect(screen.getByText(/not uploaded/i)).toBeInTheDocument();
-  });
-
-  it("lists the real quality-warning categories as preparation guidance", async () => {
-    renderWithProviders(<ResearchView />);
-    await waitFor(() =>
-      expect(screen.getByText(/How to prepare a screenshot/i)).toBeInTheDocument(),
-    );
+    // Quality guidance BEFORE any upload (Mission 05 §2).
+    expect(screen.getByText(/Prepare the screenshot for a useful analysis/i)).toBeInTheDocument();
     expect(screen.getByText(/cropped axes cannot be read/i)).toBeInTheDocument();
     expect(screen.getByText(/symbol and timeframe visible/i)).toBeInTheDocument();
-    expect(screen.getAllByText(/too few candles|not analysable/i).length).toBeGreaterThan(0);
+    expect(screen.getAllByText(/not analysable/i).length).toBeGreaterThan(0);
+    expect(screen.getByText(/Drop a chart screenshot or click to choose/i)).toBeInTheDocument();
   });
 
-  it("states document reading unavailability without any upload UI", async () => {
+  it("offers the real document workflow (upload UI + local-only when the list fails)", async () => {
     renderWithProviders(<ResearchView />);
     await waitFor(() =>
-      expect(screen.getByText("Document reading is not available")).toBeInTheDocument(),
+      expect(screen.getByText(/Drop a document or click to choose/i)).toBeInTheDocument(),
     );
-    expect(screen.getByText(/no document-processing contracts/i)).toBeInTheDocument();
-    expect(screen.getByText(/never uploaded or routed/i)).toBeInTheDocument();
-    // No file input for documents exists (only the chart screenshot one).
+    // Both upload surfaces exist now: chart screenshot + documents.
     const fileInputs = document.querySelectorAll('input[type="file"]');
-    expect(fileInputs.length).toBe(1); // chart screenshot only
+    expect(fileInputs.length).toBe(2);
   });
 });

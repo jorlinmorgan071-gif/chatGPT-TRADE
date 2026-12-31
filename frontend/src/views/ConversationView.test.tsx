@@ -835,6 +835,61 @@ describe("ConversationView conversational AI (real agent turns)", () => {
     expect(screen.getAllByText("failed").length).toBeGreaterThan(0);
   });
 
+  it("renders a saved chart-screenshot analysis as a revisit card with its persistence boundary", async () => {
+    const record = {
+      kind: "chart_analysis" as const,
+      saved_at: "2026-12-31T21:10:00Z",
+      file: {
+        file_id: "file_chart9",
+        name: "btc-1h.png",
+        sha256: "b".repeat(64),
+        expires_at: "2026-12-31T23:00:00Z",
+      },
+      image: {
+        format: "png",
+        width: 1920,
+        height: 1080,
+        ocr_chars: 22,
+        ocr_excerpt: "BTCUSDT 1h",
+        ocr_truncated: false,
+        vision_model: null,
+        visual_analysis: null,
+        uncertainty_note: "local extraction only",
+      },
+      observation: null,
+      chart_tool_unavailable: "chart.parse not registered",
+      confirmed: { instrument: "BTCUSDT", timeframe: "1h" },
+      market_data_match: {
+        result: "no persisted observations for BTCUSDT/1h",
+        detail: "nothing to verify against - estimates remain estimates",
+        match: false,
+      },
+    };
+    vi.mocked(conversations.listMessages).mockResolvedValue({
+      items: [
+        messageFixture("msg_c1", "cnv_a", "tool", JSON.stringify(record), {
+          kind: "chart_analysis",
+          file_id: "file_chart9",
+          sha256: "b".repeat(64),
+        }),
+      ],
+      limit: 200,
+      offset: 0,
+    });
+    renderWithProviders(<ConversationView />);
+    await waitFor(() =>
+      expect(
+        screen.getByRole("article", { name: "Saved chart screenshot analysis" }),
+      ).toBeInTheDocument(),
+    );
+    expect(screen.getByText("btc-1h.png")).toBeInTheDocument();
+    expect(screen.getByText(/Confirmed by the user:/i)).toBeInTheDocument();
+    expect(screen.getAllByText(/BTCUSDT/).length).toBeGreaterThan(0);
+    expect(screen.getByText(/no persisted observations for BTCUSDT\/1h/i)).toBeInTheDocument();
+    expect(screen.getByText(/Persistence boundary/i)).toBeInTheDocument();
+    expect(screen.getByText(/Verbatim OCR excerpt/i)).toBeInTheDocument();
+  });
+
   it("stop waiting aborts the turn, refreshes the thread and keeps the draft for retry", async () => {
     renderWithProviders(<ConversationView />);
     await waitFor(() => expect(screen.getAllByText("EURUSD research").length).toBeGreaterThan(0));

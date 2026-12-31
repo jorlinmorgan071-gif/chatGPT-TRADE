@@ -23,6 +23,7 @@ import {
   type QuoteResult,
 } from "@/api/types";
 import { CandleChart } from "@/components/CandleChart";
+import { LiveMarketPanel } from "@/components/LiveMarketPanel";
 import { ErrorBanner, UnavailableBanner } from "@/components/ErrorBanner";
 import { EmptyState, Loading, StatusChip, formatTime, relativeTime } from "@/components/ui";
 import { useApiError, useSession } from "@/state/session";
@@ -140,6 +141,9 @@ export function MarketView() {
           <ErrorBanner error={error} onRetry={() => void loadHealth()} />
         </div>
       ) : null}
+
+      {/* Live SSE workstation (Mission 05 §4) — explicit opt-in */}
+      <LiveMarketPanel key={symbol} initialInstrument={symbol} />
 
       {/* Provider health bar — honest, from market.health */}
       <section className="provider-bar" aria-label="Market data provider status">

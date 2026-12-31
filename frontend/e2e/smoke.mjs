@@ -225,16 +225,36 @@ async function main() {
   // Probe the platform's AI surface (Lin's stack). This branch has not
   // integrated it yet, so against this tree the live AI step is SKIPPED
   // with a named blocker — never silently, never faked.
-  const aiProbe = await fetch(`${BACKEND_URL}/api/v1/ai/models`, {
-    headers: { Authorization: `Bearer ${key.token}` },
-  })
+  const authed = (p2) =>
+    fetch(`${BACKEND_URL}/api/v1${p2}`, {
+      headers: { Authorization: `Bearer ${key.token}` },
+    })
+      .then((r) => r.status)
+      .catch(() => 0);
+  const aiProbe = await authed("/ai/models");
+  const aiLive = aiProbe === 200;
+  const filesProbe = await authed("/files");
+  const filesLive = filesProbe === 200;
+  // The SSE endpoint: unauthenticated GET -> 401 when present, 404 when the
+  // build lacks Eurelia's streaming module.
+  const sseProbe = await fetch(`${BACKEND_URL}/api/v1/market/stream?instrument=BTCUSDT`)
     .then((r) => r.status)
     .catch(() => 0);
-  const aiLive = aiProbe === 200;
+  const sseLive = sseProbe === 401 || sseProbe === 200;
   console.log(
     aiLive
       ? "     AI routes present — live model-backed agent turn will run (z-ai CLI provider)."
       : `     AI routes NOT served by this backend tree (probe -> ${aiProbe}). Live AI step SKIPPED. Named blocker: Lin's AI stack (branch agent/lin-platform) is not integrated into this branch yet.`,
+  );
+  console.log(
+    filesLive
+      ? "     Files routes present — chart-screenshot workflow will run live (upload + file.image.analyze)."
+      : `     Files routes NOT served by this backend tree (probe -> ${filesProbe}). Chart workflow step SKIPPED. Named blocker: Lin's files module (branch agent/lin-platform) is not integrated into this branch yet.`,
+  );
+  console.log(
+    sseLive
+      ? "     SSE stream endpoint present — live market stream steps will run."
+      : `     SSE stream endpoint NOT served by this backend tree (probe -> ${sseProbe}). Live stream steps SKIPPED. Named blocker: Eurelia's streaming module (branch agent/eurelia-market) is not integrated into this branch yet.`,
   );
 
   console.log("4/8  booting frontend dev server…");
@@ -347,6 +367,37 @@ async function main() {
   });
   await shot(page, "04-market");
 
+  // -- live SSE stream (when the build serves the endpoint) ------------- //
+  if (sseLive) {
+    await page.getByRole("button", { name: "Start live stream" }).click();
+    await check("SSE: subscribed + live phase with truthful transport label", async () => {
+      await page.getByText("live", { exact: true }).waitFor({ timeout: 20_000 });
+      await page
+        .getByText(/Binance WebSocket upstream → platform SSE/i)
+        .waitFor();
+    });
+    await check("SSE: developing candle rendered distinctly (complete flag)", async () => {
+      // A genuine 1m kline tick arrives within seconds on a live feed —
+      // this is the reliable live-data signal (verified live: Binance
+      // klines with complete:false fan out through the stream).
+      await page.getByText(/developing \(live\)|completed/i).waitFor({ timeout: 45_000 });
+    });
+    // Quote (bookTicker) events were NOT observed live when subscribing
+    // with a timeframe (the manager subscribes a kline stream); the quote
+    // cells are covered by unit tests against the exact wire contract.
+    // If they DO arrive, they must render — assert only absence of errors.
+    await page.waitForTimeout(500);
+    await shot(page, "04b-live-stream");
+    await page.getByRole("button", { name: "Stop stream" }).click();
+    await check("SSE: explicit stop ends the subscription", () =>
+      page.getByRole("button", { name: "Start live stream" }).waitFor());
+    // Watchlist is a local-only draft.
+    await check("SSE: watchlist is an explicitly local-only draft", async () => {
+      await page.getByText("local-only draft").waitFor();
+      await page.getByText(/platform exposes no watchlist persistence contract/i).waitFor();
+    });
+  }
+
   // -- alerts: create -> evaluate -> notification ----------------------- //
   await page.getByLabel("Threshold").fill("60000");
   await page.getByRole("button", { name: "Create rule" }).click();
@@ -388,6 +439,135 @@ async function main() {
   await check("chart shows the strategy's own levels", () =>
     page.getByText(/with levels from the strategy result/).waitFor());
   await shot(page, "06-research");
+
+  // -- chart screenshot workflow (when the tree serves the files API) --- //
+  if (filesLive) {
+    // Generate a REAL chart screenshot in the browser itself (canvas with
+    // symbol/timeframe text + candles), so tesseract gets a genuine image.
+    const shotPath = path.join(dbDir, "chart-screenshot.png");
+    const chartPng = await page.evaluate(async () => {
+      const canvas = document.createElement("canvas");
+      canvas.width = 1200;
+      canvas.height = 700;
+      const ctx = canvas.getContext("2d");
+      ctx.fillStyle = "#131722";
+      ctx.fillRect(0, 0, 1200, 700);
+      ctx.fillStyle = "#d1d4dc";
+      ctx.font = "bold 34px sans-serif";
+      ctx.fillText("BTCUSDT · 1h · Binance", 30, 44);
+      ctx.font = "22px sans-serif";
+      ctx.fillStyle = "#9598a1";
+      for (let i = 0; i < 5; i++) {
+        const y = 80 + i * 110;
+        ctx.fillText(`${65 - i},000`, 1080, y);
+        ctx.strokeStyle = "#2a2e39";
+        ctx.beginPath();
+        ctx.moveTo(0, y + 10);
+        ctx.lineTo(1060, y + 10);
+        ctx.stroke();
+      }
+      let base = 430;
+      for (let i = 0; i < 24; i++) {
+        const up = i % 3 !== 0;
+        const spread = 20 + ((i * 37) % 40);
+        const open_ = base;
+        const close = up ? base + spread : base - spread;
+        const cx = 40 + i * 42;
+        ctx.strokeStyle = "#9598a1";
+        ctx.beginPath();
+        ctx.moveTo(cx, Math.min(open_, close) - 14);
+        ctx.lineTo(cx, Math.max(open_, close) + 14);
+        ctx.stroke();
+        ctx.fillStyle = up ? "#26a69a" : "#ef5350";
+        ctx.fillRect(cx - 10, Math.min(open_, close), 20, Math.abs(close - open_) || 4);
+        base = close - (((i * 13) % 17) - 8);
+      }
+      const blob = await new Promise((resolve) => canvas.toBlob(resolve, "image/png"));
+      return new Promise((resolve) => {
+        const reader = new FileReader();
+        reader.onload = () => resolve(reader.result);
+        reader.readAsDataURL(blob);
+      });
+    });
+    const { writeFile } = await import("node:fs/promises");
+    await writeFile(shotPath, Buffer.from(chartPng.split(",")[1], "base64"));
+
+    await page.getByRole("link", { name: "Research" }).click();
+    // Quality guidance must be visible BEFORE any file is chosen.
+    await check("chart: quality guidance shown before upload", () =>
+      page.getByText(/Prepare the screenshot for a useful analysis/i).waitFor());
+    const fileInput = page.locator('input[type="file"][accept="image/png,image/jpeg,image/webp"]');
+    await fileInput.setInputFiles(shotPath);
+    await check("chart: file accepted locally (original preview)", () =>
+      page.getByText(/original image, unmodified/i).waitFor());
+    await page.getByRole("button", { name: "Upload to the platform" }).click();
+    await check("chart: uploaded through the signed file intake (file id + sha256)", async () => {
+      await page.getByText(/file fil_[a-z0-9]+/i).waitFor({ timeout: 15_000 });
+      await page.getByText(/sha256/i).waitFor();
+    });
+    await page.getByRole("button", { name: /Analyze \(local extraction first\)/i }).click();
+    await check("chart: real tesseract OCR reads the chart text (ground-truth layer)", async () => {
+      await page.getByText(/Image facts · ground truth/i).waitFor({ timeout: 30_000 });
+      await page.getByText(/Verbatim OCR text/i).waitFor();
+      const body = await page.locator("section[aria-label=\"Chart screenshot workflow\"]").textContent();
+      if (!/BTCUSDT/.test(body ?? "")) throw new Error("OCR text did not contain BTCUSDT");
+    });
+    await check("chart: candidates/ambiguity layer honestly gated on this build", async () => {
+      // Lin's build registers the file tools but NOT Zhimski's chart tools —
+      // the panel must state that prerequisite, never fake a parse.
+      await page
+        .getByText(/Chart-intelligence parse not available on this platform build/i)
+        .waitFor({ timeout: 15_000 });
+      await page.getByText(/agent\/zhimski-intelligence/i).waitFor();
+    });
+    await check("chart: analysis saved to the conversation with its boundary", async () => {
+      await page.getByRole("button", { name: /Save analysis to conversation/i }).click();
+      await page.getByText(/Persistence boundary/i).waitFor({ timeout: 15_000 });
+    });
+    await shot(page, "06b-chart-workflow");
+
+    // -- documents: anchored extraction + real document-research turn -- //
+    const csvPath = path.join(dbDir, "candles.csv");
+    const csvRows = ["opened_at,open,high,low,close,volume"];
+    for (let i = 0; i < 12; i++) {
+      const o = 71234 + i * 10;
+      csvRows.push(
+        `2026-01-01T${String(i).padStart(2, "0")}:00:00Z,${o},${o + 40},${o - 30},${o + 20},12.5`,
+      );
+    }
+    await writeFile(csvPath, csvRows.join("\n"));
+
+    const docInput = page.locator('input[type="file"][accept*="application/pdf"]');
+    await docInput.setInputFiles(csvPath);
+    await check("documents: CSV uploaded + row-anchored extraction (ground truth)", async () => {
+      await page.getByText(/rows · 1-based row anchors/i).waitFor({ timeout: 20_000 });
+      // The value legitimately appears in several cells (open/close of
+      // different rows) — any one of them proves the anchored table.
+      await page.getByText("71254", { exact: true }).first().waitFor();
+    });
+    if (aiLive) {
+      await page
+        .getByLabel("Question about the document")
+        .fill("What is the close value in the last row, with its row anchor?");
+      await page.getByRole("button", { name: "Ask AI" }).click();
+      await check("documents: real document-research turn answers with anchors", async () => {
+        const answered = page.getByText(
+          /Saved to the conversation — reopen it there any time/i,
+        );
+        try {
+          await answered.waitFor({ timeout: 90_000 });
+        } catch {
+          // One honest retry: live free models have transient failures and
+          // the UI keeps the question for exactly this.
+          await shot(page, "06c-document-research-retry");
+          await page.getByRole("button", { name: "Ask AI" }).click();
+          await answered.waitFor({ timeout: 90_000 });
+        }
+        await page.locator(".agent-turn-answer").first().waitFor();
+      });
+      await shot(page, "06c-document-research");
+    }
+  }
 
   // -- paper: simulated account + mission lifecycle --------------------- //
   await page.getByRole("link", { name: "Paper" }).click();
@@ -494,6 +674,29 @@ async function main() {
     });
     if (spin !== "none") throw new Error(`spinner animation was ${spin}`);
     await page.emulateMedia({ reducedMotion: "no-preference" });
+  });
+
+  // 430×932 (large phones): the third mandated mobile viewport.
+  await page.setViewportSize({ width: 430, height: 932 });
+  await check("mobile 430x932: navigation + chart render", async () => {
+    await page.getByRole("navigation", { name: "Main navigation" }).waitFor();
+    await page.getByRole("img", { name: /candlestick chart/i }).waitFor({ timeout: 20_000 });
+  });
+  await check("mobile: nav touch targets are at least 44px tall", async () => {
+    const heights = await page.locator(".rail a").evaluateAll((els) =>
+      els.map((el) => Math.round(el.getBoundingClientRect().height)),
+    );
+    if (heights.length === 0) throw new Error("no nav items found");
+    const tooSmall = heights.filter((h) => h < 44);
+    if (tooSmall.length > 0) throw new Error(`nav items under 44px: ${tooSmall.join(", ")}`);
+  });
+  await check("mobile 360x640: no horizontal overflow", async () => {
+    await page.setViewportSize({ width: 360, height: 640 });
+    await page.waitForTimeout(300);
+    const overflow = await page.evaluate(
+      () => document.documentElement.scrollWidth - document.documentElement.clientWidth,
+    );
+    if (overflow > 1) throw new Error(`horizontal overflow: ${overflow}px`);
   });
 
   await page.setViewportSize({ width: 1280, height: 800 });
