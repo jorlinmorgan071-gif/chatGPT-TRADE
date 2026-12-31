@@ -394,6 +394,21 @@ def advance_mission(
         _pause_with_reason(session, mission, reason)
         return {"mission_id": mission.id, "state": mission.state,
                 "paused_reason": reason, "tick_id": None}
+    # Clock drift guard: a candle OPENING in the future is bad provider
+    # data (providers have no future data); the mission pauses with the
+    # precise skew instead of risk-assessing on it.
+    from ..market_data.contracts import MAX_FUTURE_SKEW_SECONDS
+
+    future_skew = (closed[-1].opened_at - utcnow()).total_seconds()
+    if future_skew > MAX_FUTURE_SKEW_SECONDS:
+        reason = (
+            f"provider clock drift: last closed candle opens "
+            f"{future_skew:.0f}s in the future (tolerance "
+            f"{MAX_FUTURE_SKEW_SECONDS:g}s)"
+        )
+        _pause_with_reason(session, mission, reason)
+        return {"mission_id": mission.id, "state": mission.state,
+                "paused_reason": reason, "tick_id": None}
     tick_id = closed[-1].opened_at.isoformat()
 
     # ---- 2. Tick idempotency ------------------------------------------- #
@@ -422,6 +437,17 @@ def advance_mission(
         "catalog_version": get_definition(mission.strategy_name).version,
         "source": "provider observations via the Eurelia market service",
     }
+    # Partial-data honesty (Mission 05): count intervals MISSING inside the
+    # observed window (gaps are real for FX weekends and provider outages;
+    # they are RECORDED, never backfilled silently by the tick itself).
+    if len(closed) >= 2:
+        from ..market_data.contracts import Timeframe as _TF
+
+        window_seconds = (
+            closed[-1].opened_at - closed[0].opened_at
+        ).total_seconds()
+        expected = int(window_seconds // _TF(config.timeframe).seconds) + 1
+        input_snapshot["window_gaps"] = max(0, expected - len(closed))
 
     # ---- 3. Strategy evaluation (real engine, real data) --------------- #
     try:

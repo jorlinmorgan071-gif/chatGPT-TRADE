@@ -132,6 +132,37 @@ Circuit breaking: after repeated provider failures the market tools go
 `degraded`/`unavailable` with the reason until a successful probe
 recovers them; tool listings (`GET /api/v1/tools`) show the same truth.
 
+### Provider self-test (redacted)
+
+```bash
+.venv/bin/python -m moneypulator.market_data.selftest          # offline
+.venv/bin/python -m moneypulator.market_data.selftest --live    # real checks
+```
+
+Prints the redacted configuration (never token values), the full
+capability matrix (quote semantics, executable pricing, intraday,
+streaming per provider) and — with `--live` — one honest connectivity
+attempt per surface. Exit code 0/1.
+
+### Market + stream health dashboard (Mission 05)
+
+`market.health` is one honest view of BOTH layers:
+
+- **provider**: state, last success/attempt, consecutive failures,
+  circuit breaker, clock drift, capability matrix, failover count +
+  candidate list (visible substitutions);
+- **stream** (when the stream layer runs): connection status,
+  `last_message_at` (quote age), message/quotes/candles counters,
+  `sequence_gaps`, `reconnects`, `backfills`, `dropped_events` (queue
+  backpressure) and `listener_drops` (slow consumers), plus the last
+  error.
+
+Failover note: with `MONEYPULATOR_MARKET_DATA_FAILOVER_PROVIDERS`
+configured, a primary transport/HTTP failure is served by the first
+SEMANTICALLY compatible candidate — the observation `provider` field
+always names the server that actually served (no silent substitution;
+daily reference rates can never substitute intraday quotes).
+
 ## Demo trading and the real-money boundary
 
 - Demo accounts, orders, positions and risk limits work WITHOUT a broker

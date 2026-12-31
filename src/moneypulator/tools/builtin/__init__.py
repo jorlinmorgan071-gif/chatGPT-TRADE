@@ -64,7 +64,7 @@ def register_builtin_tools(
     register_trading_tools(registry, settings)
     registry.register(MarketQuoteTool(market_service))
     registry.register(MarketCandlesTool(market_service))
-    registry.register(MarketHealthTool(market_service))
+    registry.register(MarketHealthTool(market_service, market_stream))
     registry.register(MarketObservationsTool(settings))
     registry.register(MarketStreamSubscribeTool(settings, market_stream))
     registry.register(MarketStreamUnsubscribeTool(settings, market_stream))

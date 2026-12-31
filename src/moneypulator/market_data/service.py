@@ -195,6 +195,14 @@ class MarketDataService:
             ),
             "streaming": bool(self._provider.supports_streaming),
             "transport": "websocket" if self._provider.supports_streaming else "rest polling",
+            # Platform stream layer (distinct from the ADAPTER transport):
+            # only Binance has a genuine WebSocket stream manager today.
+            "stream_layer": (
+                "BinanceStreamManager (genuine WebSocket; market.stream tools "
+                "+ SSE endpoint)"
+                if self._provider_name == "binance"
+                else "none (the adapter is REST polling; no stream is claimed)"
+            ),
             # Cross-provider semantics (Mission 05)
             "quote_type": self._provider.quote_type,
             "executable_pricing": self._provider.executable_pricing,

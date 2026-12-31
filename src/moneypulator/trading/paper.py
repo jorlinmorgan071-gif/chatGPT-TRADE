@@ -94,6 +94,9 @@ class PaperFillAssumptions(BaseModel):
             "latency_policy": self.latency_policy,
             "session_rule": self.session_rule,
             "max_price_age_seconds": self.max_price_age_seconds,
+            # Financing is deliberately NOT simulated: positions accrue no
+            # carry/interest. Stated with every fill so no one infers it.
+            "financing": "not simulated (no overnight carry)",
             "venue": self.venue,
             "simulated": True,
         }
@@ -101,6 +104,25 @@ class PaperFillAssumptions(BaseModel):
 
 def _as_decimal(value: Any) -> Decimal:
     return Decimal(str(value))
+
+
+def _snap_to_tick(
+    price: Decimal, spec: InstrumentSpec | None, *, side: str
+) -> tuple[Decimal, bool]:
+    """Snap a computed fill price onto the instrument's tick grid.
+
+    Price-precision validation (Mission 05): a computed adverse price may
+    land between ticks; it is quantized to the nearest tick IN THE ADVERSE
+    direction (buys round up, sells round down), deterministically. Returns
+    (price, snapped?) - the snap is recorded in the fill's audit trail."""
+    from decimal import ROUND_CEILING, ROUND_FLOOR
+
+    if spec is None or spec.tick_size <= 0:
+        return price, False
+    ticks = price / spec.tick_size
+    rounding = ROUND_CEILING if side == "buy" else ROUND_FLOOR
+    snapped = ticks.quantize(Decimal("1"), rounding=rounding) * spec.tick_size
+    return snapped, snapped != price
 
 
 class PaperBroker:
@@ -255,6 +277,18 @@ class PaperBroker:
         spec_json = (request.instrument_spec or None)
         if spec_json:
             spec = InstrumentSpec.model_validate(spec_json)
+            # Market-session check: FX/metals trade 24/5 - the paper venue
+            # refuses to fill during weekend market closure (UTC), because
+            # there is no honest executable price to fill against.
+            if spec.asset_class in ("forex", "metals") and utcnow().weekday() >= 5:
+                return BrokerSubmission(
+                    broker_order_id=None,
+                    state=BrokerOrderState.REJECTED,
+                    message=(
+                        f"{spec.asset_class} market session closed (weekend UTC); "
+                        "the paper venue refuses to fill while the market is closed"
+                    ),
+                )
             try:
                 volume = spec.normalize_volume(_as_decimal(request.quantity))
                 if volume <= 0:
@@ -268,6 +302,17 @@ class PaperBroker:
                     message=f"volume rejected by instrument contract: {exc}",
                 )
 
+        # Fill audit trail (Mission 05): the decision time and the exact
+        # reference price the fill was priced from, next to the provenance
+        # already recorded per fill.
+        provenance = {
+            **provenance,
+            "reference_price": float(reference),
+            "decision_at": (
+                request.created_at.isoformat() if request.created_at else utcnow().isoformat()
+            ),
+        }
+
         buy = request.side == "buy"
         if request.order_type == "market":
             price = (
@@ -275,6 +320,11 @@ class PaperBroker:
                 if buy
                 else self.assumptions.adverse_sell_price(reference)
             )
+            price, snapped = _snap_to_tick(
+                price, spec if spec_json else None, side="buy" if buy else "sell"
+            )
+            if snapped:
+                provenance = {**provenance, "price_snapped_to_tick": True}
             fill = self._create_fill(session, order, request, price=price,
                                     quantity=_as_decimal(request.quantity),
                                     provenance=provenance)
@@ -300,6 +350,11 @@ class PaperBroker:
             if buy
             else self.assumptions.adverse_sell_price(reference)
         )
+        adverse, snapped_limit = _snap_to_tick(
+            adverse, spec if spec_json else None, side="buy" if buy else "sell"
+        )
+        if snapped_limit:
+            provenance = {**provenance, "price_snapped_to_tick": True}
         crosses = adverse <= limit if buy else adverse >= limit
         broker_order_id = f"PPR-{uuid4().hex[:16]}"
         if crosses:
@@ -564,6 +619,14 @@ class PaperBroker:
             self.assumptions.adverse_buy_price(reference)
             if buy
             else self.assumptions.adverse_sell_price(reference)
+        )
+        # Tick-grid consistency for the resting path (same as submit).
+        resting_spec = None
+        meta_peek = dict(order.metadata_json or {})
+        if meta_peek.get("instrument_spec"):
+            resting_spec = InstrumentSpec.model_validate(meta_peek["instrument_spec"])
+        adverse, _snapped = _snap_to_tick(
+            adverse, resting_spec, side="buy" if buy else "sell"
         )
         limit = _as_decimal(order.limit_price or 0)
         crosses = adverse <= limit if buy else adverse >= limit

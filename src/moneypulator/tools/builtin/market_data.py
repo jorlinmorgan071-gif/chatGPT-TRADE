@@ -183,15 +183,18 @@ class MarketHealthTool(Tool[MarketHealthInput]):
     name = "market.health"
     description = (
         "Honest market-data health: provider, last success, failures, "
-        "circuit breaker and clock drift."
+        "circuit breaker, clock drift - plus the live STREAM layer "
+        "metrics (connection state, last message, gaps, reconnects, "
+        "backfills, queue/listener drops) when the stream manager runs."
     )
     input_model = MarketHealthInput
     required_permissions = frozenset({Permission.MARKET_READ})
     external = False
     timeout_seconds = None
 
-    def __init__(self, service: MarketDataService) -> None:
+    def __init__(self, service: MarketDataService, stream_manager: Any = None) -> None:
         self._service = service
+        self._stream = stream_manager
 
     def status(self) -> ToolStatus:
         # Health reporting always works, including when nothing is configured:
@@ -201,7 +204,14 @@ class MarketHealthTool(Tool[MarketHealthInput]):
     def invoke(self, payload: MarketHealthInput, ctx: ToolContext) -> dict[str, Any]:
         health = self._service.health()
         health["detail"] = self._service.status_detail()
+        # The provider surface is REST polling (never called a stream);
+        # the stream layer - when present - reports its own honest state.
         health["polling_only"] = True
+        if self._stream is not None:
+            # The stream dashboard (Mission 05): connection status, last
+            # tick, quote age, gaps, reconnects, backfills, queue drops,
+            # listener backpressure and the last error - one honest view.
+            health["stream"] = self._stream.status()
         return health
 
 
