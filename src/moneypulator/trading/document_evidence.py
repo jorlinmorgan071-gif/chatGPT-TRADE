@@ -10,8 +10,11 @@ the identity of the extractor. Three claim families are supported:
   authoritative ``InstrumentSpec`` (plus caller-supplied account leverage);
 - strategy rules - inventory only: verification requires backtest/forward
   evidence, which this module explicitly does not perform;
-- formulae - inventory only: no symbolic math engine exists here and none
-  is faked.
+- formulae - verified by the REAL deterministic engine in
+  ``trading/formula.py`` (safe whitelisted parser + Decimal evaluation
+  with authoritative bindings). A formula that does not parse or bind
+  stays explicitly unverified; nothing is ever claimed from an LLM
+  summary.
 
 The hard rule encoded in the verification gate: sizing is computed ONLY
 from authoritative metadata. Document claims never contribute values;
@@ -28,6 +31,7 @@ from typing import Literal
 
 from pydantic import BaseModel, ConfigDict, Field, model_validator
 
+from .formula import verify_formula
 from .instruments import InstrumentSpec
 
 DocumentKind = Literal["pdf", "xlsx", "csv", "docx", "image", "text", "unknown"]
@@ -89,6 +93,16 @@ class ContractTermClaim(BaseModel):
     text: str = Field(min_length=1, max_length=2000)
     locator: DocLocator
     extracted_by: str = Field(default="manual", min_length=1, max_length=64)
+    source_sha256: str | None = Field(
+        default=None, min_length=64, max_length=64,
+        description="hash of the source file the claim was extracted from "
+                    "(when known)",
+    )
+    untrusted: bool = Field(
+        default=False,
+        description="passage contains prompt-injection-suspect content: "
+                    "reported, never obeyed",
+    )
 
 
 class StrategyRuleClaim(BaseModel):
@@ -100,10 +114,18 @@ class StrategyRuleClaim(BaseModel):
     parameters: dict[str, Decimal] = Field(default_factory=dict)
     locator: DocLocator
     extracted_by: str = Field(default="manual", min_length=1, max_length=64)
+    source_sha256: str | None = Field(
+        default=None, min_length=64, max_length=64)
+    untrusted: bool = False
 
 
 class FormulaClaim(BaseModel):
-    """A formula quoted from a document (no symbolic verification here)."""
+    """A formula quoted from a document.
+
+    Since Mission 05 the deterministic verification engine
+    (``trading/formula.py``) parses and evaluates such claims; a formula
+    that does not parse/bind stays explicitly unverified - never faked.
+    """
 
     model_config = ConfigDict(extra="forbid")
 
@@ -111,6 +133,9 @@ class FormulaClaim(BaseModel):
     variables: list[str] = Field(default_factory=list, max_length=32)
     locator: DocLocator
     extracted_by: str = Field(default="manual", min_length=1, max_length=64)
+    source_sha256: str | None = Field(
+        default=None, min_length=64, max_length=64)
+    untrusted: bool = False
 
 
 class DocumentEvidence(BaseModel):
@@ -121,6 +146,20 @@ class DocumentEvidence(BaseModel):
     document_id: str = Field(min_length=1, max_length=128)
     document_kind: DocumentKind = "unknown"
     title: str | None = Field(default=None, max_length=200)
+    source_sha256: str | None = Field(
+        default=None, min_length=64, max_length=64,
+        description="hash of the source file (when known - see the additive "
+                    "proposal in docs/chart-research-workflow.md)",
+    )
+    extraction_method: str = Field(
+        default="manual", min_length=1, max_length=128,
+        description="how the claims were extracted (adapter id or manual)",
+    )
+    injected_passages: list[str] = Field(
+        default_factory=list, max_length=100,
+        description="passages containing prompt-injection-suspect content - "
+                    "reported for awareness, never obeyed",
+    )
     contract_terms: list[ContractTermClaim] = Field(default_factory=list)
     strategy_rules: list[StrategyRuleClaim] = Field(default_factory=list)
     formulae: list[FormulaClaim] = Field(default_factory=list)
@@ -166,6 +205,17 @@ class Verification(BaseModel):
     blocking_reasons: list[str]
     strategy_rules: list[dict[str, object]]
     formulae: list[dict[str, object]]
+    formula_verifications: list[dict[str, object]] = Field(
+        default_factory=list,
+        description="deterministic formula verdicts from "
+                    "trading/formula.py (parse + bind + evaluate); never "
+                    "from an LLM summary",
+    )
+    untrusted_claims: list[str] = Field(
+        default_factory=list,
+        description="claims whose passages contain prompt-injection-suspect "
+                    "content - reported, never obeyed",
+    )
     method: str
     guarantees: list[str]
 
@@ -291,16 +341,60 @@ def verify_contract_terms(
         }
         for rule in evidence.strategy_rules
     ]
-    formulae: list[dict[str, object]] = [
-        {
-            "formula": claim.formula,
-            "variables": claim.variables,
-            "locator": claim.locator.model_dump(mode="json"),
-            "extracted_by": claim.extracted_by,
-            "status": "not symbolically verified here: no symbolic math "
-            "engine exists in this module and none is faked",
+
+    # Formula verification: a REAL deterministic engine (trading/formula.py):
+    # parse into the whitelisted grammar, bind identifiers to authoritative
+    # spec values (plus caller bindings), evaluate in Decimal. An
+    # unparseable or unbindable formula stays explicitly unverified - never
+    # claimed from an LLM summary.
+    bindings = _formula_bindings(spec, account_leverage)
+    authorities: dict[str, Decimal] = {
+        "value_per_pip (1 lot)": spec.value_per_pip(Decimal(1)),
+        "value_per_tick (1 lot)": spec.value_per_tick(Decimal(1)),
+        "contract_size": spec.contract_size,
+        "tick_size": spec.tick_size,
+        "pip_size": spec.pip_size,
+        "lot_step": spec.lot_step,
+        "min_volume": spec.min_volume,
+        "max_volume": spec.max_volume,
+    }
+    formula_verifications: list[dict[str, object]] = []
+    formulae: list[dict[str, object]] = []
+    for formula_claim in evidence.formulae:
+        result = verify_formula(
+            formula_claim.formula, bindings, authorities=authorities
+        )
+        record: dict[str, object] = {
+            "formula": formula_claim.formula,
+            "verdict": result.verdict,
+            "computed": str(result.computed) if result.computed is not None
+                        else None,
+            "variables": result.variables,
+            "unbound": result.unbound,
+            "matched_authority": result.matched_authority,
+            "note": result.note,
+            "locator": formula_claim.locator.model_dump(mode="json"),
         }
-        for claim in evidence.formulae
+        formula_verifications.append(record)
+        formulae.append({
+            "formula": formula_claim.formula,
+            "variables": formula_claim.variables,
+            "locator": formula_claim.locator.model_dump(mode="json"),
+            "extracted_by": formula_claim.extracted_by,
+            "status": f"verdict: {result.verdict}"
+                      + (f" (matches authoritative '{result.matched_authority}')"
+                         if result.matched_authority else ""),
+            "untrusted": formula_claim.untrusted,
+        })
+
+    untrusted_claims: list[str] = [
+        f"{claim.__class__.__name__} at "
+        f"{claim.locator.model_dump(mode='json')}"
+        for claims_group in (
+            evidence.contract_terms, evidence.strategy_rules,
+            evidence.formulae,
+        )
+        for claim in claims_group if claim.untrusted
     ]
 
     gate: Literal["permitted", "blocked"] = (
@@ -318,6 +412,8 @@ def verify_contract_terms(
         blocking_reasons=blocking,
         strategy_rules=strategy_rules,
         formulae=formulae,
+        formula_verifications=formula_verifications,
+        untrusted_claims=untrusted_claims,
         method=(
             "deterministic comparison of document claims against the "
             "authoritative InstrumentSpec"
@@ -325,7 +421,29 @@ def verify_contract_terms(
                 " and caller-supplied account leverage"
                 if account_leverage is not None else ""
             )
-            + "; claims are untrusted evidence"
+            + "; formula verification is a deterministic parse+bind+evaluate "
+              "engine (never an LLM summary); claims are untrusted evidence"
         ),
         guarantees=list(_GUARANTEES),
     )
+
+
+def _formula_bindings(
+    spec: InstrumentSpec, account_leverage: Decimal | None,
+) -> dict[str, Decimal]:
+    """Authoritative variable bindings for formula evaluation."""
+    return {
+        "contract_size": spec.contract_size,
+        "tick_size": spec.tick_size,
+        "pip_size": spec.pip_size,
+        "lot_step": spec.lot_step,
+        "min_volume": spec.min_volume,
+        "max_volume": spec.max_volume,
+        "volume": Decimal(1),
+        "lot": Decimal(1),
+        "leverage": account_leverage if account_leverage is not None
+                    else Decimal(1),
+        "rate": spec.conversion_to_account(),
+        "value_per_pip": spec.value_per_pip(Decimal(1)),
+        "value_per_tick": spec.value_per_tick(Decimal(1)),
+    }

@@ -27,6 +27,7 @@ module consumes its published contract, it does not duplicate the engine).
 
 from __future__ import annotations
 
+from decimal import Decimal
 from typing import Any
 
 from pydantic import BaseModel, ConfigDict, Field
@@ -42,6 +43,7 @@ from ....trading.chart_intelligence import (
     match_market_data,
     structure_from_estimates,
 )
+from ....trading.instruments import InstrumentSpec
 from ....trading.ta.ohlcv import Candle, validate_candles
 from ...registry import ToolRegistry
 from ...types import Tool, ToolContext, ToolStatus
@@ -537,3 +539,185 @@ class ResearchChartTool(Tool[ResearchChartInput]):
 
 def register_research_tools(registry: ToolRegistry) -> None:
     registry.register(ResearchChartTool(registry))
+    registry.register(DocumentsResearchTool(registry))
+
+
+#: Lin's published extraction tools consumed by the documents pipeline
+#: (pinned at origin/agent/lin-platform @ 29959cd - see
+#: docs/chart-research-workflow.md).
+FILE_LIST = "file.list"
+FILE_PDF_EXTRACT = "file.pdf.extract"
+FILE_DOCUMENT_EXTRACT = "file.document.extract"
+
+_DOCUMENT_MIMES = {
+    "text/plain", "text/markdown", "text/csv",
+    "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
+    "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+}
+
+
+class DocumentsResearchInput(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    file_id: str = Field(min_length=4, max_length=44)
+    file_sha256: str | None = Field(
+        default=None, min_length=64, max_length=64,
+        description="source file hash when known (the file tools do not "
+                    "expose one yet - see the additive proposal); cited in "
+                    "claim provenance when supplied",
+    )
+    verify: bool = Field(
+        default=True,
+        description="also run documents.verify comparison against the "
+                    "authoritative instrument",
+    )
+    instrument: InstrumentSpec | None = None
+    account_leverage: Decimal | None = Field(default=None, gt=0)
+    max_pages: int = Field(default=50, ge=1, le=200)
+    max_rows: int = Field(default=500, ge=1, le=5000)
+
+
+class DocumentsResearchTool(Tool[DocumentsResearchInput]):
+    """Document research pipeline (Mission 05 - section 2).
+
+    stored document (file id) -> file.list (mime discovery) ->
+    file.pdf.extract / file.document.extract (nested registry invokes with
+    the caller's own permissions) -> deterministic keyword adapter into
+    typed claims with page/sheet/row/line anchors -> documents.verify
+    comparison against the authoritative InstrumentSpec.
+    """
+
+    name = "documents.research"
+    description = (
+        "Map an extracted document into typed anchored claims (contract "
+        "terms with values, strategy rules, formulae) through the "
+        "deterministic keyword adapter, then optionally verify contract "
+        "terms against the authoritative instrument specification. Every "
+        "claim keeps its page/sheet/row/line locator, extraction method "
+        "and (when supplied) source file hash; prompt-injection-suspect "
+        "passages are marked untrusted and reported. Documents never "
+        "override authoritative metadata for sizing. Inputs: a stored "
+        "document file id (PDF/TXT/MD/CSV/XLSX/DOCX); optional sha256; "
+        "optional instrument spec for verification. Errors: 404 unknown "
+        "file, 422 non-extractable type, 403 without files:read."
+    )
+    input_model = DocumentsResearchInput
+    required_permissions = frozenset({Permission.TOOLS_INVOKE})
+    status_hint = (
+        "requires the file-intelligence layer (file.list + "
+        "file.pdf.extract/file.document.extract) to be registered and "
+        "operational in this build"
+    )
+
+    def __init__(self, registry: ToolRegistry) -> None:
+        self._registry = registry
+
+    def status(self) -> ToolStatus:
+        try:
+            listing = self._registry.get(FILE_LIST)
+        except NotFoundError:
+            return ToolStatus.UNAVAILABLE
+        return ToolStatus.OPERATIONAL if listing.status() is ToolStatus.OPERATIONAL \
+            else ToolStatus.UNAVAILABLE
+
+    def invoke(
+        self, payload: DocumentsResearchInput, ctx: ToolContext
+    ) -> dict[str, Any]:
+        from ....trading.document_adapter import claims_from_extraction
+        from ....trading.document_evidence import verify_contract_terms
+
+        # Stage 1: discover the stored file's type (nested, permission-checked).
+        listing = self._registry.invoke(FILE_LIST, {}, ctx)
+        entry = next(
+            (f for f in listing.get("files", [])
+             if f.get("file_id") == payload.file_id), None
+        )
+        if entry is None:
+            raise NotFoundError(
+                f"file not found: {payload.file_id}",
+                details={"file_id": payload.file_id},
+            )
+        mime = str(entry.get("mime_type") or "")
+
+        # Stage 2: the right extractor, again through the registry.
+        if mime == "application/pdf":
+            extraction = self._registry.invoke(
+                FILE_PDF_EXTRACT,
+                {"file_id": payload.file_id, "max_pages": payload.max_pages,
+                 "ocr": True},
+                ctx,
+            )
+        elif mime in _DOCUMENT_MIMES:
+            extraction = self._registry.invoke(
+                FILE_DOCUMENT_EXTRACT,
+                {"file_id": payload.file_id, "max_rows": payload.max_rows},
+                ctx,
+            )
+        else:
+            raise InvalidInputError(
+                f"stored file type {mime} is not an extractable document; "
+                "use research.chart for images",
+                details={"file_id": payload.file_id, "mime_type": mime},
+            )
+
+        # Stage 3: deterministic adapter into typed anchored claims.
+        evidence = claims_from_extraction(
+            extraction,
+            document_id=payload.file_id,
+            file_sha256=payload.file_sha256,
+        )
+
+        # Stage 4: comparison against authority (never an import).
+        verification: dict[str, Any] | None = None
+        if payload.verify and payload.instrument is not None:
+            verification = verify_contract_terms(
+                evidence, payload.instrument,
+                account_leverage=payload.account_leverage,
+            ).model_dump(mode="json")
+
+        output: dict[str, Any] = {
+            "provenance": {
+                "file_id": payload.file_id,
+                "file_name": extraction.get("file_name"),
+                "mime_type": mime,
+                "source_sha256": payload.file_sha256,
+                "sha256_note": (
+                    "supplied by the caller"
+                    if payload.file_sha256 else
+                    "the published file tool contract does not expose the "
+                    "stored sha256; identified by file id (see the additive "
+                    "proposal in docs/chart-research-workflow.md)"
+                ),
+                "extraction_method": evidence.extraction_method,
+                "extraction_tools": [FILE_LIST, FILE_PDF_EXTRACT
+                                     if mime == "application/pdf"
+                                     else FILE_DOCUMENT_EXTRACT],
+            },
+            "document": {
+                "document_id": evidence.document_id,
+                "document_kind": evidence.document_kind,
+                "title": evidence.title,
+                "claim_counts": evidence.locator_counts(),
+                "injected_passages": evidence.injected_passages,
+                "untrusted_note": (
+                    "passages with prompt-injection-suspect content are "
+                    "reported, never obeyed"
+                ) if evidence.injected_passages else "",
+            },
+            "claims": evidence.model_dump(mode="json"),
+            "verification": verification,
+            "trace_id": ctx.trace_id,
+            "guarantees": [
+                "documents are untrusted evidence; claims never override "
+                "authoritative metadata for sizing",
+                "every claim carries a page/sheet/row/line anchor, the "
+                "extraction method and the source hash when known",
+                "verification compares; it never imports",
+                "formula verdicts come only from the deterministic "
+                "parse+bind+evaluate engine, never from an LLM summary",
+                "prompt-injection content is reported, never obeyed",
+            ],
+        }
+        output["tool"] = self.name
+        output["evaluated_at"] = evaluated_at()
+        return output

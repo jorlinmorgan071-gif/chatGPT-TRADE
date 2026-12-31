@@ -251,19 +251,40 @@ class TestClaimFamilies:
         assert verification.strategy_rules[0]["extracted_by"] == "lin-pdf-tool"
         assert "untested" in str(verification.strategy_rules[0]["status"])
 
-    def test_formulae_not_symbolically_verified(self):
+    def test_formulae_verified_by_deterministic_engine(self):
+        # Since Mission 05 the real parse+bind+evaluate engine exists; a
+        # formula with unbound/unparseable parts stays honestly unverified.
         evidence = DocumentEvidence(
             document_id="doc-1",
-            formulae=[FormulaClaim(
-                formula="stop = entry - 2 * ATR(14)",
-                variables=["entry", "ATR14"],
-                locator=locator(page=6),
-            )],
+            formulae=[
+                FormulaClaim(
+                    formula="stop = entry - 2 * ATR(14)",
+                    variables=["entry", "ATR14"],
+                    locator=locator(page=6),
+                ),
+                FormulaClaim(
+                    formula="pip_size * contract_size * volume",
+                    variables=["pip_size", "contract_size", "volume"],
+                    locator=locator(page=7),
+                ),
+            ],
         )
         verification = verify_contract_terms(evidence, spec())
-        assert verification.formulae[0]["formula"] == "stop = entry - 2 * ATR(14)"
-        assert "no symbolic math engine" in str(verification.formulae[0]["status"])
-        assert "none is faked" in str(verification.formulae[0]["status"])
+        statuses = {f["formula"]: str(f["status"]) for f in verification.formulae}
+        # "stop = entry - 2 * ATR(14)" contains "=" and function-call
+        # syntax: outside the whitelisted grammar -> honestly unparseable
+        # (never faked; the note says so verbatim).
+        assert "verdict: unparseable" in statuses["stop = entry - 2 * ATR(14)"]
+        unparseable_note = next(
+            v["note"] for v in verification.formula_verifications
+            if v["verdict"] == "unparseable"
+        )
+        assert "never faked" in str(unparseable_note)
+        # The pip-value formula binds to authoritative spec values and
+        # reproduces the authoritative pip value deterministically.
+        assert "matches_authoritative_value" in statuses[
+            "pip_size * contract_size * volume"
+        ]
 
     def test_document_evidence_locator_counts(self):
         evidence = DocumentEvidence(
