@@ -4,7 +4,10 @@ import {
   formatPrice,
   indexAtX,
   panWindow,
+  pinchFactor,
+  priceAtY,
   priceScale,
+  priceY,
   zoomWindow,
 } from "./scale";
 import type { Candle } from "@/api/types";
@@ -102,5 +105,26 @@ describe("formatPrice", () => {
     expect(formatPrice(100.5)).toBe("100.50");
     expect(formatPrice(1.0842)).toBe("1.084");
     expect(formatPrice(0.000021)).toBe("0.00002");
+  });
+});
+
+describe("priceAtY", () => {
+  it("inverts priceY round-trip", () => {
+    const s = priceScale([candle(100), candle(110)])!;
+    const g = { width: 900, height: 400, paddingLeft: 60, paddingBottom: 40 };
+    for (const p of [s.min + 1, (s.min + s.max) / 2, s.max - 1]) {
+      const y = priceY(p, s, g);
+      expect(priceAtY(y, s, g)).toBeCloseTo(p, 6);
+    }
+  });
+});
+
+describe("pinchFactor", () => {
+  it("returns the distance ratio, clamped", () => {
+    expect(pinchFactor(100, 150)).toBe(1.5); // clamped upper
+    expect(pinchFactor(100, 140)).toBe(1.4);
+    expect(pinchFactor(200, 100)).toBe(0.67); // clamped lower (0.5)
+    expect(pinchFactor(100, 100)).toBe(1);
+    expect(pinchFactor(0, 100)).toBe(1); // degenerate guard
   });
 });

@@ -278,6 +278,8 @@ export function MarketView() {
             <CandleChart
               candles={candles.candles}
               forming={candles.freshness.latest_complete === false}
+              instrument={symbol}
+              timeframe={timeframe}
               ariaLabel={`${symbol} ${timeframe} candlestick chart`}
             />
           ) : candles ? (

@@ -142,3 +142,21 @@ export function formatTime(iso: string): string {
     minute: "2-digit",
   });
 }
+
+/** Inverse of priceY: the price at a y pixel. */
+export function priceAtY(y: number, scale: PriceScale, g: PixelGeometry): number {
+  const plotH = g.height - g.paddingBottom;
+  const t = (plotH - y) / plotH;
+  return scale.min + t * (scale.max - scale.min);
+}
+
+/**
+ * Pinch-zoom factor from two pointer-pair distances: the ratio of the
+ * current distance to the previous one (>1 = fingers apart = zoom in).
+ */
+export function pinchFactor(previousDistance: number, currentDistance: number): number {
+  if (previousDistance <= 0) return 1;
+  const ratio = currentDistance / previousDistance;
+  // Clamp so a single noisy sample cannot jump the whole viewport.
+  return Math.min(1.5, Math.max(0.67, ratio));
+}

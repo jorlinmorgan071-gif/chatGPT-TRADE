@@ -151,7 +151,7 @@ export function ResearchView() {
   const levels: StrategyLevels | null =
     mission?.summary?.signal && candles
       ? {
-          label: `${mission.summary.signal.strategy_kind} v${mission.summary.signal.strategy_version} · ${timeframe}`,
+          label: `${mission.summary.signal.strategy_kind} v${mission.summary.signal.strategy_version} · ${timeframe} · result ${mission.mission_id}`,
           entry: mission.summary.signal.entry,
           stop: mission.summary.signal.stop,
           target: mission.summary.signal.target,
@@ -426,6 +426,8 @@ export function ResearchView() {
               candles={candles.candles}
               forming={candles.freshness.latest_complete === false}
               levels={levels}
+              instrument={symbol}
+              timeframe={timeframe}
               ariaLabel={`${symbol} ${timeframe} chart with strategy levels`}
             />
           </div>
