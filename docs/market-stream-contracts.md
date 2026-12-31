@@ -115,6 +115,44 @@ quote streaming on a timeframe-subscribed stream — MORGÆN's panel
 already renders quotes only when present and claims nothing else,
 which is exactly right.)
 
+**Client-facing examples (the three supported watch shapes):**
+
+*Quote-only watch* — top-of-book ticks, no candles:
+
+```
+GET /api/v1/market/stream?instrument=BTCUSDT
+Authorization: Bearer <token>
+→ data: {"type":"subscribed","stream":{"instrument":"BTCUSDT",...},"schema_version":2,"provider":"binance"}
+→ data: {"type":"quote","instrument":"BTCUSDT","bid":100.1,"ask":100.2,
+        "timestamp":"...","transport":"websocket","schema_version":2,
+        "provider":"binance","quality":"live","update_id":741,
+        "gap":false,"stale":false,"age_seconds":0.4}
+```
+
+*Candle-only watch* — OHLCV updates for one timeframe (developing candle
+labelled `complete:false`, closed candles `historical`):
+
+```
+GET /api/v1/market/stream?instrument=BTCUSDT&timeframe=1m
+→ data: {"type":"candle","instrument":"BTCUSDT","timeframe":"1m",
+        "opened_at":"...","open":100.0,"high":101.0,"low":99.0,
+        "close":100.5,"volume":12.5,"complete":false,
+        "transport":"websocket","schema_version":2,"provider":"binance",
+        "quality":"live","gap":false}
+```
+
+*Combined watch* — BOTH quote ticks and candles: **two connections**
+(2 of the 5 concurrent streams per user):
+
+```
+GET /api/v1/market/stream?instrument=BTCUSDT                     (quotes)
+GET /api/v1/market/stream?instrument=BTCUSDT&timeframe=1m        (candles)
+```
+
+Each connection independently disconnects/reconnects and releases its
+upstream reference when it closes; the two connections NEVER share a
+subscription (separate streams, separate reference counts).
+
 ### 3.2 Event field definitions (unambiguous, closed)
 
 Every event defines: `type` (`quote` | `candle` | `subscribed`),

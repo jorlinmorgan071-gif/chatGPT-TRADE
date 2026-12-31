@@ -1098,3 +1098,56 @@ def _drain_one(listener_queue) -> dict | None:
         return listener_queue.get_nowait()
     except queue.Empty:
         return None
+
+
+class TestBackfillNeverRefansOut:
+    """Contract §7: REST-recovered candles persist as HISTORICAL data and
+    are NEVER re-fanned out as live SSE events."""
+
+    def test_backfilled_candles_are_persisted_not_broadcast(self, stream_app):
+        client, stub, routes = stream_app
+        invoke_ok(client, "stream-admin", "market.stream.subscribe",
+                  {"instrument": "BTCUSDT", "timeframe": "1m"})
+        assert wait_for(lambda: len(stub.handshakes) == 1)
+        minute = 60_000
+        base = (now_ms() // minute) * minute - 10 * minute
+        # Candle at T, then T+3m: two intervals missing in between.
+        stub.send_stream("btcusdt@kline_1m", kline(base, "100.00", True))
+        assert wait_for(lambda: len(_observations(client)) == 1)
+        routes["/api/v3/klines"] = (
+            200,
+            [
+                [base, "100.00", "101.00", "99.00", "100.00", "10.0",
+                 0, "1", "1", "1", "1", "0"],
+                [base + minute, "100.00", "101.50", "99.50", "100.50", "11.0",
+                 0, "1", "1", "1", "1", "0"],
+            ],
+        )
+        # An SSE listener is open BEFORE the gap+backfill happens.
+        manager = client.app.state.market_stream
+        listener_id, listener_queue = manager.add_listener()
+        seen_events: list[dict] = []
+        try:
+            stub.send_stream("btcusdt@kline_1m",
+                             kline(base + 3 * minute, "101.00", True))
+            # The backfilled rows must land in persistence with HISTORICAL
+            # provenance...
+            assert wait_for(lambda: any(
+                (r.payload or {}).get("transport") == "rest_backfill_after_gap"
+                for r in _observations(client)
+            ))
+            time.sleep(0.3)
+            # ...but NO backfill event may reach the listener: the only
+            # fanned-out event is the genuinely-streamed kline.
+            while True:
+                try:
+                    seen_events.append(listener_queue.get_nowait())
+                except Exception:
+                    break
+            transports = [e.get("transport") for e in seen_events]
+            assert "rest_backfill_after_gap" not in transports
+            assert all(e["type"] == "candle" for e in seen_events)
+            for event in seen_events:
+                assert event["transport"] == "websocket"
+        finally:
+            manager.remove_listener(listener_id)

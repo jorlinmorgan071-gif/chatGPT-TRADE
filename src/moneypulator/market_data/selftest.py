@@ -15,6 +15,7 @@ import sys
 from typing import Any
 
 from ..common import mask_url_credentials
+from ..config import Settings
 
 
 def _redacted_summary() -> dict[str, Any]:
@@ -40,6 +41,32 @@ def _redacted_summary() -> dict[str, Any]:
             settings.market_stream_base_url or "(provider default)"
         ),
     }
+
+
+def _oanda_preflight() -> str | None:
+    """Safe preflight for the OANDA practice provider: checks CREDENTIAL
+    PRESENCE ONLY and reports exactly which prerequisite is missing -
+    never a value, and never a fake connectivity claim."""
+    settings = Settings()
+    if settings.market_data_provider.strip().lower() != "oanda":
+        return None
+    missing: list[str] = []
+    if not settings.market_data_api_key:
+        missing.append("MONEYPULATOR_MARKET_DATA_API_KEY (practice token)")
+    if not settings.oanda_account_id:
+        missing.append("MONEYPULATOR_OANDA_ACCOUNT_ID (practice account)")
+    if missing:
+        return (
+            "oanda practice preflight: NOT READY - missing "
+            + "; ".join(missing)
+            + ". Live practice verification stays UNVERIFIED until all are "
+            "present AND a real practice request succeeds (never claimed here)."
+        )
+    return (
+        "oanda practice preflight: prerequisites present (values never "
+        "shown). Live verification still requires a successful real "
+        "practice request - run with --live."
+    )
 
 
 def _capability_section() -> dict[str, Any]:
@@ -105,6 +132,9 @@ def main(argv: list[str] | None = None) -> int:
     print("configuration (redacted):")
     for key, value in _redacted_summary().items():
         print(f"  {key}: {value}")
+    preflight = _oanda_preflight()
+    if preflight:
+        print(preflight)
     print("capability matrix:")
     for name, fields in _capability_section().items():
         print(f"  {name}:")

@@ -41,7 +41,19 @@ SIMULATED paper venue; the external broker registry ships empty).
 
 An asset-class label alone cannot judge fitness for a purpose, so every
 provider also declares quote semantics, surfaced in `market.health`
-(`capability`):
+(`capability`). Three PRICE CLASSES are distinguished across the
+platform and never conflated:
+
+- **executable bid/ask quotes** — a real two-sided book you could trade
+  against (Binance spot book; OANDA practice pricing);
+- **indicative prices** — a quote-like number that is NOT a tradable
+  book (e.g. an intraday indicative mid). None of the current providers
+  serves this class; if one ever does it must declare a distinct
+  `quote_type` and `executable_pricing: false`, and it is excluded from
+  paper execution exactly like reference rates;
+- **reference rates** — a single published number (Frankfurter's daily
+  ECB-blended middle rates): `single_rate_reference`, delayed quality,
+  `reference_rate: true` on every observation, bid==ask==rate.
 
 | | `binance` | `frankfurter` | `oanda` |
 |---|---|---|---|
@@ -105,9 +117,46 @@ last failover note. Candidates use their own documented default base URL
 |---|---|---|
 | Binance | `binance` | no (public data) |
 | Frankfurter | `frankfurter` | no |
+| OANDA | `oanda` | yes — practice token + practice accountID |
 
-`MONEYPULATOR_MARKET_DATA_BASE_URL` overrides the REST base for either
-(tests, mirrors). Any other provider name ⇒ honest `unavailable`.
+`MONEYPULATOR_MARKET_DATA_BASE_URL` overrides the REST base for any
+provider (tests, mirrors). Any other provider name ⇒ honest `unavailable`.
+
+## OANDA practice — operator checklist (credential setup)
+
+Setting up practice credentials SAFELY, outside source control (values
+never enter the repo, prompts, logs or reports):
+
+1. Create an OANDA **practice** account at oanda.com (the demo/fxTrade
+   Practice environment — never the live account).
+2. In the practice account portal, generate a **personal access token**
+   ("Manage API Access"); you will also need the practice **accountID**
+   (e.g. `101-004-…`).
+3. Configure the platform through environment/secret storage — a `.env`
+   file (untracked; verified by gitignore) or your secret manager:
+
+   ```
+   MONEYPULATOR_MARKET_DATA_PROVIDER=oanda
+   MONEYPULATOR_MARKET_DATA_API_KEY=<practice token>
+   MONEYPULATOR_OANDA_ACCOUNT_ID=<practice account id>
+   ```
+
+   The adapter REFUSES the live environment (`api-fxtrade.oanda.com`)
+   structurally; TLS is required; the token travels only in the
+   Authorization header and is redacted from every error and surface.
+4. Preflight WITHOUT exposing values:
+   `python -m moneypulator.market_data.selftest` — the OANDA preflight
+   reports exactly which prerequisite is missing (or that all are
+   present) and states that live verification still requires a
+   successful real request.
+5. Verify live (read-only): run the opt-in live suite
+   (`MONEYPULATOR_LIVE_TESTS=1` + the three variables above +
+   `python -m pytest tests/test_market_oanda_live.py -q`) or the
+   self-test's `--live` mode. Only a SUCCESSFUL real practice request
+   upgrades the provider's verification class — nothing else claims it.
+6. Rotate/revoke in the same portal; a revoked token yields honest 401s
+   from every authenticated call (redacted), and `market.health` shows
+   the degraded state.
 
 ## Streaming layer (Binance WebSocket — the only stream)
 
