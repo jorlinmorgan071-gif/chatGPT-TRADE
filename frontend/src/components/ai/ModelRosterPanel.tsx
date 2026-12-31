@@ -58,19 +58,23 @@ export function ModelRosterPanel() {
                     </span>
                   ) : null}
                   {m.free_tier ? (
-                    m.verified_free === false ? (
+                    // Stale is the more precise truth and is checked FIRST:
+                    // the platform (Lin 5c5b768) reports verified_free=false
+                    // for stale evidence too — a stale verification must not
+                    // render as "never verified".
+                    m.stale ? (
+                      <span
+                        className="chip chip-warn"
+                        title="The platform's free-tier verification evidence is older than its staleness window — it does not count as verified-free."
+                      >
+                        free · stale evidence
+                      </span>
+                    ) : m.verified_free === false ? (
                       <span
                         className="chip chip-faint"
                         title="In the free tier but the platform has no recorded verification evidence for it yet."
                       >
                         free · unverified
-                      </span>
-                    ) : m.stale ? (
-                      <span
-                        className="chip chip-warn"
-                        title="The platform's free-tier verification evidence is older than its staleness window."
-                      >
-                        free · stale evidence
                       </span>
                     ) : null
                   ) : (

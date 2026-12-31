@@ -17,6 +17,8 @@ Branch `agent/morgaen-experience` · Report date 2027-01-01 · Independently bui
 | Baseline gates (before editing) | frontend eslint ✓ / tsc ✓ / vitest 193/193 / vite build 111.71 kB gzip · backend ruff ✓ / mypy ✓ (101 files) / pytest exit 0 |
 | Environment repair before any gate | the sandbox was recycled between missions: Playwright Chromium and the /tmp peer worktrees were gone, and the user venv had lost the editable install of this repo. `npm run doctor` (added this mission, §3) caught all of it; repairs: `npx playwright install chromium`, worktrees re-added at the current tips, `uv pip install -e ".[dev]"`. **No test was altered to accommodate the environment.** |
 
+**Peers advanced again during final verification** (read-only re-inspection before handoff): Lin `99cf7e1 → 5c5b768` — his `b194859` tightens `verified_free` to require RECENT evidence (stale ⇒ `verified_free: false`); **re-bound here**: the roster chip order now checks `stale` FIRST, so stale evidence renders as “free · stale evidence”, never as “never verified” (regression-tested; his `_eligible` routing is unchanged — `free_tier ∧ operational ∧ circuit-closed` — so this branch's eligibility mirror still matches exactly). His other commits (integration manifest, harness, migration reconciliation) touch no contract this UI binds. Eurelia `494dad4 → 48607a0` — additive health `detail` field, paper-safety tests, her R7 quote-fan-out answer + doctor; no wire change for this client. Zhimski `6d2bc18 → e9d5d86` — contract revalidation against Lin's catalogue, `opened_at` alias for `dataset.csv` (the M05 R3c/R6 request — accepted on his side; this UI passes the platform's response through, no change needed), distinct unavailable tool states (this UI's probes key on `operational`, unaffected).
+
 **Peer contracts revalidated read-only this mission (exact files):**
 
 - **Lin `99cf7e1`** — `docs/contract-catalogue.md` (his canonical catalogue, v1.1), `src/moneypulator/ai/router.py` (`list_models` five-state governance + `_eligible` routing: free_tier AND provider operational AND circuit closed), `src/moneypulator/api/routes/ai.py`, `auth.py` (session semantics: sessions are minted FROM api keys and are independent credentials), `missions_alerts.py`, `scripts/integration_harness.py` (component-SHA manifest convention — adopted for this branch's E2E report).
@@ -149,8 +151,8 @@ Real-browser measurements (`node e2e/perf.mjs`, production build via `vite previ
 
 | Item | Value |
 |---|---|
-| Final commit | `33db6c8` (+ this report's commit) |
-| Commits this mission | `c04c28a` → `c8c36ab` → `41274b4` → `33db6c8` (→ report commit) |
+| Final commit | see `git rev-parse HEAD` — the last two commits are the stale-evidence re-bind (Lin `5c5b768` semantics) and this report |
+| Commits this mission | `c04c28a` → `c8c36ab` → `41274b4` → `33db6c8` → `868221c` (report) → stale-evidence re-bind |
 | Remote equality / clean tree | verified at push (below) |
 | Frontend gates on the final tree | eslint ✓ · tsc ✓ · vitest **201/201** (22 files) · vite build **112.52 kB gzip** |
 | Backend gates (tree untouched) | ruff ✓ · mypy ✓ (101 files) · pytest exit 0 |

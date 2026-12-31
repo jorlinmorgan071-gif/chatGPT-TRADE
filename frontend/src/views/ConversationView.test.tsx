@@ -482,6 +482,24 @@ describe("ConversationView multi-agent surface", () => {
     expect(screen.getByRole("button", { name: "✦ Ask AI" })).toBeDisabled();
   });
 
+  it("renders STALE evidence distinctly from never-verified (Lin 5c5b768 semantics)", async () => {
+    vi.mocked(aiApi.models).mockResolvedValue([
+      // Stale: verified once, but older than the platform's window —
+      // verified_free is FALSE under the tightened semantics; the chip
+      // must say "stale evidence", never "unverified".
+      freeModel({ model_id: "glm-stale", stale: true, verified_free: false, verified_at: "2026-01-01T00:00:00" }),
+      // Never verified: no evidence recorded at all.
+      freeModel({ model_id: "glm-new", stale: false, verified_free: false, verified_at: null }),
+      // Both blocked (unreachable) so the roster panel renders the chips.
+    ].map((m) => ({ ...m, governance_state: "unavailable" as const, provider_status: "unavailable" })));
+    renderWithProviders(<ConversationView />);
+    await waitFor(() => expect(screen.getAllByText("EURUSD research").length).toBeGreaterThan(0));
+    expect(screen.getByText("free · stale evidence")).toBeInTheDocument();
+    expect(screen.getByText("free · unverified")).toBeInTheDocument();
+    // Two distinct labels — never conflated.
+    expect(screen.getAllByText(/free · /).length).toBe(2);
+  });
+
   it("a v1.1 reachable free model enables the real flow even when others are degraded", async () => {
     vi.mocked(aiApi.models).mockResolvedValue([
       freeModel({
