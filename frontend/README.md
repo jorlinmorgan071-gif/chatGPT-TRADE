@@ -6,6 +6,11 @@ real platform API (`/api/v1`, see `docs/api-conventions.md` and
 `/openapi.json`). Every active control in this app performs a real API
 call; every unavailable capability is displayed as exactly that.
 
+**Mission 03** integrates the workstation with the real platform stack:
+Binance market data (through the platform's provider), Zhimski strategy
+research with separated evidence, Eurelia price alerts, and explicitly
+simulated paper accounts/missions.
+
 Stack: React 18 · TypeScript · Vite · Vitest + Testing Library. No UI
 framework — a hand-rolled design system (`src/styles/`) keeps the surface
 small and the aesthetic deliberate.
@@ -22,10 +27,15 @@ npm run build          # type-check (tsc) then production build to dist/
 npm run lint           # eslint on src
 npm run typecheck      # tsc --noEmit
 npm run test           # vitest run (unit/integration, jsdom)
-npm run e2e            # boots the REAL backend + dev server and drives the
-                       # full user path in chromium (needs `npx playwright
+npm run e2e            # boots the REAL backend + dev server + a local
+                       # deterministic Binance-shaped mirror and drives 29
+                       # steps through chromium (needs `npx playwright
                        # install chromium` once, and the backend installed:
-                       # pip install -e ".[dev]" from the repo root)
+                       # pip install -e ".[dev]" from the repo root). Market
+                       # data flows through the REAL provider code path via
+                       # MONEYPULATOR_MARKET_DATA_BASE_URL; live Binance
+                       # variants live in the backend suite behind
+                       # MONEYPULATOR_LIVE_TESTS=1.
 ```
 
 The dev proxy target defaults to `http://127.0.0.1:8000`; override with
@@ -36,16 +46,34 @@ The dev proxy target defaults to `http://127.0.0.1:8000`; override with
 ```
 src/
   api/        typed client: fetch wrapper (error envelope, Retry-After,
-              trace ids), endpoint functions, models mirroring the
-              platform's OpenAPI schemas
+              trace ids, request serialization), endpoint functions,
+              models mirroring the platform's real tool outputs
   state/      SessionProvider (auth lifecycle), notification polling,
               UI preferences (the only localStorage data)
-  views/      one view per destination (conversation, workspace, missions,
-              memory, notifications, system, settings, login)
-  components/ shared UI: mission result card, error banners, modal, chips
+  views/      one view per destination: conversation (notes / math /
+              strategy research), market (health, candles, quote, price
+              alerts), research (catalog -> strategy_research), paper
+              (SIMULATED accounts/missions/risk), missions (+ async jobs),
+              memory, notifications, system, settings, login
+  components/ candle chart (SVG, zoom/pan/crosshair), evidence card,
+              research result card, risk calculator, chart intake,
+              error banners, modal, chips
   styles/     design tokens (dark-first + light), base primitives, shell
-e2e/          smoke.mjs — end-to-end path against the real platform
+e2e/          smoke.mjs — 29-step end-to-end path against the real
+              platform + local Binance-shaped mirror
 ```
+
+### Request serialization (platform accommodation)
+
+The platform's SQLite persistence is single-writer and its API commits
+request transactions at dependency teardown — after the response phase.
+Two concurrent writing requests can therefore deadlock the server (one
+holds the write lock across its response awaits while the other
+busy-waits for the lock inside the event loop; reproduced and
+root-caused with py-spy during Mission 03). Until the server-side fix
+lands, this client issues at most one request at a time (FIFO, with a
+15-second stall release). The full evidence and proposed backend fixes
+are in the Mission 03 engineering report.
 
 ### Authentication model (honest by design)
 
@@ -94,30 +122,45 @@ so the UI never fabricates an assistant reply. Instead:
 |---|---|
 | API-key → session sign-in, whoami, sign-out, session revocation | implemented and tested |
 | Conversation create/list/open, message persistence, history restore | implemented and tested |
-| Research missions (run, render, persist, mission history/detail) | implemented and tested |
+| Math research missions (`research_question`) | implemented and tested |
+| Strategy research missions (`strategy_research`): catalog, candles fetch, evidence card, backtest, levels | implemented and tested (unit + real-backend E2E) |
+| Market provider health (provider, state, circuit breaker, clock drift) | implemented and tested — honestly labelled REST polling, never a stream |
+| Candle chart from real `market.candles` (zoom/pan/crosshair, forming-candle marker) | implemented and tested |
+| Bid/ask/mid/spread from real `market.quote` | implemented and tested |
+| Price alert rules (create/list/evaluate) | implemented and tested — exactly the operations the backend exposes; disable/delete absent because the platform does not offer them |
+| Paper accounts (create/list) | implemented and tested — SIMULATED labels everywhere |
+| Paper missions (create paused / resume / pause / tick / cancel) | implemented and tested against the real state machine, including the honest engine-not-registered and no-broker gating |
+| Risk limits display | implemented and tested |
+| Async mission jobs list | implemented (worker must run for execution; displayed truthfully) |
 | Memory search/create/correct/delete/export | implemented and tested |
-| Risk calculator via `math.evaluate` | implemented and tested |
-| Market quote/candles UI | implemented; tools honestly `unconfigured` server-side until the market-data mission lands |
-| Notifications list + mark-read | implemented and tested (polling) |
+| Notifications list + mark-read (incl. alert-trigger fan-out) | implemented and tested (polling) |
 | System view (readiness, agents, tools) | implemented and tested |
 | Sessions/API-key management in settings | implemented and tested |
-| Chart screenshot analysis | interface only — local validation + preview; backend analysis endpoint does not exist |
-| Conversational LLM replies | **not implemented** (platform has none) — shown as not connected |
+| Risk calculator via `math.evaluate` | implemented and tested |
+| Order submission (paper or real) | **not available**: the platform ships no demo broker driver (`BROKER_ADAPTERS` is empty) and real-money trading is forbidden — no order controls exist in this app |
+| Chart screenshot analysis | interface only — local validation + preview; no backend analysis endpoint exists |
+| Conversational LLM replies | **not implemented** (platform has none) — stated plainly |
 | Google OIDC | **not implemented** (reserved in platform schema) — no fake button |
-| Watchlists, alerts, demo/real trading | **not implemented** — no backend APIs; kept out of active navigation except honest unavailability panels |
+| Live market streaming | **does not exist** — the platform polls REST; every surface says so |
 | Cross-device sync | conversations/memories/missions are account-sourced via the API; UI preferences are local-only and labelled as such |
 
 ## Testing
 
-- 48 unit/integration tests (Vitest + Testing Library) cover the API
-  client's envelope handling, session lifecycle, conversation lifecycle
-  incl. mission runs and failure paths, memory CRUD with confirmations,
-  workspace honest states, navigation routing and keyboard accessibility
-  (focus, Enter activation), and API-failure rendering.
-- Responsive layout is CSS-driven; the e2e smoke additionally drives the
-  built app in real chromium and exercises the full login → conversation →
-  mission → reload → sign-out path against a real backend with real
-  migrations.
+- 92 unit/integration tests (Vitest + Testing Library) cover the API
+  client (envelope handling, request serialization), session lifecycle,
+  conversation lifecycle incl. math and strategy mission runs and failure
+  paths, chart geometry math, candle-chart interaction, evidence-card
+  honesty (including the verbatim no-probability note), market/research/
+  paper views, memory CRUD with confirmations, navigation routing and
+  keyboard accessibility, and API-failure rendering.
+- The E2E smoke drives the real app in real chromium against the real
+  backend (real migrations, real tools/workflows) with market data
+  through the real provider code path backed by a local deterministic
+  Binance-shaped mirror: 29 steps across login, conversation, market,
+  alerts, research, paper lifecycle, notifications, mobile-responsive
+  layout, reload persistence and sign-out. Live-Binance variants of the
+  platform tests exist behind `MONEYPULATOR_LIVE_TESTS=1` (not runnable
+  from this sandbox: its shared IP is currently banned by Binance).
 - Accessibility: semantic landmarks, focus-visible styles, keyboard
   operation, Escape-to-close modals with focus moved to the first form
   field (never a button), `prefers-reduced-motion` + in-app override,
