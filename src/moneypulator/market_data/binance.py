@@ -47,7 +47,11 @@ class BinanceProvider(MarketDataProvider):
     requires_api_key = False
     supports_quotes = True
     supports_candles = True
-    # REST polling only; never advertised as a stream.
+    # THIS ADAPTER is REST polling (never advertised as a stream). The
+    # platform's genuine stream layer for binance is the separate
+    # BinanceStreamManager (WebSocket; see market_data/streaming.py) —
+    # surfaced via capability.stream_layer, so the adapter stays honest
+    # while the stream layer is claimed exactly where it exists.
     supports_streaming = False
     supported_timeframes = frozenset(Timeframe)
     max_quote_age_seconds = 30.0
