@@ -17,6 +17,7 @@ import base64
 import contextlib
 import hashlib
 import json
+import queue
 import socket
 import threading
 import time
@@ -1040,3 +1041,60 @@ class TestRateLimitedBackfill:
         assert status["sequence_gaps"] == 1
         # The streamed candles persisted; the gap was NOT fabricated.
         assert len(_observations(client)) == 2
+
+
+class TestSubscriptionModel:
+    """Conclusive R7 answer (MORGÆN, Mission 07): quote (bookTicker)
+    events do NOT fan out on timeframe-subscribed streams — the socket
+    subscribes to exactly one stream. Locked at the protocol level."""
+
+    def test_quote_events_do_not_fan_out_on_timeframe_streams(self, stream_app):
+        client, stub, _rest = stream_app
+
+        # 1. The endpoint subscribes with timeframe=1m.
+        invoke_ok(client, "stream-admin", "market.stream.subscribe",
+                   {"instrument": "BTCUSDT", "timeframe": "1m"})
+        assert wait_for(lambda: len(stub.handshakes) == 1)
+        # Protocol evidence: the socket URL requests ONLY kline_1m.
+        assert "btcusdt@kline_1m" in stub.handshakes[0]
+        assert "bookTicker" not in stub.handshakes[0]
+
+        # 2. A bookTicker frame arriving on the socket is NOT routed to
+        # listeners (no subscription state exists for it); a kline frame
+        # IS routed.
+        manager = client.app.state.market_stream
+        listener_id, listener_queue = manager.add_listener()
+        try:
+            event_ms = now_ms() - 500
+            stub.send_stream("btcusdt@bookTicker",
+                             book_ticker(1, "100.10", "100.20", event_ms))
+            time.sleep(0.3)
+            with contextlib.suppress(queue.Empty):
+                unexpected = listener_queue.get_nowait()
+                raise AssertionError(
+                    f"quote event fanned out on a timeframe stream: {unexpected}"
+                )
+            minute = 60_000
+            base = (now_ms() // minute) * minute - 10 * minute
+            stub.send_stream("btcusdt@kline_1m", kline(base, "100.00", True))
+            received = wait_for(lambda: _drain_one(listener_queue))
+            assert received is not None
+            assert received["type"] == "candle"
+        finally:
+            manager.remove_listener(listener_id)
+
+    def test_quote_stream_subscribes_bookTicker_only(self, stream_app):
+        client, stub, _rest = stream_app
+        invoke_ok(client, "stream-admin", "market.stream.subscribe",
+                   {"instrument": "BTCUSDT"})
+        assert wait_for(lambda: len(stub.handshakes) == 1)
+        # No timeframe => bookTicker only; no kline stream is requested.
+        assert "btcusdt@bookTicker" in stub.handshakes[0]
+        assert "kline" not in stub.handshakes[0]
+
+
+def _drain_one(listener_queue) -> dict | None:
+    try:
+        return listener_queue.get_nowait()
+    except queue.Empty:
+        return None

@@ -23,6 +23,18 @@ pytest -k isolation         # keyword selection
 
 Requirements: `pip install -e ".[dev]"`. Python 3.12.
 
+Environment bootstrap/verify (actionable, never alters tests to fit a
+broken environment):
+
+```bash
+.venv/bin/python -m moneypulator.market_data.doctor
+```
+
+Checks the editable install, gate tools (ruff/mypy/pytest on PATH),
+suite collectability, alembic, and the optional PostgreSQL (`pgserver`
++ `psycopg`) / live-test markers — printing the exact repair command
+for each missing piece. Exit 0 = default gates runnable.
+
 ## Coverage map
 
 | File | Verifies |

@@ -144,6 +144,22 @@ capability matrix (quote semantics, executable pricing, intraday,
 streaming per provider) and — with `--live` — one honest connectivity
 attempt per surface. Exit code 0/1.
 
+### Environment doctor (bootstrap/verify)
+
+```bash
+.venv/bin/python -m moneypulator.market_data.doctor
+```
+
+Checks everything the CLI gates need (editable install, ruff/mypy/
+pytest on PATH, suite collectability, alembic) plus the optional
+PostgreSQL (`pgserver` + `psycopg`) and live-test markers, printing the
+EXACT repair command for anything missing — a missing tool is an
+environment failure to repair, never a reason to alter tests. Exit 0 =
+environment complete for the default gates; exit 1 = repairs required
+(each printed with its fix). If ruff/mypy show MISSING, activate the
+project venv first (`source .venv/bin/activate`) or invoke them via
+`.venv/bin/<tool>`.
+
 ### Market + stream health dashboard (Mission 05/06)
 
 `market.health` is one honest view of BOTH layers:

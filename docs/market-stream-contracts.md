@@ -86,6 +86,49 @@ key closes the stream (client should re-authenticate then reconnect).
 Duplicate events: per-stream update ids are deduplicated server-side
 (late/duplicate `u` dropped before fan-out).
 
+### 3.1 Subscription model — the supported event types per stream
+**(conclusive answer to MORGÆN R7, Mission 07)**
+
+The upstream subscription is EXACTLY ONE Binance stream per
+subscription, chosen by the `timeframe` parameter:
+
+- **`timeframe` omitted ⇒ `bookTicker` stream ⇒ QUOTE events only.**
+  No candle events are produced on this stream (bookTicker carries no
+  OHLCV data).
+- **`timeframe` given ⇒ `kline_{tf}` stream ⇒ CANDLE events only.**
+  No quote events are produced on this stream: the socket is not
+  subscribed to bookTicker, so no top-of-book data exists to fan out.
+  Protocol-level deterministic evidence: subscribing with
+  `timeframe=1m` produces a handshake of exactly
+  `/stream?streams=btcusdt@kline_1m` (no bookTicker in the URL), and a
+  bookTicker frame pushed onto the socket is NOT routed to listeners
+  while a kline frame IS — locked by the test
+  `TestSubscriptionModel.test_quote_events_do_not_fan_out_on_timeframe_streams`
+  in `tests/test_market_streaming.py`.
+
+A client wanting both quote ticks AND candle updates for one
+instrument must open TWO SSE connections (one with `timeframe`, one
+without), subject to the per-user cap of 5 concurrent streams. Quote
+and candle events are never combined under ambiguous semantics: every
+event carries an explicit `type` discriminator. (The UI must not imply
+quote streaming on a timeframe-subscribed stream — MORGÆN's panel
+already renders quotes only when present and claims nothing else,
+which is exactly right.)
+
+### 3.2 Event field definitions (unambiguous, closed)
+
+Every event defines: `type` (`quote` | `candle` | `subscribed`),
+`instrument`, `provider` (always `"binance"` — the only stream source),
+`timestamp`/`opened_at` (naive-UTC ISO), `transport`
+(`"websocket"`), `schema_version` (2), `quality` (`live` while
+developing/`historical` once complete for candles; `live` for quotes),
+`gap` (sequence discontinuity preceding this event), and for quotes:
+`update_id` (Binance's `u` sequence), `stale` + `age_seconds`
+(server-computed staleness). Backfilled candles (REST gap recovery)
+are persisted with `transport: "rest_backfill_after_gap"` provenance
+and are HISTORICAL data — they are never presented as live stream
+ticks (see §6).
+
 Tools: `market.stream.subscribe` /
 `market.stream.unsubscribe` (reference-counted) / `market.stream.status`
 (counters: messages, gaps, backfills, reconnects, queue +
@@ -137,3 +180,20 @@ incomplete-candle data are rejected where relevant. Paper fills are
 always `paper_simulated_fill` (never broker fills) and carry the full
 audit trail (observation provenance, reference price, decision time,
 assumptions, snap markers).
+
+## 7. Stream source clarity (provider feed vs recovered data)
+
+Two kinds of data leave the stream layer, and they are never conflated:
+
+- **Provider feed (live)**: events carrying `transport: "websocket"`
+  and `quality: "live"` — genuine WebSocket frames off the open socket.
+- **Recovered data (historical)**: candles REST-backfilled after a
+  detected kline gap are persisted with
+  `transport: "rest_backfill_after_gap"` and `quality: "historical"`
+  — they are observation rows for analysis/execution reference, and are
+  NEVER re-fanned out as stream events (the SSE stream only carries
+  frames the socket actually received). No replay/stream events are
+  produced from persisted observations anywhere in the platform.
+
+`quality`, `gap`, `stale`, `age_seconds` and the quote `update_id`
+sequence semantics are defined in §3.2 and preserved end-to-end.
