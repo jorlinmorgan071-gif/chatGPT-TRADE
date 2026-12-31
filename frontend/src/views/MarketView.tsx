@@ -113,6 +113,19 @@ export function MarketView() {
     if (active) void loadQuote(symbol);
   }, [active, symbol, loadQuote]);
 
+  // REST polling (labelled everywhere as polling, never a stream): after a
+  // provider failure the SAME poll retries — a transient outage (or the
+  // platform's circuit-breaker cooldown) must not leave the chart broken
+  // until the user changes instruments.
+  useEffect(() => {
+    if (!active || !visible) return;
+    const id = setInterval(() => {
+      void loadCandles(symbol, timeframe);
+      void loadQuote(symbol);
+    }, POLL_MS);
+    return () => clearInterval(id);
+  }, [active, visible, symbol, timeframe, loadCandles, loadQuote]);
+
   const providerUnconfigured =
     health?.status === "unconfigured" || health?.status === "unavailable";
 

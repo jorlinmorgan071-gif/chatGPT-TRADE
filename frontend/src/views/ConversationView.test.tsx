@@ -108,6 +108,7 @@ const agentTurnFixture = () => ({
       error_message: null,
       model_id: "glm-4.7",
       provider: "zai_cli",
+      evidence: null,
     },
     {
       role_id: "market_news",
@@ -118,12 +119,14 @@ const agentTurnFixture = () => ({
       error_message: null,
       model_id: "glm-4.7",
       provider: "zai_cli",
+      evidence: null,
     },
   ],
   disagreement: [],
   partial_failures: [],
   trace_ids: ["trc_ai_1"],
   assistant_message_id: "msg_ai",
+  risk_veto: null,
 });
 
 const convoA = conversationFixture("cnv_a", "EURUSD research");
@@ -888,6 +891,84 @@ describe("ConversationView conversational AI (real agent turns)", () => {
     expect(screen.getByText(/no persisted observations for BTCUSDT\/1h/i)).toBeInTheDocument();
     expect(screen.getByText(/Persistence boundary/i)).toBeInTheDocument();
     expect(screen.getByText(/Verbatim OCR excerpt/i)).toBeInTheDocument();
+  });
+
+  it("renders a risk-guardian veto prominently when the platform reports one", async () => {
+    const turn = {
+      ...agentTurnFixture(),
+      risk_veto: "Proposed 2x BTCUSDT long exceeds the 1% risk limit per trade.",
+    };
+    renderWithProviders(<ConversationView />);
+    await waitFor(() => expect(screen.getAllByText("EURUSD research").length).toBeGreaterThan(0));
+    await userEvent.click(screen.getByRole("button", { name: "✦ Ask AI" }));
+    await userEvent.type(screen.getByLabelText("Message"), "should I double my position?");
+    vi.mocked(aiApi.agentTurn).mockResolvedValue(turn);
+    vi.mocked(conversations.listMessages).mockResolvedValue({
+      items: [
+        messageFixture("msg_v1", "cnv_a", "user", "should I double my position?"),
+        messageFixture(turn.assistant_message_id, "cnv_a", "assistant", turn.response, {
+          roles_used: turn.roles_used,
+          planner_reasoning: turn.planner_reasoning,
+          disagreement: [],
+          partial_failures: [],
+          trace_ids: turn.trace_ids,
+          risk_veto: turn.risk_veto,
+        }),
+      ],
+      limit: 200,
+      offset: 0,
+    });
+    await userEvent.click(screen.getByRole("button", { name: "Ask AI" }));
+    await waitFor(() => expect(screen.getByRole("alert")).toBeInTheDocument());
+    expect(screen.getByText("Risk guardian veto")).toBeInTheDocument();
+    expect(screen.getByText(/exceeds the 1% risk limit/i)).toBeInTheDocument();
+    expect(screen.getByText(/No order was created/i)).toBeInTheDocument();
+  });
+
+  it("shows typed specialist evidence with the platform's quality label", async () => {
+    const turn = {
+      ...agentTurnFixture(),
+      specialists: [
+        {
+          ...agentTurnFixture().specialists[0],
+          evidence: {
+            observed: ["120 closed candles loaded via market.candles"],
+            calculations: ["risk per unit = 0.01 * equity"],
+            interpretations: ["trend is established on the 1h window"],
+            hypotheses: [],
+            missing_inputs: ["current account equity"],
+            tool_references: ["market.candles", "math.evaluate"],
+            quality: "tool-backed",
+          },
+        },
+      ],
+    };
+    renderWithProviders(<ConversationView />);
+    await waitFor(() => expect(screen.getAllByText("EURUSD research").length).toBeGreaterThan(0));
+    await userEvent.click(screen.getByRole("button", { name: "✦ Ask AI" }));
+    await userEvent.type(screen.getByLabelText("Message"), "analyse the trend");
+    vi.mocked(aiApi.agentTurn).mockResolvedValue(turn);
+    vi.mocked(conversations.listMessages).mockResolvedValue({
+      items: [
+        messageFixture("msg_e1", "cnv_a", "user", "analyse the trend"),
+        messageFixture(turn.assistant_message_id, "cnv_a", "assistant", turn.response, {
+          roles_used: turn.roles_used,
+          planner_reasoning: turn.planner_reasoning,
+          disagreement: [],
+          partial_failures: [],
+          trace_ids: turn.trace_ids,
+        }),
+      ],
+      limit: 200,
+      offset: 0,
+    });
+    await userEvent.click(screen.getByRole("button", { name: "Ask AI" }));
+    await waitFor(() => screen.getByRole("button", { name: /Show agent activity/i }));
+    await userEvent.click(screen.getByRole("button", { name: /Show agent activity/i }));
+    expect(screen.getByText(/Typed evidence · quality: tool-backed/i)).toBeInTheDocument();
+    expect(screen.getByText(/observed: 120 closed candles loaded/i)).toBeInTheDocument();
+    expect(screen.getByText(/calculated: risk per unit/i)).toBeInTheDocument();
+    expect(screen.getByText(/missing: current account equity/i)).toBeInTheDocument();
   });
 
   it("stop waiting aborts the turn, refreshes the thread and keeps the draft for retry", async () => {

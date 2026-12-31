@@ -193,6 +193,7 @@ describe("DocumentsPanel", () => {
       partial_failures: [],
       trace_ids: ["trc_doc1"],
       assistant_message_id: "msg_doc1",
+      risk_veto: null,
     });
 
     renderWithProviders(<DocumentsPanel />);

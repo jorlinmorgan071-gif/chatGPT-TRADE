@@ -140,6 +140,9 @@ export interface ImageAnalysis {
   visual_analysis: string | null;
   vision_model: string | null;
   uncertainty_note: string;
+  /** Platform-provided external-routing disclosure (Lin 7a33d94): states
+   *  plainly whether the image content left local processing, and where. */
+  routing_disclosure: string;
   file_id: string;
   file_name: string;
 }

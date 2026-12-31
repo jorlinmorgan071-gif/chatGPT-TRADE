@@ -30,6 +30,25 @@ export default defineConfig({
       "/health": { target: apiTarget, changeOrigin: true },
     },
   },
+  // `vite preview` (production build) needs the same proxy as the dev
+  // server — used by e2e/perf.mjs to measure the production bundle against
+  // the real platform.
+  preview: {
+    port: 4173,
+    strictPort: true,
+    proxy: {
+      "/api": {
+        target: apiTarget,
+        changeOrigin: true,
+        configure: (proxy) => {
+          proxy.on("proxyReq", (proxyReq) => {
+            proxyReq.setHeader("Accept-Encoding", "identity");
+          });
+        },
+      },
+      "/health": { target: apiTarget, changeOrigin: true },
+    },
+  },
   test: {
     environment: "jsdom",
     globals: true,

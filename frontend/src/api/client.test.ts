@@ -99,14 +99,9 @@ describe("apiFetch", () => {
   });
 });
 
-describe("request concurrency (Mission 05: the FIFO accommodation is removed)", () => {
-  it("runs requests concurrently — the server now handles parallel writes", async () => {
+describe("request concurrency (Mission 05: reads parallel, writes serialized)", () => {
+  it("runs READS concurrently — no blanket FIFO", async () => {
     setTokenProvider(() => null);
-    // The FIFO existed because two concurrent writes deadlocked the
-    // platform (Mission 03). Lin fixed the server (commit 54941ce;
-    // verified 2026-12-31: tests/test_concurrency.py passes and a live
-    // 12-write burst completes in 0.07 s) — so the client must NOT
-    // serialize anymore.
     let active = 0;
     let maxConcurrent = 0;
     const fetchMock = vi.fn().mockImplementation(async () => {
@@ -121,6 +116,31 @@ describe("request concurrency (Mission 05: the FIFO accommodation is removed)", 
     const results = await Promise.all([apiFetch("/a"), apiFetch("/b"), apiFetch("/c")]);
     expect(results).toEqual([{ ok: true }, { ok: true }, { ok: true }]);
     expect(maxConcurrent).toBeGreaterThan(1); // genuinely parallel
+    expect(fetchMock).toHaveBeenCalledTimes(3);
+  });
+
+  it("serializes WRITES — this branch's platform checkpoint still locks SQLite on concurrent writes (reproduced 2026-12-31)", async () => {
+    setTokenProvider(() => null);
+    const order: string[] = [];
+    let active = 0;
+    let maxConcurrent = 0;
+    const fetchMock = vi.fn().mockImplementation(async (_url: string, init: RequestInit) => {
+      active += 1;
+      maxConcurrent = Math.max(maxConcurrent, active);
+      await new Promise((r) => setTimeout(r, 10));
+      active -= 1;
+      order.push(String(init.method ?? "GET"));
+      return new Response(JSON.stringify({ ok: true }), { status: 200 });
+    });
+    vi.stubGlobal("fetch", fetchMock);
+
+    await Promise.all([
+      apiFetch("/w1", { method: "POST", body: {} }),
+      apiFetch("/w2", { method: "POST", body: {} }),
+      apiFetch("/w3", { method: "DELETE" }),
+    ]);
+    expect(maxConcurrent).toBe(1); // writes never overlap
+    expect(order).toEqual(["POST", "POST", "DELETE"]);
     expect(fetchMock).toHaveBeenCalledTimes(3);
   });
 

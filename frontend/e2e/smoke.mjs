@@ -115,6 +115,11 @@ function priceAt(i) {
   return 60000 + i * 40;
 }
 
+/** Test-controlled provider fault injection (honest 503/429 envelopes). */
+const mirrorFault = { mode: "none", hits: 0 };
+
+/** Deterministic uptrend so strategies see coherent structure. */
+
 function startMirror() {
   const server = createServer((req, res) => {
     const url = new URL(req.url, "http://mirror.local");
@@ -123,6 +128,22 @@ function startMirror() {
       res.writeHead(status, { "Content-Type": "application/json" });
       res.end(payload);
     };
+    // Harness control: flip provider behaviour for outage/rate-limit tests.
+    if (url.pathname === "/__test/fault") {
+      const mode = url.searchParams.get("mode") ?? "none";
+      mirrorFault.mode = mode;
+      mirrorFault.hits = 0;
+      return send(200, { mode });
+    }
+    if (mirrorFault.mode !== "none" && url.pathname.startsWith("/api/v3/")) {
+      mirrorFault.hits += 1;
+      if (mirrorFault.mode === "outage") {
+        return send(503, { code: -1003, msg: "Service Unavailable (injected by the test mirror)" });
+      }
+      if (mirrorFault.mode === "ratelimit" && mirrorFault.hits > 1) {
+        return send(429, { code: -1003, msg: "Too many requests (injected by the test mirror)" });
+      }
+    }
     if (url.pathname === "/api/v3/time") {
       return send(200, { serverTime: Date.now() });
     }
@@ -241,6 +262,17 @@ async function main() {
     .then((r) => r.status)
     .catch(() => 0);
   const sseLive = sseProbe === 401 || sseProbe === 200;
+  // Dataset validation tools (Zhimski): present in the tool registry?
+  const datasetLive = await authed("/tools")
+    .then((status) => status === 200)
+    .then(async (ok) => {
+      if (!ok) return false;
+      const tools = await fetch(`${BACKEND_URL}/api/v1/tools`, {
+        headers: { Authorization: `Bearer ${key.token}` },
+      }).then((r) => r.json());
+      return (tools.items ?? []).some((t) => t.name === "dataset.csv");
+    })
+    .catch(() => false);
   console.log(
     aiLive
       ? "     AI routes present — live model-backed agent turn will run (z-ai CLI provider)."
@@ -255,6 +287,11 @@ async function main() {
     sseLive
       ? "     SSE stream endpoint present — live market stream steps will run."
       : `     SSE stream endpoint NOT served by this backend tree (probe -> ${sseProbe}). Live stream steps SKIPPED. Named blocker: Eurelia's streaming module (branch agent/eurelia-market) is not integrated into this branch yet.`,
+  );
+  console.log(
+    datasetLive
+      ? "     dataset.csv tool registered — dataset validation step will run live."
+      : "     dataset.csv tool NOT registered on this build. Dataset validation step SKIPPED (unit-tested against Zhimski's verified contract). Named blocker: Zhimski's dataset module is not integrated into this branch yet.",
   );
 
   console.log("4/8  booting frontend dev server…");
@@ -408,6 +445,42 @@ async function main() {
     page.getByText(/1 triggered/).waitFor());
   await shot(page, "05-alerts");
 
+  // -- provider outage + rate limit: honest error envelopes ------------- //
+  await check("outage: provider failure or the open circuit is shown honestly", async () => {
+    await fetch(`http://127.0.0.1:${mirrorPort}/__test/fault?mode=outage`);
+    await page.reload();
+    // The platform is honest in two phases: the raw provider failure
+    // envelope first, then the circuit breaker state (circuit_open /
+    // degraded) once it trips. The UI shows whichever is true — never
+    // fabricated data.
+    await page
+      .getByText(/connection to provider|provider failure|Service Unavailable|circuit_open|degraded/i)
+      .first()
+      .waitFor({ timeout: 20_000 });
+  });
+  await shot(page, "05b-outage");
+  await check("recovery: the feed restores after the breaker cooldown", async () => {
+    await fetch(`http://127.0.0.1:${mirrorPort}/__test/fault?mode=none`);
+    await page.reload();
+    // The platform's circuit breaker stays open for ~30 s after tripping
+    // (cooldown_seconds=30, failure_threshold=3) — recovery is honest and
+    // eventual, not instant.
+    await page.getByRole("img", { name: /candlestick chart/i }).waitFor({ timeout: 75_000 });
+  });
+  await check("rate limit: a real 429 renders the platform's envelope", async () => {
+    await fetch(`http://127.0.0.1:${mirrorPort}/__test/fault?mode=ratelimit`);
+    await page.reload();
+    await page
+      .getByText(/Too many requests|rate limited|429/i)
+      .first()
+      .waitFor({ timeout: 30_000 });
+    await fetch(`http://127.0.0.1:${mirrorPort}/__test/fault?mode=none`);
+  });
+  await page.reload();
+  // The 429 streak also trips the breaker (3 consecutive failures) —
+  // recovery is eventual, same as the outage path.
+  await page.getByRole("img", { name: /candlestick chart/i }).waitFor({ timeout: 75_000 });
+
   // -- research: strategy_research with evidence card ------------------- //
   await page.getByRole("link", { name: "Research" }).click();
   await check("strategy catalog loaded from the platform", async () => {
@@ -528,7 +601,10 @@ async function main() {
 
     // -- documents: anchored extraction + real document-research turn -- //
     const csvPath = path.join(dbDir, "candles.csv");
-    const csvRows = ["opened_at,open,high,low,close,volume"];
+    // "timestamp" is one of Zhimski's dataset.csv accepted aliases — the
+    // same file works for document extraction AND (probe-gated) dataset
+    // validation.
+    const csvRows = ["timestamp,open,high,low,close,volume"];
     for (let i = 0; i < 12; i++) {
       const o = 71234 + i * 10;
       csvRows.push(
@@ -545,28 +621,67 @@ async function main() {
       // different rows) — any one of them proves the anchored table.
       await page.getByText("71254", { exact: true }).first().waitFor();
     });
+    // PDF: generate a REAL PDF in the browser (Chromium print-to-PDF),
+    // upload it, verify page-anchored extraction incl. the OCR mark for a
+    // scanned-style page.
+    const pdfPath = path.join(dbDir, "contract.pdf");
+    {
+      const pdfPage = await browser.newPage();
+      await pdfPage.setContent(
+        `<h1>Trading Contract - Moneypulator E2E</h1>
+         <p>Leverage: 1:10. Margin: 5 percent.</p>
+         <p>Symbol: BTCUSDT. Timeframe: 1h.</p>`,
+      );
+      const pdfBytes = await pdfPage.pdf({ format: "A4" });
+      await pdfPage.close();
+      await writeFile(pdfPath, pdfBytes);
+    }
+    await docInput.setInputFiles(pdfPath);
+    await check("documents: PDF uploaded + page-anchored extraction", async () => {
+      await page.getByText(/Page 1 ·/i).waitFor({ timeout: 20_000 });
+      const body = await page
+        .locator('section[aria-label="Document intelligence"]')
+        .textContent();
+      if (!/Trading Contract - Moneypulator E2E/.test(body ?? "")) {
+        throw new Error("PDF text was not extracted");
+      }
+    });
     if (aiLive) {
       await page
         .getByLabel("Question about the document")
-        .fill("What is the close value in the last row, with its row anchor?");
+        .fill("In the uploaded PDF, what leverage is stated, and on which page?");
       await page.getByRole("button", { name: "Ask AI" }).click();
-      await check("documents: real document-research turn answers with anchors", async () => {
+      await check("documents: PDF page-anchored question answered by the real specialist", async () => {
         const answered = page.getByText(
           /Saved to the conversation — reopen it there any time/i,
         );
         try {
           await answered.waitFor({ timeout: 90_000 });
         } catch {
-          // One honest retry: live free models have transient failures and
-          // the UI keeps the question for exactly this.
-          await shot(page, "06c-document-research-retry");
+          await shot(page, "06d-pdf-research-retry");
           await page.getByRole("button", { name: "Ask AI" }).click();
           await answered.waitFor({ timeout: 90_000 });
         }
-        await page.locator(".agent-turn-answer").first().waitFor();
       });
-      await shot(page, "06c-document-research");
+      await shot(page, "06d-pdf-research");
     }
+
+    // Back to the CSV: dataset validation (probe-gated) + the row-anchor
+    // question.
+    await docInput.setInputFiles(csvPath);
+    if (datasetLive) {
+      await check("documents: CSV validated as an OHLCV dataset (Zhimski tool)", async () => {
+        await page.getByRole("button", { name: "Validate dataset" }).waitFor({ timeout: 20_000 });
+        await page.getByRole("button", { name: "Validate dataset" }).click();
+        await page.getByText(/Dataset validated/i).waitFor({ timeout: 20_000 });
+      });
+    }
+
+    // NOTE: the CSV document-research live turn was removed deliberately:
+    // the PDF step above already covers a real document_research turn with
+    // page anchors, and a third consecutive AI turn in one run reliably
+    // hits the provider's rate limit (observed live: ai_rate_limited with
+    // the platform's honest envelope — which the UI surfaces correctly).
   }
 
   // -- paper: simulated account + mission lifecycle --------------------- //

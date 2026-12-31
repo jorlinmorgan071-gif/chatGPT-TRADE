@@ -227,8 +227,10 @@ concurrently; a unit test pins that behaviour.
 
 ## Testing
 
-- 134 unit/integration tests (Vitest + Testing Library) cover the API
-  client (envelope handling, request serialization), session lifecycle,
+- 175 unit/integration tests (Vitest + Testing Library) cover the API
+  client (envelope handling, read-concurrency + write-serialization
+  policy), the SSE stream client (framing, heartbeat/upstream state,
+  reconnect backoff, staleness, 404/429), session lifecycle,
   conversation lifecycle incl. math, strategy and background-job runs
   and failure paths, chart geometry math (incl. pinch factor and price
   round-trip), candle-chart interaction (keyboard, drawings, provenance),
@@ -237,16 +239,33 @@ concurrently; a unit test pins that behaviour.
   honest unavailable states, WCAG contrast verification for both themes,
   navigation routing and keyboard accessibility, and API-failure
   rendering.
-- The E2E smoke drives the real app in real chromium against the real
-  backend (real migrations, real tools/workflows) with market data
-  through the real provider code path backed by a local deterministic
-  Binance-shaped mirror: 34 steps across login, conversation, market,
-  alerts, research, paper lifecycle, notifications, chart drawing +
-  keyboard operation, 390×844 and 360×640 viewports, reduced-motion
-  emulation, reload persistence and sign-out. Live-Binance variants of
-  the platform tests exist behind `MONEYPULATOR_LIVE_TESTS=1` (not
-  runnable from this sandbox: its shared IP is currently banned by
-  Binance).
+- The E2E smoke (`e2e/smoke.mjs`) drives the real app in real chromium
+  against the real backend (real migrations, real tools/workflows) with
+  market data through the real provider code path backed by a local
+  deterministic Binance-shaped mirror: **48 steps** across login,
+  conversation (math + a real model-backed AI turn when the build serves
+  the AI stack), market (incl. provider-outage → circuit-breaker →
+  recovery and a real 429 envelope via the fault-injecting mirror, and
+  the live SSE stream when the build serves it), alerts, research
+  (strategy evidence + the chart-screenshot and document workflows:
+  browser-generated PDF with page-anchored AI question, CSV extraction,
+  probe-gated dataset validation), paper lifecycle, notifications,
+  chart drawing + keyboard operation, mobile audits (360×640, 390×844,
+  430×932, ≥44 px touch targets, no horizontal overflow), reduced-motion
+  emulation, reload persistence and sign-out. Steps whose platform
+  module is absent from the connected build are SKIPPED with a printed
+  named blocker — never silently. Live-Binance variants of the platform
+  tests exist behind `MONEYPULATOR_LIVE_TESTS=1` (not runnable from this
+  sandbox: its shared IP is currently banned by Binance — the WebSocket
+  stream path is not banned and was verified live).
+- `e2e/offline.mjs` — production build + `vite preview` + a real offline
+  context: installable manifest/icons, service worker activation, the
+  app shell rendering offline, the honest offline banner, and an API
+  call failing offline (proving zero private-data caching).
+- `e2e/perf.mjs` — production-bundle measurements against the real
+  backend: bundle sizes, FCP/LCP, chart keyboard-pan frame times.
+  Latest: JS 100.0 kB gzip / CSS 5.6 kB gzip, FCP 92 ms, chart pan
+  median 16.7 ms/frame.
 - Accessibility: semantic landmarks, focus-visible styles, keyboard
   operation, Escape-to-close modals with focus moved to the first form
   field (never a button), `prefers-reduced-motion` + in-app override,

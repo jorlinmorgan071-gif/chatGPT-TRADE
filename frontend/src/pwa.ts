@@ -49,16 +49,23 @@ export function registerServiceWorker(): void {
     });
   });
   // When the (user-consented) waiting worker takes over, reload once.
+  // A controller change from a FIRST install (clients.claim) is not a
+  // user-consented update — no reload, no context-destroying navigation.
   let reloading = false;
   navigator.serviceWorker.addEventListener("controllerchange", () => {
-    if (reloading) return;
+    if (reloading || !userAppliedUpdate) return;
     reloading = true;
     window.location.reload();
   });
 }
 
+/** Set when the user clicked reload — only then may a controller change
+ *  trigger a page reload (a first-install clients.claim() must not). */
+let userAppliedUpdate = false;
+
 /** Called by the update banner's reload button — the user's explicit consent. */
 export function applyPendingUpdate(): void {
+  userAppliedUpdate = true;
   void navigator.serviceWorker.getRegistration().then((registration) => {
     registration?.waiting?.postMessage({ type: "SKIP_WAITING" });
   });

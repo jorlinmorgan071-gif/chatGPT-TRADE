@@ -85,6 +85,20 @@ export interface SpecialistTurn {
   error_message: string | null;
   model_id: string | null;
   provider: string | null;
+  /** Typed structured evidence (Lin 7a33d94, additive): observed facts,
+   *  calculations, interpretations, hypotheses, missing inputs, tool
+   *  references and a runtime-derived quality label. Null when the
+   *  specialist failed. */
+  evidence: {
+    observed?: string[];
+    calculations?: string[];
+    interpretations?: string[];
+    hypotheses?: string[];
+    missing_inputs?: string[];
+    tool_references?: string[];
+    quality?: string;
+    [k: string]: unknown;
+  } | null;
 }
 
 export interface AgentTurnResponse {
@@ -97,6 +111,9 @@ export interface AgentTurnResponse {
   partial_failures: string[];
   trace_ids: string[];
   assistant_message_id: string;
+  /** Concrete veto message when the risk guardian blocked a trade proposal
+   *  in this turn (Lin 7a33d94, additive; null otherwise). */
+  risk_veto: string | null;
 }
 
 // --------------------------------------------------------------------- //

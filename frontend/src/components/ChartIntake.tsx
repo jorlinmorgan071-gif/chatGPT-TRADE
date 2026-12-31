@@ -415,6 +415,11 @@ export function ChartIntakePanel() {
                     {phase.image.uncertainty_note ? ` ${phase.image.uncertainty_note}` : ""}
                   </p>
                 )}
+                {phase.image.routing_disclosure ? (
+                  <p className="faint" style={{ margin: "4px 0 0" }}>
+                    <strong>Routing:</strong> {phase.image.routing_disclosure}
+                  </p>
+                ) : null}
               </div>
 
               {/* ------------- layer 3: chart candidates ------------------- */}

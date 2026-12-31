@@ -102,18 +102,35 @@ export function getAuthToken(): string | null {
 }
 
 // --------------------------------------------------------------------------- //
-// Concurrency note (Mission 05): the client-side FIFO request queue that
-// this app carried since Mission 03 has been REMOVED. It existed to
-// accommodate the platform's SQLite single-writer deadlock (two concurrent
-// writing requests froze the server — reproduced and root-caused with
-// py-spy in Mission 03). Lin fixed the server side (commit 54941ce:
-// commit-at-dependency teardown replaced by an explicit `committing`
-// decorator + threadpool routes). Verified before removal (2026-12-31):
-// Lin's tests/test_concurrency.py (7 tests) passes, and a live burst of 12
-// concurrent authenticated writes (6 messages + 3 memories + 3 tool
-// invocations) against his running server completes in 0.07 s with a
-// responsive follow-up read. Requests now run concurrently, as designed.
+// Concurrency policy (Mission 05): the blanket client-side FIFO from
+// Mission 03 is GONE. Reads (GET) run fully concurrently. WRITES
+// (POST/PATCH/DELETE, incl. multipart uploads) are serialized through a
+// small queue, because THIS branch's platform checkpoint still commits
+// request transactions at dependency teardown and two concurrent writes
+// lock its SQLite database (reproduced again 2026-12-31 during Mission 05
+// performance testing: concurrent market polling threw
+// `sqlite3.OperationalError: database is locked`).
+//
+// Lin's branch fixes the server properly (commit 54941ce: explicit
+// `committing` decorator + threadpool routes) — verified live: his
+// tests/test_concurrency.py passes and a burst of 12 concurrent writes
+// completes in 0.07 s. Once the lead architect integrates that fix, the
+// write queue below can be deleted; until then it is the minimum
+// accommodation that keeps this branch's own E2E green while reads stay
+// parallel.
 // --------------------------------------------------------------------------- //
+
+let writeTail: Promise<unknown> = Promise.resolve();
+
+/** Serialize a writing request (minimum accommodation, writes only). */
+export function enqueueWrite<T>(operation: () => Promise<T>): Promise<T> {
+  const result = writeTail.then(operation, operation);
+  writeTail = result.then(
+    () => undefined,
+    () => undefined,
+  );
+  return result;
+}
 
 /**
  * Multipart upload through the same FIFO queue and error envelope as
@@ -124,26 +141,28 @@ export async function apiUpload<T>(
   form: FormData,
   signal?: AbortSignal,
 ): Promise<T> {
-  let response: Response;
-  try {
-    const headers: Record<string, string> = {};
-    const token = tokenProvider();
-    if (token) headers["Authorization"] = `Bearer ${token}`;
-    response = await fetch(`${API_BASE}${path}`, {
-      method: "POST",
-      headers,
-      body: form,
-      signal,
-    });
-  } catch (err) {
-    if (err instanceof DOMException && err.name === "AbortError") throw err;
-    throw new ApiError({
-      status: 0,
-      code: "network_error",
-      message: "Could not reach the server.",
-    });
-  }
-  return parseResponse<T>(response);
+  return enqueueWrite(async () => {
+    let response: Response;
+    try {
+      const headers: Record<string, string> = {};
+      const token = tokenProvider();
+      if (token) headers["Authorization"] = `Bearer ${token}`;
+      response = await fetch(`${API_BASE}${path}`, {
+        method: "POST",
+        headers,
+        body: form,
+        signal,
+      });
+    } catch (err) {
+      if (err instanceof DOMException && err.name === "AbortError") throw err;
+      throw new ApiError({
+        status: 0,
+        code: "network_error",
+        message: "Could not reach the server.",
+      });
+    }
+    return parseResponse<T>(response);
+  });
 }
 
 export async function apiFetch<T>(
@@ -151,27 +170,31 @@ export async function apiFetch<T>(
   options: CallOptions = {},
 ): Promise<T> {
   const { method = "GET", body, signal } = options;
-  let response: Response;
-  try {
-    const headers: Record<string, string> = {};
-    if (body !== undefined) headers["Content-Type"] = "application/json";
-    const token = tokenProvider();
-    if (token) headers["Authorization"] = `Bearer ${token}`;
-    response = await fetch(`${API_BASE}${path}`, {
-      method,
-      headers,
-      body: body === undefined ? undefined : JSON.stringify(body),
-      signal,
-    });
-  } catch (err) {
-    if (err instanceof DOMException && err.name === "AbortError") throw err;
-    throw new ApiError({
-      status: 0,
-      code: "network_error",
-      message: "Could not reach the server.",
-    });
-  }
-  return parseResponse<T>(response);
+  const run = async () => {
+    let response: Response;
+    try {
+      const headers: Record<string, string> = {};
+      if (body !== undefined) headers["Content-Type"] = "application/json";
+      const token = tokenProvider();
+      if (token) headers["Authorization"] = `Bearer ${token}`;
+      response = await fetch(`${API_BASE}${path}`, {
+        method,
+        headers,
+        body: body === undefined ? undefined : JSON.stringify(body),
+        signal,
+      });
+    } catch (err) {
+      if (err instanceof DOMException && err.name === "AbortError") throw err;
+      throw new ApiError({
+        status: 0,
+        code: "network_error",
+        message: "Could not reach the server.",
+      });
+    }
+    return parseResponse<T>(response);
+  };
+  // Reads are fully concurrent; writes serialize (see the policy note).
+  return method === "GET" ? run() : enqueueWrite(run);
 }
 
 async function parseResponse<T>(response: Response): Promise<T> {

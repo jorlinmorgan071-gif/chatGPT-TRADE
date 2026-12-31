@@ -49,7 +49,9 @@ const imageFixture = () => ({
   visual_analysis: null,
   vision_model: null,
   uncertainty_note:
-    "Visual analysis unavailable: disabled for this request; conclusions above rely on deterministic image facts and verbatim OCR only.",
+    "Visual analysis unavailable: not requested for this analysis; conclusions above rely on deterministic image facts and verbatim OCR only.",
+  routing_disclosure:
+    "no external model routing occurred for this request; only local deterministic processing (facts + OCR) ran",
   file_id: "file_abc123",
   file_name: "chart.png",
 });

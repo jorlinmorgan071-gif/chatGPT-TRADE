@@ -33,7 +33,7 @@ import { TIMEFRAMES, type MissionJob, type StrategyDescriptor } from "@/api/type
 import { ErrorBanner } from "@/components/ErrorBanner";
 import { EmptyState, Loading, Modal, formatTime, relativeTime } from "@/components/ui";
 import { ApiError } from "@/api/client";
-import { ai as aiApi } from "@/api/ai";
+import { ai as aiApi, type AgentTurnResponse } from "@/api/ai";
 import { useApiError, useSession } from "@/state/session";
 
 type ComposerMode = "note" | "ai" | "research" | "strategy";
@@ -77,6 +77,7 @@ function parseMissionMessage(m: Message): Mission | null {
 
 /** Provenance the backend stores on assistant messages (agent turns). */
 interface AssistantMeta {
+  risk_veto?: string;
   roles_used?: string[];
   planner_reasoning?: string;
   disagreement?: string[];
@@ -157,6 +158,10 @@ function ConversationViewInner() {
   const [comparePool, setComparePool] = useState<
     { id: string; mission: StrategyResearchMission }[]
   >([]);
+  // The LIVE agent-turn response: rendered inline with its FULL provenance
+  // (specialists, typed evidence, risk veto) — the platform persists only
+  // the summary on the message, so the live card carries the detail.
+  const [liveTurn, setLiveTurn] = useState<AgentTurnResponse | null>(null);
   const aiAbortRef = useRef<AbortController | null>(null);
   const [activeJobs, setActiveJobs] = useState<
     { jobId: string; conversationId: string; workflow: string }[]
@@ -205,6 +210,7 @@ function ConversationViewInner() {
     }
     let cancelled = false;
     setMessages(null);
+    setLiveTurn(null); // a different conversation has no live turn
     conversations
       .listMessages(selectedId)
       .then((result) => {
@@ -323,9 +329,12 @@ function ConversationViewInner() {
     const controller = new AbortController();
     aiAbortRef.current = controller;
     try {
-      await aiApi.agentTurn(selectedId, message, controller.signal);
-      // Reload the thread: the server stored the user message AND the
+      const turn = await aiApi.agentTurn(selectedId, message, controller.signal);
+      // Keep the LIVE response for its full provenance (specialists, typed
+      // evidence, risk veto — the stored message keeps only the summary),
+      // then reload the thread: the server stored the user message AND the
       // assistant answer with its provenance metadata.
+      setLiveTurn(turn);
       const result = await conversations.listMessages(selectedId);
       setMessages(result.items);
       setDraft("");
@@ -608,7 +617,17 @@ function ConversationViewInner() {
                     {!aiAvailable ? <InferenceNotice /> : null}
                   </div>
                 ) : (
-                  messages.map((m) => {
+                  <>
+                  {messages.map((m) => {
+                    if (
+                      liveTurn !== null &&
+                      m.role === "assistant" &&
+                      m.id === liveTurn.assistant_message_id
+                    ) {
+                      // The live card below renders this turn with its FULL
+                      // provenance; skip the stored summary duplicate.
+                      return null;
+                    }
                     const mission = parseMissionMessage(m);
                     if (mission) {
                       return (
@@ -662,6 +681,7 @@ function ConversationViewInner() {
                                 partial_failures: meta.partial_failures ?? [],
                                 trace_ids: meta.trace_ids ?? [],
                                 assistant_message_id: m.id,
+                                risk_veto: (meta.risk_veto as string | null) ?? null,
                               }}
                             />
                           </div>
@@ -717,7 +737,19 @@ function ConversationViewInner() {
                         </div>
                       </div>
                     );
-                  })
+                  })}
+                  {liveTurn ? (
+                    <div className="msg">
+                      <div style={{ width: "100%" }}>
+                        <AgentTurnCard turn={liveTurn} />
+                        <p className="faint" style={{ margin: "4px 0 0" }}>
+                          Live turn — the platform persists the summary on the
+                          message; this card carries the full specialist detail.
+                        </p>
+                      </div>
+                    </div>
+                  ) : null}
+                  </>
                 )}
                 {aiRunning ? (
                   <div className="msg">

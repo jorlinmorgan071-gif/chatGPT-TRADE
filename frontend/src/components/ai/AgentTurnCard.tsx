@@ -44,6 +44,19 @@ export function AgentTurnCard({ turn }: { turn: AgentTurnResponse }) {
         <Markdown text={turn.response} />
       </div>
 
+      {turn.risk_veto ? (
+        <div className="banner banner-danger" role="alert">
+          <div className="banner-body">
+            <strong>Risk guardian veto</strong>
+            <div>{turn.risk_veto}</div>
+            <div className="faint" style={{ marginTop: 4 }}>
+              The platform's risk guardian blocked a trade proposal in this
+              turn. No order was created.
+            </div>
+          </div>
+        </div>
+      ) : null}
+
       {turn.disagreement.length > 0 ? (
         <div className="banner banner-warn" role="note">
           <div className="banner-body">
@@ -125,6 +138,34 @@ export function AgentTurnCard({ turn }: { turn: AgentTurnResponse }) {
                       no tool calls recorded
                     </p>
                   )}
+                  {s.evidence ? (
+                    <details className="prov-block">
+                      <summary className="faint">
+                        Typed evidence{s.evidence.quality ? ` · quality: ${s.evidence.quality}` : ""}
+                      </summary>
+                      <ul className="faint" style={{ margin: "4px 0 0", paddingLeft: "1.1rem" }}>
+                        {(s.evidence.observed ?? []).map((e) => (
+                          <li key={`o-${e}`}>observed: {e}</li>
+                        ))}
+                        {(s.evidence.calculations ?? []).map((e) => (
+                          <li key={`c-${e}`}>calculated: {e}</li>
+                        ))}
+                        {(s.evidence.interpretations ?? []).map((e) => (
+                          <li key={`i-${e}`}>interpreted: {e}</li>
+                        ))}
+                        {(s.evidence.hypotheses ?? []).map((e) => (
+                          <li key={`h-${e}`}>hypothesis: {e}</li>
+                        ))}
+                        {(s.evidence.missing_inputs ?? []).map((e) => (
+                          <li key={`m-${e}`}>missing: {e}</li>
+                        ))}
+                        {(s.evidence.tool_references ?? []).map((e) => (
+                          <li key={`t-${e}`}>tool: {e}</li>
+                        ))}
+                      </ul>
+                    </details>
+                  ) : null}
+
                   {s.error_message ? (
                     <div className="timeline-error">
                       {s.error_code ? <span className="mono">{s.error_code}: </span> : null}
