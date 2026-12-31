@@ -1,0 +1,112 @@
+/* ------------------------------------------------------------------ */
+/* Moneypulator design tokens — dark-first, restrained premium.        */
+/* One accent (muted brass), hairline borders, quiet surfaces.         */
+/* ------------------------------------------------------------------ */
+
+:root {
+  color-scheme: dark;
+
+  /* Surfaces: layered near-black, never pure #000 */
+  --bg-root: #0a0d12;
+  --bg-panel: #10141c;
+  --bg-raised: #161b26;
+  --bg-inset: #0d1118;
+  --bg-hover: #1a2130;
+
+  /* Hairlines & glass */
+  --line: rgba(235, 240, 250, 0.07);
+  --line-strong: rgba(235, 240, 250, 0.13);
+  --glass: rgba(16, 20, 28, 0.82);
+
+  /* Type */
+  --ink: #e8ebf2;
+  --ink-soft: #aeb6c4;
+  --ink-faint: #7d8698;
+  --ink-inverse: #10141c;
+
+  /* Single accent + functional hues (desaturated, calm) */
+  --accent: #c9a96c;          /* muted brass */
+  --accent-soft: rgba(201, 169, 108, 0.14);
+  --accent-line: rgba(201, 169, 108, 0.38);
+  --ok: #7fb894;
+  --ok-soft: rgba(127, 184, 148, 0.13);
+  --warn: #cf9f52;
+  --warn-soft: rgba(207, 159, 82, 0.13);
+  --danger: #cf7d68;
+  --danger-soft: rgba(207, 125, 104, 0.13);
+  --info: #85a7cc;
+  --info-soft: rgba(133, 167, 204, 0.13);
+
+  /* Typography */
+  --font-ui: "Inter", ui-sans-serif, system-ui, -apple-system, "Segoe UI",
+    Roboto, "Helvetica Neue", sans-serif;
+  --font-mono: ui-monospace, "SF Mono", "Cascadia Code", "JetBrains Mono",
+    Menlo, Consolas, monospace;
+  --text-xs: 0.75rem;
+  --text-sm: 0.8438rem;
+  --text-md: 0.9375rem;
+  --text-lg: 1.0625rem;
+  --text-xl: 1.375rem;
+  --text-2xl: 1.75rem;
+
+  /* Rhythm */
+  --space-1: 4px;
+  --space-2: 8px;
+  --space-3: 12px;
+  --space-4: 16px;
+  --space-5: 24px;
+  --space-6: 32px;
+  --space-7: 48px;
+
+  --radius-sm: 6px;
+  --radius-md: 10px;
+  --radius-lg: 14px;
+
+  --shadow-1: 0 1px 2px rgba(0, 0, 0, 0.35);
+  --shadow-2: 0 8px 28px rgba(0, 0, 0, 0.45);
+
+  --speed: 160ms;
+  --ease: cubic-bezier(0.25, 0.46, 0.45, 0.94);
+
+  --nav-h: 52px;
+  --rail-w: 216px;
+}
+
+/* Light theme — warm paper, same brass accent; opt-in from Settings. */
+:root[data-theme="light"] {
+  color-scheme: light;
+  --bg-root: #f6f4ef;
+  --bg-panel: #fdfcf9;
+  --bg-raised: #ffffff;
+  --bg-inset: #efede6;
+  --bg-hover: #ece9e0;
+  --line: rgba(35, 30, 20, 0.09);
+  --line-strong: rgba(35, 30, 20, 0.16);
+  --glass: rgba(253, 252, 249, 0.88);
+  --ink: #262217;
+  --ink-soft: #5c5647;
+  --ink-faint: #8a8474;
+  --ink-inverse: #fdfcf9;
+  --accent: #8a6d2f;
+  --accent-soft: rgba(138, 109, 47, 0.10);
+  --accent-line: rgba(138, 109, 47, 0.35);
+  --ok: #3e7d57;
+  --ok-soft: rgba(62, 125, 87, 0.11);
+  --warn: #8a6320;
+  --warn-soft: rgba(138, 99, 32, 0.11);
+  --danger: #a34d38;
+  --danger-soft: rgba(163, 77, 56, 0.10);
+  --info: #44648c;
+  --info-soft: rgba(68, 100, 140, 0.10);
+  --shadow-1: 0 1px 2px rgba(40, 32, 16, 0.08);
+  --shadow-2: 0 8px 28px rgba(40, 32, 16, 0.14);
+}
+
+/* Reduced motion: honour the OS setting and the in-app override. */
+@media (prefers-reduced-motion: reduce) {
+  :root { --speed: 0ms; }
+}
+:root[data-motion="reduced"] { --speed: 0ms; }
+
+/* Numerals in tables stay tabular for scan-ability. */
+.tnum { font-variant-numeric: tabular-nums; }
