@@ -48,6 +48,7 @@ Part 9).
 | `tools` | Registry enforcing validation → permission → honest-status → timeout → recording; built-in deterministic tools. |
 | `agents` | Capability-based registry, lifecycle (register/deregister/heartbeat), health degradation, deterministic built-in executors. |
 | `orchestration` | Mission execution: validate → plan → parallel tasks → capability routing → aggregate with conflict detection → persist; per-task transactions. |
+| `worker` (Mission 03) | Durable async mission queue + worker process: idempotent enqueue, exactly-once select-then-CAS claim, lease heartbeat, crash recovery of expired leases, bounded exponential backoff with a terminal dead-letter state; non-blocking `POST /api/v1/mission-jobs` with reliable polling; CLI `moneypulator-worker` with graceful shutdown. |
 | `observability` | Honest component health: operational / degraded / unavailable / unconfigured / auth-failure / provider-failure / disabled. |
 | `api` | HTTP surface: bearer auth, permission-enforced routes, request correlation, problem-envelope errors, graceful lifecycle. |
 

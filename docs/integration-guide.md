@@ -52,7 +52,7 @@ platform schema).
 | Evaluate expressions deterministically | `POST /api/v1/tools/math.evaluate/invoke` | `tools:invoke` | Input `{"expression": str, "variables": {str: float}}` → `{"value": float}`. Safe evaluator; supports `sqrt/ln/log/exp/min/max/pow/…`, constants `pi/e/tau`. Use it for risk arithmetic instead of shipping a parser. |
 | Persist a strategy | `strategies` table (write via a registered tool you implement, e.g. `strategy.register`) | `demo:trade` tier | Fields: `name`, `kind`, `parameters` JSON, `status` draft/active/archived, `evidence` JSON. |
 | Record backtest evidence | `evidence` JSON on `strategies` rows + `tool_executions` (automatic) | — | Every tool call is recorded with trace/mission ids — cite those ids in evidence records. |
-| Run a multi-step research mission | `POST /api/v1/missions` | `orchestrator:run` | Workflow `research_question` today: `{"question", "expressions": [str], "variables"?, "cross_check"?, "memory_query"?}`. Response carries per-task outcomes + `summary.answers` and `cross_check_conflicts`. |
+| Run a multi-step research mission | `POST /api/v1/missions` (synchronous) or `POST /api/v1/mission-jobs` (async, 202 + polling) | `orchestrator:run` | Workflow `research_question` today: `{"question", "expressions": [str], "variables"?, "cross_check"?, "memory_query"?}`. Response carries per-task outcomes + `summary.answers` and `cross_check_conflicts`. |
 | Long-term research memory | `POST /api/v1/tools/memory.note/invoke` / `memory.recall` | `memory:write` / `memory:read` | User-scoped by the platform — you never see another user's memories. |
 
 **Expected behaviour:** tools must be deterministic and honest —

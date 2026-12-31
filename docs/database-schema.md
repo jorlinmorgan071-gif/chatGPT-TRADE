@@ -30,6 +30,7 @@ that the migrated database equals the models.
 | `agents` | Registry snapshot: capabilities JSON, version, status, `is_builtin`, `last_heartbeat_at`. |
 | `missions` | One orchestration run: `trace_id`, `workflow`, `requested_by_user_id`, `status` (running/succeeded/partial/failed), `input`/`summary` JSON, `error_count`, timings. |
 | `mission_tasks` | Per-task record: `task_key`, `capability`, `assigned_agent_id`, `status`, `attempts`, `input`/`output`/`error` JSON, `duration_ms`. |
+| `mission_jobs` | Durable async queue (Mission 03 worker): `user_id`, `workflow`, `input`, per-user unique `idempotency_key`, `status` (queued/running/succeeded/partial/failed/cancelled/dead), `attempts`/`max_attempts`, `leased_by`/`lease_expires_at`, `next_run_at`, `trace_id`, `mission_id`, structured `failure`, timestamps. Claims are conditional UPDATEs (exactly-once). |
 | `tool_executions` | Every invocation: `trace_id`, `mission_id?`, `tool_name`, `principal_user_id`, `input`, `status` (succeeded/failed/timed_out/unconfigured), `error`, `output`, `duration_ms`. |
 
 ## Events, audit, notifications

@@ -19,6 +19,11 @@ invalid configuration refuses to boot with a precise error.
 | `MONEYPULATOR_RATE_LIMIT_WINDOW_SECONDS` | `60` | Refill window. |
 | `MONEYPULATOR_TOOL_TIMEOUT_SECONDS` | `5` | Default wall-clock timeout for tools that opt into timeouts. |
 | `MONEYPULATOR_ORCHESTRATOR_MAX_WORKERS` | `4` | Upper bound on parallel mission tasks (1–32). |
+| `MONEYPULATOR_WORKER_ID` | *(empty)* | Mission worker identifier (empty ⇒ generated). Shown on every job it holds (`leased_by`). |
+| `MONEYPULATOR_WORKER_POLL_INTERVAL_SECONDS` | `1.0` | Worker queue poll interval. |
+| `MONEYPULATOR_WORKER_LEASE_SECONDS` | `60` | Job lease window; a heartbeat extends it while the job runs, expiry triggers crash recovery. |
+| `MONEYPULATOR_WORKER_MAX_ATTEMPTS` | `3` | Default attempt budget per async job (1–10) before the terminal `dead` state. |
+| `MONEYPULATOR_WORKER_BACKOFF_BASE_SECONDS` | `5` | Base for exponential retry backoff (capped at 10× base). |
 | `MONEYPULATOR_CORS_ORIGINS` | *(empty)* | Comma-separated exact origins allowed to call the API from a browser (e.g. `https://workstation.example`). Empty (default) ⇒ no CORS middleware, cross-origin browser requests unchanged. Bearer-token auth only — cookies/credentials are never enabled. |
 | `MONEYPULATOR_MARKET_DATA_PROVIDER` | *(empty)* | Provider name. **`binance` is implemented** (genuine keyless PUBLIC spot API: `market.quote`/`market.candles` fetch, validate, persist and emit `MARKET_DATA_UPDATED`). Empty ⇒ market tools honestly report `unconfigured`. Any other value ⇒ `unavailable` (no driver). |
 | `MONEYPULATOR_MARKET_DATA_API_KEY` | *(empty)* | Provider credential. Never logged. Binance public market data needs NO key. |

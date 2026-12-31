@@ -59,6 +59,10 @@ moneypulator/
 │   │   ├── models.py             TaskSpec/TaskOutcome/MissionRecord
 │   │   ├── workflows.py          workflow definitions + planning/aggregation
 │   │   └── engine.py             parallel execution, per-task transactions
+│   ├── worker/                   mission job queue + worker process
+│   │   ├── queue.py              enqueue/claim/lease/retry/dead-letter
+│   │   ├── runner.py             poll loop, heartbeat, graceful shutdown, CLI
+│   │   ├── __init__.py │ __main__.py
 │   ├── observability/health.py   component health + readiness aggregation
 │   └── api/
 │       ├── deps.py               db session, principal, require(permission)
