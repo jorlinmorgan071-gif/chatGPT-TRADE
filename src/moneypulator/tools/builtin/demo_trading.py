@@ -253,7 +253,8 @@ class DemoOrderSubmitTool(Tool[DemoOrderSubmitInput]):
             if existing is not None:
                 return orders_service.order_view(existing, duplicate=True)
 
-        # Reference price for risk assessment.
+        # Reference price for risk assessment (effective-time freshness:
+        # quote time or completed-candle close time).
         if payload.order_type == "market":
             reference = latest_reference_price(ctx.db, payload.instrument)
             reference_price = reference[0] if reference else None

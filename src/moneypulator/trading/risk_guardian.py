@@ -122,12 +122,18 @@ class RiskGuardian:
         reference_price_age_seconds: float | None,
         market_data_operational: bool,
         now: datetime | None = None,
+        max_reference_age_seconds: float = 60.0,
+        stop_distance: float | None = None,
     ) -> RiskDecision:
         """Evaluate every server-side limit for one order attempt.
 
         ``reference_price`` is the freshest observed provider price for the
-        instrument (from market_observations). Without fresh market data the
-        order is refused: refusing beats guessing.
+        instrument (from market_observations; freshness measured from the
+        quote time or the completed candle's close time). Without fresh
+        market data the order is refused: refusing beats guessing.
+        ``max_reference_age_seconds`` defaults to the 60s quote window;
+        callers working on slower timeframes (mission ticks) pass a
+        timeframe-scaled threshold.
         """
         now = now or utcnow()
         limits = self.limits_for(session, user_id)
@@ -158,11 +164,15 @@ class RiskGuardian:
                     "stale_market_data",
                     f"no persisted observation for {instrument!r}; refusing to guess",
                 )
-            if reference_price_age_seconds is not None and reference_price_age_seconds > 60:
+            if (
+                reference_price_age_seconds is not None
+                and reference_price_age_seconds > max_reference_age_seconds
+            ):
                 return RiskDecision.deny(
                     "stale_market_data",
                     f"reference price is {reference_price_age_seconds:.0f}s old "
-                    "(> 60s); refusing to submit on stale data",
+                    f"(> {max_reference_age_seconds:g}s); refusing to submit "
+                    "on stale data",
                     {"age_seconds": round(reference_price_age_seconds, 1)},
                 )
 
@@ -172,14 +182,23 @@ class RiskGuardian:
         equity = Decimal(str(account.current_balance)).quantize(_Q8)
         starting = Decimal(str(account.starting_balance)).quantize(_Q8)
 
-        # Per-trade risk: without strategy stop-loss data the conservative
-        # interpretation is that the full notional is at risk.
-        if equity > 0 and notional > equity * Decimal(str(limits.max_risk_per_trade_pct)) / 100:
+        # Per-trade risk: with a stop distance (strategy-sized orders) the
+        # honest max loss is quantity * stop_distance; without one the
+        # conservative interpretation is the full notional at risk.
+        if stop_distance is not None and stop_distance > 0:
+            at_risk = Decimal(str(quantity)) * Decimal(str(stop_distance))
+            risk_basis = f"stop-based max loss {at_risk}"
+        else:
+            at_risk = notional
+            risk_basis = f"full notional {notional}"
+        if equity > 0 and at_risk > equity * Decimal(str(limits.max_risk_per_trade_pct)) / 100:
             return RiskDecision.deny(
                 "max_risk_per_trade_pct",
-                f"order notional {notional} exceeds "
+                f"order {risk_basis} exceeds "
                 f"{limits.max_risk_per_trade_pct}% of equity {equity}",
-                {"notional": float(notional), "equity": float(equity),
+                {"at_risk": float(at_risk), "risk_basis": (
+                    "stop_distance" if stop_distance is not None else "notional"
+                ), "equity": float(equity),
                  "limit_pct": float(limits.max_risk_per_trade_pct)},
             )
 

@@ -35,6 +35,7 @@ from sqlalchemy import select
 from ..common import new_id, utcnow
 from ..db.models import Order, PaperFillRow, Position
 from ..errors import InvalidInputError
+from ..market_data.persistence import _candle_close_time
 from .broker import (
     PAPER_BROKER_NAME,
     BrokerOrderRequest,
@@ -67,7 +68,10 @@ class PaperFillAssumptions(BaseModel):
         description="commission per volume unit per side, account currency")
     latency_policy: str = "deterministic_immediate"
     session_rule: str = "continuous"
-    max_price_age_seconds: float = 120.0
+    #: freshness window for pricing observations; measured from the quote
+    #: time or the completed candle's CLOSE time (default suits candles;
+    #: quotes are additionally gated by the 60s risk-guardian window).
+    max_price_age_seconds: float = 600.0
     venue: str = "internal paper simulator (SIMULATED, first-party; not an external broker)"
 
     def adverse_buy_price(self, reference: Decimal) -> Decimal:
@@ -142,16 +146,30 @@ class PaperBroker:
             row for row in list_observations(session, instrument=instrument, limit=2)
             if (row.payload or {}).get("kind") == "candle"
             and (row.payload or {}).get("complete") is not False
+            and row.timeframe
         ]
         if candles:
             row = candles[0]
             close = (row.payload or {}).get("close")
-            if close is not None:
-                age = (utcnow() - row.observed_at).total_seconds()
-                if age <= self.assumptions.max_price_age_seconds:
+            close_time = _candle_close_time(row)
+            if close is not None and close_time is not None:
+                # Freshness from the candle's CLOSE, never its open. A closed
+                # candle remains the honest reference for its FULL interval
+                # (an hourly mission may tick up to an hour after the close),
+                # so the candle window scales with its own timeframe.
+                from ..market_data.contracts import Timeframe as _TF
+
+                timeframe_seconds = _TF(row.timeframe).seconds
+                window = max(
+                    self.assumptions.max_price_age_seconds,
+                    timeframe_seconds + 120.0,
+                )
+                age = (utcnow() - close_time).total_seconds()
+                if age <= window:
                     return _as_decimal(close), {
                         "kind": "closed_candle_close",
                         "observed_at": row.observed_at.isoformat(),
+                        "closed_at": close_time.isoformat(),
                         "provider": row.provider,
                         "timeframe": row.timeframe,
                         "observation_id": row.id,

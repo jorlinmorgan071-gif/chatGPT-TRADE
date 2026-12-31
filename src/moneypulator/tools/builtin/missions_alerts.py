@@ -15,7 +15,6 @@ from pydantic import BaseModel, Field
 from ...config import Settings
 from ...errors import InvalidInputError, NotFoundError
 from ...events.contracts import EventName
-from ...market_data.persistence import list_observations, observation_payload
 from ...market_data.service import MarketDataService
 from ...security.permissions import Permission
 from ...trading import alerts as alerts_service
@@ -23,7 +22,7 @@ from ...trading import missions as missions_service
 from ...trading import orders as orders_service
 from ...trading.accounts import get_account
 from ...trading.broker import resolve_broker
-from ...trading.missions import STRATEGY_ENGINES, MissionError
+from ...trading.missions import MissionError
 from ...trading.paper import PaperBroker
 from ..types import Tool, ToolContext, ToolStatus
 
@@ -104,18 +103,16 @@ class _MissionMixin:
         return resolve_broker(self._settings).detail
 
     def _mission_view(self, mission, ctx: ToolContext) -> dict[str, Any]:
-        return missions_service.mission_view(
-            mission,
-            broker_detail=self._broker_detail(),
-            strategy_available=mission.strategy_name in STRATEGY_ENGINES,
-        )
+        return missions_service.mission_view(mission, broker_detail=self._broker_detail())
 
 
 class DemoMissionCreateTool(_MissionMixin, Tool[DemoMissionCreateInput]):
     name = "demo.mission.create"
     description = (
-        "Create a persistent demo mission (starts paused). Execution requires "
-        "a registered strategy engine and an operational demo broker adapter."
+        "Create a persistent demo mission (starts paused) bound to a real "
+        "catalog strategy kind and a validated config (instrument, timeframe, "
+        "risk_pct, InstrumentSpec). Ticks drive it via demo.mission.tick or "
+        "the mission worker; execution routes to the internal PAPER venue."
     )
     input_model = DemoMissionCreateInput
     required_permissions = _DEMO_PERMISSIONS
@@ -174,11 +171,7 @@ class DemoMissionListTool(_MissionMixin, Tool[DemoMissionListInput]):
         rows = missions_service.list_missions(ctx.db, ctx.user_id or "", limit=payload.limit)
         return {
             "missions": [
-                missions_service.mission_view(
-                    row,
-                    broker_detail=self._broker_detail(),
-                    strategy_available=row.strategy_name in STRATEGY_ENGINES,
-                )
+                missions_service.mission_view(row, broker_detail=self._broker_detail())
                 for row in rows
             ],
             "count": len(rows),
@@ -274,15 +267,16 @@ class DemoMissionCancelTool(_MissionMixin, Tool[DemoMissionTransitionInput]):
 class DemoMissionTickTool(_MissionMixin, Tool[DemoMissionTickInput]):
     name = "demo.mission.tick"
     description = (
-        "Advance a mission by one explicit step: records the current persisted "
-        "market observation and the honest gating state. No autonomous "
-        "execution happens between ticks (no background scheduler exists)."
+        "Advance a mission by one honest, idempotent step: fresh provider "
+        "candles -> Zhimski strategy evaluation -> sizing -> server-side "
+        "RiskGuardian -> (only if permitted) SIMULATED paper order -> "
+        "journal. WAIT creates no order; failures pause the mission with the "
+        "precise error. No execution happens between ticks."
     )
     input_model = DemoMissionTickInput
     required_permissions = _DEMO_PERMISSIONS
-    external = False
-    timeout_seconds = None
-    external = False
+    external = True  # fetches fresh provider candles per tick
+    timeout_seconds = 15.0
 
     def __init__(self, settings: Settings, market: MarketDataService) -> None:
         super().__init__(settings)
@@ -290,18 +284,13 @@ class DemoMissionTickTool(_MissionMixin, Tool[DemoMissionTickInput]):
 
     def invoke(self, payload: DemoMissionTickInput, ctx: ToolContext) -> dict[str, Any]:
         mission = self._own_mission(ctx, payload.mission_id)
-        latest = None
-        rows = list_observations(
-            ctx.db,
-            instrument=(mission.config or {}).get("instrument"),
-            limit=1,
-        )
-        if rows:
-            latest = observation_payload(rows[0])
-        result = missions_service.tick_mission(
+        result = missions_service.advance_mission(
             ctx.db, mission,
-            broker_detail=self._broker_detail(),
-            latest_observation=latest,
+            settings=ctx.settings,
+            market=self._market,
+            bus=ctx.bus,
+            trace_id=ctx.trace_id,
+            user_id=ctx.user_id or "",
         )
         result["market_data_status"] = str(self._market.tool_status())
         return result

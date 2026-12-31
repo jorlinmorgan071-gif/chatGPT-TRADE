@@ -100,7 +100,33 @@ class TestDenials:
         decision = check(guardian, session, account, quantity=2.0, price=100.0)
         assert decision.allowed is False
         assert decision.limit == "max_risk_per_trade_pct"
-        assert decision.observed == {"notional": 200.0, "equity": 10000.0, "limit_pct": 1.0}
+        assert decision.observed == {
+            "at_risk": 200.0, "risk_basis": "notional",
+            "equity": 10000.0, "limit_pct": 1.0,
+        }
+
+    def test_per_trade_risk_with_stop_uses_stop_based_loss(self, session, guardian):
+        account = make_account(session)  # equity 10000, 1% -> 100
+        # Strategy-sized order: honest max loss = quantity * stop distance.
+        # Exactly at the cap (10*10=100 == 1% of 10000) is allowed - the
+        # denial boundary is strictly above the cap.
+        at_cap = guardian.check_order(
+            session, user_id=USER, account=account, instrument="BTCUSDT",
+            order_type="market", quantity=10.0, reference_price=100.0,
+            reference_price_age_seconds=1.0, market_data_operational=True,
+            stop_distance=10.0,
+        )
+        assert at_cap.allowed is True
+        decision = guardian.check_order(
+            session, user_id=USER, account=account, instrument="BTCUSDT",
+            order_type="market", quantity=11.0, reference_price=100.0,
+            reference_price_age_seconds=1.0, market_data_operational=True,
+            stop_distance=10.0,
+        )
+        assert decision.allowed is False  # 11*10=110 at-risk > 100 cap
+        assert decision.limit == "max_risk_per_trade_pct"
+        assert decision.observed["risk_basis"] == "stop_distance"
+        assert decision.observed["at_risk"] == 110.0
 
     def test_position_value(self, session, guardian):
         account = make_account(session)

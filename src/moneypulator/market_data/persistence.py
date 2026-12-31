@@ -15,7 +15,7 @@ engine-specific JSON functions.
 
 from __future__ import annotations
 
-from datetime import datetime
+from datetime import datetime, timedelta
 
 from sqlalchemy import select
 from sqlalchemy.orm import Session
@@ -187,12 +187,15 @@ def observation_payload(row: MarketObservation) -> dict[str, object]:
 
 def latest_reference_price(
     session: Session, instrument: str
-) -> tuple[float, datetime] | None:
+) -> tuple[float, datetime, str] | None:
     """Newest usable price for an instrument: the latest quote (mid) or,
-    lacking quotes, the latest candle close. Returns (price, observed_at).
+    lacking quotes, the latest CLOSED candle close.
 
-    Used by the risk guardian to value orders; age is checked by the caller
-    (stale data must be refused, not guessed from).
+    Returns (price, effective_at, kind). ``effective_at`` is the time the
+    price was actually true: the observation time for a quote, or the
+    CLOSE time (open + timeframe) for a completed candle — freshness must
+    never be measured from a completed candle's open time. Staleness is
+    checked by the caller; stale data must be refused, not guessed from.
     """
     quote_row = session.scalar(
         select(MarketObservation)
@@ -206,15 +209,41 @@ def latest_reference_price(
     if quote_row is not None and quote_row.payload:
         mid = quote_row.payload.get("mid")
         if mid is not None:
-            return float(mid), quote_row.observed_at
-    candle_row = session.scalar(
-        select(MarketObservation)
-        .where(MarketObservation.instrument == instrument)
-        .order_by(MarketObservation.observed_at.desc())
-        .limit(1)
+            return float(mid), quote_row.observed_at, "quote"
+    # Latest CLOSED candle: skip developing candles (the newest row can be
+    # the still-forming one; the closed candle before it is the reference).
+    candle_rows = list(
+        session.scalars(
+            select(MarketObservation)
+            .where(
+                MarketObservation.instrument == instrument,
+                MarketObservation.timeframe != _QUOTE_TIMEFRAME,
+            )
+            .order_by(MarketObservation.observed_at.desc())
+            .limit(5)
+        )
     )
-    if candle_row is not None and candle_row.payload:
+    for candle_row in candle_rows:
+        if not candle_row.payload:
+            continue
+        if candle_row.payload.get("complete") is False:
+            continue
         close = candle_row.payload.get("close")
-        if close is not None:
-            return float(close), candle_row.observed_at
+        if close is None:
+            continue
+        close_time = _candle_close_time(candle_row)
+        if close_time is None:
+            continue
+        return float(close), close_time, "candle"
     return None
+
+
+def _candle_close_time(row: MarketObservation) -> datetime | None:
+    """A candle's close moment = open + one timeframe (naive UTC)."""
+    try:
+        from .contracts import Timeframe
+
+        timeframe = Timeframe(row.timeframe)
+    except ValueError:
+        return None
+    return row.observed_at + timedelta(seconds=timeframe.seconds)

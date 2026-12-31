@@ -1,14 +1,14 @@
-"""Demo missions and alerts: honest gating, state machine, scoping, cooldowns.
+"""Alerts and mission lifecycle basics: honest gating, state machine, scoping.
 
-Alerts evaluate only persisted observations; missions advance only on
-explicit ticks and honestly report missing strategy/broker capabilities.
-A test-only strategy engine + fake broker prove the seams end to end.
+The full mission-advance pipeline (real strategy engine -> risk guardian ->
+SIMULATED paper execution) lives in test_mission_advance.py. Here: alert
+evaluation against persisted observations, and the mission state machine
+plus user isolation without any market provider configured.
 """
 
 from __future__ import annotations
 
 from datetime import timedelta
-from typing import Any
 
 import pytest
 from sqlalchemy import select
@@ -22,13 +22,24 @@ from moneypulator.db.models import (
 )
 from moneypulator.market_data.contracts import Quote
 from moneypulator.market_data.persistence import persist_quote
-from moneypulator.trading import broker as broker_module
-from moneypulator.trading.missions import STRATEGY_ENGINES, StrategyDecision, StrategyEvaluation
 
 from .conftest import auth, make_user
-from .test_demo_trading_tools import FAKE_KEY, FakeDemoBroker
 
 ALERTS_INVOKE = "alerts.evaluate"
+
+VALID_CONFIG = {
+    "instrument": "BTCUSDT",
+    "timeframe": "1h",
+    "candles_limit": 120,
+    "risk_pct": 0.01,
+    "instrument_spec": {
+        "symbol": "BTCUSDT", "asset_class": "crypto", "base": "BTC", "quote": "USDT",
+        "contract_size": "1", "tick_size": "0.01", "pip_size": "0.01",
+        "lot_step": "0.001", "min_volume": "0.001", "max_volume": "1000",
+        "price_precision": 2, "volume_precision": 8, "account_currency": "USD",
+        "quote_to_account_rate": "1",
+    },
+}
 
 
 def invoke(client, user, tool: str, payload: dict):
@@ -192,7 +203,7 @@ class TestAlerts:
 
 
 class TestMissions:
-    def _create_mission(self, client, user, strategy="quant-alpha", account=None):
+    def _create_mission(self, client, user, strategy="trend_following", account=None):
         account = account or invoke(
             client, user, "demo.account.create", {"starting_balance": 10_000.0}
         ).json()["output"]
@@ -202,19 +213,49 @@ class TestMissions:
                 "demo_account_id": account["id"],
                 "name": "btc watch",
                 "strategy_name": strategy,
-                "strategy_version": "1.0.0",
-                "config": {"instrument": "BTCUSDT", "timeframe": "1h"},
+                "strategy_version": "",
+                "config": VALID_CONFIG,
             },
         ).json()["output"]
 
-    def test_created_paused_with_honest_gaps(self, client):
+    def test_created_paused_with_honest_labels(self, client):
         alice = make_user(client.app, "alice")
         mission = self._create_mission(client, alice)
         assert mission["state"] == "paused"
-        assert "Zhimski integration pending" in mission["state_reason"]
-        assert mission["strategy"]["engine_available"] is False
+        assert mission["strategy"]["engine_available"] is True
+        assert mission["strategy"]["catalog_version"] == "1.0.0"
         assert "no demo broker adapter configured" in mission["execution_gate"]["broker"]
-        assert "no background scheduler exists" in mission["execution_gate"]["scheduler"]
+        assert "no in-process background scheduler" in mission["execution_gate"]["scheduler"]
+
+    def test_unknown_strategy_kind_rejected_at_creation(self, client):
+        alice = make_user(client.app, "alice")
+        account = invoke(
+            client, alice, "demo.account.create", {"starting_balance": 10_000.0}
+        ).json()["output"]
+        response = invoke(
+            client, alice, "demo.mission.create",
+            {
+                "demo_account_id": account["id"],
+                "name": "x", "strategy_name": "not_a_real_kind",
+                "config": VALID_CONFIG,
+            },
+        )
+        assert response.status_code == 422
+
+    def test_invalid_config_rejected_at_creation(self, client):
+        alice = make_user(client.app, "alice")
+        account = invoke(
+            client, alice, "demo.account.create", {"starting_balance": 10_000.0}
+        ).json()["output"]
+        response = invoke(
+            client, alice, "demo.mission.create",
+            {
+                "demo_account_id": account["id"],
+                "name": "x", "strategy_name": "trend_following",
+                "config": {"instrument": "BTCUSDT"},  # incomplete config
+            },
+        )
+        assert response.status_code == 422
 
     def test_state_machine_transitions(self, client):
         alice = make_user(client.app, "alice")
@@ -248,27 +289,6 @@ class TestMissions:
         )
         assert response.status_code == 422
 
-    def test_tick_records_observation_and_gaps(self, client):
-        alice = make_user(client.app, "alice")
-        seed_quote(client, mid=105.0)
-        mission = self._create_mission(client, alice)
-        tick = invoke(
-            client, alice, "demo.mission.tick", {"mission_id": mission["id"]}
-        ).json()["output"]
-        assert tick["observation_recorded"] is True
-        assert tick["market_data_status"] == "unconfigured"
-        notes = " ".join(tick["notes"])
-        assert "not registered" in notes
-        assert "execution unavailable" in notes
-        events = invoke(
-            client, alice, "demo.mission.get",
-            {"mission_id": mission["id"]},
-        ).json()["output"]["events"]
-        kinds = [event["kind"] for event in events]
-        assert "checkpoint" in kinds and "observation" in kinds
-        observation_event = next(e for e in events if e["kind"] == "observation")
-        assert observation_event["payload"]["instrument"] == "BTCUSDT"
-
     def test_mission_isolation(self, client):
         alice = make_user(client.app, "alice")
         bob = make_user(client.app, "bob")
@@ -282,7 +302,8 @@ class TestMissions:
             client, alice, "demo.mission.create",
             {
                 "demo_account_id": "dac_nonexistent000000000001",
-                "name": "x", "strategy_name": "s", "config": {},
+                "name": "x", "strategy_name": "trend_following",
+                "config": VALID_CONFIG,
             },
         )
         assert response.status_code == 404
@@ -295,133 +316,6 @@ class TestMissions:
         assert listed["count"] == 0
         listed = invoke(client, alice, "demo.mission.list", {}).json()["output"]
         assert listed["count"] == 1
-
-
-class TestMissionSeams:
-    """End-to-end seam proof with a registered test strategy engine and the
-    fake broker driver: decisions recorded, broker reconciliation on resume."""
-
-    @pytest.fixture()
-    def engine_app(self, tmp_path):
-        class EchoStrategy:
-            name = "echo-strategy"
-
-            def evaluate(
-                self, mission: dict[str, Any], observations: list[dict[str, Any]]
-            ) -> StrategyEvaluation:
-                return StrategyEvaluation(
-                    engine="echo-strategy",
-                    decision=StrategyDecision(
-                        action="hold", quantity=0.0, rationale="test engine",
-                    ),
-                )
-
-        STRATEGY_ENGINES["echo-strategy"] = EchoStrategy()
-        broker_module.BROKER_ADAPTERS[FakeDemoBroker.name] = FakeDemoBroker
-        FakeDemoBroker.orders = {}
-        FakeDemoBroker.sequence = 0
-        FakeDemoBroker.fill_mode = "submitted"
-        from fastapi.testclient import TestClient
-
-        from moneypulator.app import create_app
-        from moneypulator.config import Settings
-
-        settings = Settings(
-            environment="test",
-            database_url=f"sqlite:///{tmp_path}/seams.db",
-            secret_key="test-secret-key-0123456789abcdef",
-            run_migrations=True,
-            rate_limit_requests=1000,
-            rate_limit_window_seconds=60,
-            log_level="warning",
-            tool_timeout_seconds=5.0,
-            market_data_provider="binance",
-            demo_broker="fake-demo",
-            demo_broker_api_key=FAKE_KEY,
-            demo_broker_api_secret="fake-secret",
-        )
-        app = create_app(settings)
-        with app.state.session_factory() as db:
-            persist_quote(
-                db,
-                Quote(
-                    instrument="BTCUSDT", bid=99.0, ask=101.0,
-                    timestamp=utcnow(), provider="binance",
-                ),
-            )
-            db.commit()
-        with TestClient(app) as client:
-            yield client
-        STRATEGY_ENGINES.pop("echo-strategy", None)
-        broker_module.BROKER_ADAPTERS.pop(FakeDemoBroker.name, None)
-
-    def test_engine_available_and_decision_recorded(self, engine_app):
-        client = engine_app
-        alice = make_user(client.app, "alice")
-        invoke(client, alice, "risk.limits.set", {"min_trade_interval_seconds": 0})
-        account = invoke(
-            client, alice, "demo.account.create", {"starting_balance": 10_000.0}
-        ).json()["output"]
-        mission = invoke(
-            client, alice, "demo.mission.create",
-            {
-                "demo_account_id": account["id"], "name": "echo run",
-                "strategy_name": "echo-strategy", "strategy_version": "1.0.0",
-                "config": {"instrument": "BTCUSDT"},
-            },
-        ).json()["output"]
-        assert mission["strategy"]["engine_available"] is True
-        assert mission["state_reason"] == ""  # no gap at creation time
-
-        tick = invoke(
-            client, alice, "demo.mission.tick", {"mission_id": mission["id"]}
-        ).json()["output"]
-        assert any("decided hold" in note for note in tick["notes"])
-        events = invoke(
-            client, alice, "demo.mission.get", {"mission_id": mission["id"]}
-        ).json()["output"]["events"]
-        decision = next(e for e in events if e["kind"] == "decision")
-        assert decision["payload"]["decision"]["action"] == "hold"
-
-    def test_resume_reconciles_broker_state_first(self, engine_app):
-        client = engine_app
-        FakeDemoBroker.fill_mode = "filled"  # broker confirms fills on resume
-        alice = make_user(client.app, "alice")
-        invoke(client, alice, "risk.limits.set", {"min_trade_interval_seconds": 0})
-        account = invoke(
-            client, alice, "demo.account.create", {"starting_balance": 10_000.0}
-        ).json()["output"]
-        # A submitted (unconfirmed) order exists before the mission resumes.
-        invoke(
-            client, alice, "demo.order.submit",
-            {"demo_account_id": account["id"], "instrument": "BTCUSDT",
-             "side": "buy", "order_type": "market", "quantity": 1.0},
-        )
-        mission = invoke(
-            client, alice, "demo.mission.create",
-            {
-                "demo_account_id": account["id"], "name": "recon run",
-                "strategy_name": "echo-strategy",
-                "config": {"instrument": "BTCUSDT"},
-            },
-        ).json()["output"]
-        # First tick establishes last_tick_at ("downtime" afterwards).
-        invoke(client, alice, "demo.mission.tick", {"mission_id": mission["id"]})
-        resumed = invoke(
-            client, alice, "demo.mission.resume", {"mission_id": mission["id"]}
-        ).json()["output"]
-        assert resumed["state"] == "running"
-        events = invoke(
-            client, alice, "demo.mission.get", {"mission_id": mission["id"]}
-        ).json()["output"]["events"]
-        checkpoint = next(
-            e for e in events
-            if e["kind"] == "checkpoint"
-            and "broker state reconciled first" in e["payload"]["note"]
-        )
-        assert checkpoint["payload"]["reconciled_orders"]
-        # The order was reconciled to the fake broker's confirmed fill.
-        assert checkpoint["payload"]["reconciled_orders"][0]["state"] == "filled"
 
 
 class TestMissionRows:
