@@ -48,6 +48,7 @@ ZHIMSKI_TOOLS = frozenset({
     "dataset.csv",
     "dataset.xlsx",
     "documents.verify",
+    "research.chart",
     "forward.observe",
     "forward.evaluate",
     "forward.stats",

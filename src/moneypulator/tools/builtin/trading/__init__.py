@@ -30,6 +30,7 @@ from .math_tools import (
     TradeMathTool,
 )
 from .portfolio_tools import PortfolioAnalyzeTool
+from .research_tools import register_research_tools
 from .strategy_tools import (
     BacktestRunTool,
     StrategyEvaluateTool,
@@ -83,6 +84,10 @@ def register_trading_tools(registry: ToolRegistry, settings: Settings) -> None:
         ForwardExportTool(),
     ):
         registry.register(tool)
+    # Mission 05 section 1: the chart-research vertical slice consumes the
+    # file-intelligence layer (file.image.analyze) through THIS registry at
+    # runtime by tool name - the workflow tool holds the registry reference.
+    register_research_tools(registry)
     # Production StrategyEngine for Eurelia's demo-mission seam. The hook is
     # documented in docs/trading-intelligence.md; wiring here means every
     # platform build (API server and mission worker alike) gets the engine.
