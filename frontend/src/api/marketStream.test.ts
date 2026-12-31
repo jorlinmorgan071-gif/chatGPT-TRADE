@@ -55,32 +55,77 @@ describe("openMarketStream", () => {
     expect(getAuthToken()).toBe("tok_stream_test");
   });
 
-  it("parses quote and candle events, heartbeats, and the developing-candle flag", async () => {
+  it("parses v2 events (schema_version/provider/quality/gap/stale/age) and v2 heartbeats", async () => {
     const events: unknown[] = [];
-    const statuses: { phase: string; upstreamConnected: boolean | null }[] = [];
+    const statuses: {
+      phase: string;
+      upstreamConnected: boolean | null;
+      provider: string | null;
+      lastMessageAt: string | null;
+    }[] = [];
     const frames = [
-      'data: {"type":"subscribed","stream":{"instrument":"BTCUSDT"},"transport":"websocket"}\n\n',
-      ": heartbeat btcusdt@1m connected=true\n\n",
-      'data: {"type":"quote","instrument":"BTCUSDT","bid":60000.5,"ask":60001.5,"timestamp":"2026-12-31T12:00:00Z","transport":"websocket"}\n\n',
-      'data: {"type":"candle","instrument":"BTCUSDT","timeframe":"1m","opened_at":"2026-12-31T12:00:00Z","open":60000,"high":60010,"low":59990,"close":60005,"volume":12.5,"complete":false,"transport":"websocket"}\n\n',
-      'data: {"type":"candle","instrument":"BTCUSDT","timeframe":"1m","opened_at":"2026-12-31T12:00:00Z","open":60000,"high":60012,"low":59990,"close":60008,"volume":14,"complete":true,"transport":"websocket"}\n\n',
+      'data: {"type":"subscribed","stream":{"instrument":"BTCUSDT"},"transport":"websocket","schema_version":2,"provider":"binance"}\n\n',
+      ": heartbeat btcusdt@kline_1m connected=true provider=binance last_message_at=2026-12-31T12:00:01\n\n",
+      'data: {"type":"quote","instrument":"BTCUSDT","bid":60000.5,"ask":60001.5,"timestamp":"2026-12-31T12:00:00Z","transport":"websocket","schema_version":2,"provider":"binance","quality":"live","update_id":48271,"gap":false,"stale":true,"age_seconds":42.7}\n\n',
+      'data: {"type":"candle","instrument":"BTCUSDT","timeframe":"1m","opened_at":"2026-12-31T12:00:00Z","open":60000,"high":60010,"low":59990,"close":60005,"volume":12.5,"complete":false,"transport":"websocket","schema_version":2,"provider":"binance","quality":"live","gap":false}\n\n',
+      'data: {"type":"candle","instrument":"BTCUSDT","timeframe":"1m","opened_at":"2026-12-31T12:00:00Z","open":60000,"high":60012,"low":59990,"close":60008,"volume":14,"complete":true,"transport":"websocket","schema_version":2,"provider":"binance","quality":"historical","gap":true}\n\n',
     ];
     vi.stubGlobal("fetch", vi.fn(async () => sseResponse(frames, { headers: { "X-Transport": "websocket-upstream" } })));
 
     const handle = openMarketStream({
       instrument: "BTCUSDT",
       onEvent: (e) => events.push(e),
-      onStatus: (s) => statuses.push({ phase: s.phase, upstreamConnected: s.upstreamConnected }),
+      onStatus: (s) =>
+        statuses.push({
+          phase: s.phase,
+          upstreamConnected: s.upstreamConnected,
+          provider: s.provider,
+          lastMessageAt: s.lastMessageAt,
+        }),
     });
     await vi.advanceTimersByTimeAsync(0);
 
     expect(events).toHaveLength(4);
-    expect(events[1]).toMatchObject({ type: "quote", bid: 60000.5, ask: 60001.5 });
-    expect(events[2]).toMatchObject({ type: "candle", complete: false });
-    expect(events[3]).toMatchObject({ type: "candle", complete: true });
-    // Live phase reported, upstream state from the heartbeat comment.
+    expect(events[1]).toMatchObject({
+      type: "quote",
+      schema_version: 2,
+      provider: "binance",
+      quality: "live",
+      update_id: 48271,
+      stale: true,
+      age_seconds: 42.7,
+    });
+    expect(events[2]).toMatchObject({ type: "candle", complete: false, quality: "live" });
+    expect(events[3]).toMatchObject({ type: "candle", complete: true, quality: "historical", gap: true });
+    // Live phase reported; upstream state + v2 heartbeat fields captured.
     expect(statuses.some((s) => s.phase === "live")).toBe(true);
-    expect(statuses[statuses.length - 1].upstreamConnected).toBe(true);
+    const last = statuses[statuses.length - 1];
+    expect(last.upstreamConnected).toBe(true);
+    expect(last.provider).toBe("binance");
+    expect(last.lastMessageAt).toBe("2026-12-31T12:00:01");
+    handle.close();
+  });
+
+  it("still parses v1 frames (no v2 fields) without inventing any", async () => {
+    const events: unknown[] = [];
+    const statuses: { provider: string | null; lastMessageAt: string | null }[] = [];
+    const frames = [
+      'data: {"type":"subscribed","stream":{"instrument":"BTCUSDT"},"transport":"websocket"}\n\n',
+      ": heartbeat btcusdt@1m connected=true\n\n",
+      'data: {"type":"quote","instrument":"BTCUSDT","bid":1,"ask":2,"timestamp":"2026-12-31T12:00:00Z","transport":"websocket"}\n\n',
+    ];
+    vi.stubGlobal("fetch", vi.fn(async () => sseResponse(frames)));
+    const handle = openMarketStream({
+      instrument: "BTCUSDT",
+      onEvent: (e) => events.push(e),
+      onStatus: (s) => statuses.push({ provider: s.provider, lastMessageAt: s.lastMessageAt }),
+    });
+    await vi.advanceTimersByTimeAsync(0);
+    expect(events[1]).toMatchObject({ type: "quote", bid: 1 });
+    // v1 heartbeat carries no provider/last_message_at: they stay null.
+    const last = statuses[statuses.length - 1];
+    expect(last.provider).toBeNull();
+    expect(last.lastMessageAt).toBeNull();
     handle.close();
   });
 
@@ -115,6 +160,24 @@ describe("openMarketStream", () => {
     expect(stopped?.detail).toContain("5 concurrent streams");
     // No reconnect hammering after the cap.
     await vi.advanceTimersByTimeAsync(30_000);
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+    handle.close();
+  });
+
+  it("reports the expired phase on 401 (v2 mid-stream re-auth) and never reconnects", async () => {
+    const statuses: { phase: string; detail: string | null }[] = [];
+    const fetchMock = vi.fn(async () => new Response("unauthenticated", { status: 401 }));
+    vi.stubGlobal("fetch", fetchMock);
+    const handle = openMarketStream({
+      instrument: "BTCUSDT",
+      onEvent: () => {},
+      onStatus: (s) => statuses.push({ phase: s.phase, detail: s.detail }),
+    });
+    await vi.advanceTimersByTimeAsync(0);
+    const expired = statuses.find((s) => s.phase === "expired");
+    expect(expired?.detail).toContain("session is no longer valid");
+    // No reconnect loop after an auth failure.
+    await vi.advanceTimersByTimeAsync(60_000);
     expect(fetchMock).toHaveBeenCalledTimes(1);
     handle.close();
   });

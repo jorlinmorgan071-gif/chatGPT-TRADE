@@ -51,7 +51,17 @@ export function LiveMarketPanel({ initialInstrument }: { initialInstrument: stri
   const [timeframe, setTimeframe] = useState("1m");
   const [running, setRunning] = useState(false);
   const [status, setStatus] = useState<StreamStatus | null>(null);
-  const [quote, setQuote] = useState<{ bid: number; ask: number; at: string } | null>(null);
+  const [quote, setQuote] = useState<{
+    bid: number;
+    ask: number;
+    at: string;
+    /** SSE v2: server-computed event age (s) and sequence/staleness flags. */
+    ageSeconds: number | null;
+    stale: boolean | null;
+    gap: boolean | null;
+    updateId: number | null;
+    quality: string | null;
+  } | null>(null);
   const [candle, setCandle] = useState<{
     openedAt: string;
     open: number;
@@ -61,7 +71,13 @@ export function LiveMarketPanel({ initialInstrument }: { initialInstrument: stri
     volume: number;
     complete: boolean;
     updates: number;
+    /** SSE v2: "live" while developing, "historical" once complete; gap
+     *  flags missed klines (REST-backfilled server-side). */
+    quality: string | null;
+    gap: boolean | null;
   } | null>(null);
+  /** Any gap flag observed (quote or candle) — shown as a standing warning. */
+  const [gapObserved, setGapObserved] = useState(false);
   const [eventCount, setEventCount] = useState(0);
   const [error, setError] = useState<string | null>(null);
   const streamRef = useRef<{ close: () => void } | null>(null);
@@ -76,7 +92,7 @@ export function LiveMarketPanel({ initialInstrument }: { initialInstrument: stri
     streamRef.current = null;
     userWantsStream.current = false;
     setRunning(false);
-    setStatus((s) => s ?? { phase: "stopped", detail: "stopped", lastActivityAt: null, upstreamConnected: null });
+    setStatus((s) => s ?? { phase: "stopped", detail: "stopped", lastActivityAt: null, upstreamConnected: null, provider: null, lastMessageAt: null });
   }, []);
 
   const start = useCallback(() => {
@@ -87,6 +103,7 @@ export function LiveMarketPanel({ initialInstrument }: { initialInstrument: stri
     setQuote(null);
     setCandle(null);
     setEventCount(0);
+    setGapObserved(false);
     streamRef.current?.close();
     streamRef.current = openMarketStream({
       instrument: instrument.trim().toUpperCase(),
@@ -94,8 +111,19 @@ export function LiveMarketPanel({ initialInstrument }: { initialInstrument: stri
       onEvent: (event: StreamEvent) => {
         setEventCount((n) => n + 1);
         if (isQuoteEvent(event)) {
-          setQuote({ bid: event.bid, ask: event.ask, at: event.timestamp });
+          if (event.gap) setGapObserved(true);
+          setQuote({
+            bid: event.bid,
+            ask: event.ask,
+            at: event.timestamp,
+            ageSeconds: typeof event.age_seconds === "number" ? event.age_seconds : null,
+            stale: typeof event.stale === "boolean" ? event.stale : null,
+            gap: typeof event.gap === "boolean" ? event.gap : null,
+            updateId: typeof event.update_id === "number" ? event.update_id : null,
+            quality: typeof event.quality === "string" ? event.quality : null,
+          });
         } else if (isCandleEvent(event)) {
+          if (event.gap) setGapObserved(true);
           setCandle((prev) => ({
             openedAt: event.opened_at,
             open: event.open,
@@ -105,12 +133,18 @@ export function LiveMarketPanel({ initialInstrument }: { initialInstrument: stri
             volume: event.volume,
             complete: event.complete,
             updates: prev && prev.openedAt === event.opened_at ? prev.updates + 1 : 1,
+            quality: typeof event.quality === "string" ? event.quality : null,
+            gap: typeof event.gap === "boolean" ? event.gap : null,
           }));
         }
       },
       onStatus: (s) => {
         setStatus(s);
-        if (s.phase === "stopped" && s.detail && /platform build|Stream cap/.test(s.detail)) {
+        if (
+          (s.phase === "stopped" || s.phase === "expired") &&
+          s.detail &&
+          /platform build|Stream cap|session is no longer valid/.test(s.detail)
+        ) {
           setError(s.detail);
           userWantsStream.current = false;
           setRunning(false);
@@ -128,7 +162,7 @@ export function LiveMarketPanel({ initialInstrument }: { initialInstrument: stri
     if (!visible && streamRef.current) {
       streamRef.current.close();
       streamRef.current = null;
-      setStatus({ phase: "stopped", detail: "suspended — tab hidden (resumes when you return)", lastActivityAt: null, upstreamConnected: null });
+      setStatus({ phase: "stopped", detail: "suspended — tab hidden (resumes when you return)", lastActivityAt: null, upstreamConnected: null, provider: null, lastMessageAt: null });
     } else if (visible && !streamRef.current) {
       start();
     }
@@ -238,18 +272,77 @@ export function LiveMarketPanel({ initialInstrument }: { initialInstrument: stri
               </span>
             ) : null}
             <span className="chip chip-faint">events received: {eventCount}</span>
+            {status?.provider ? (
+              <span
+                className="chip chip-faint"
+                title="The provider named by the stream's own events/heartbeats (SSE schema v2)."
+              >
+                provider: {status.provider}
+              </span>
+            ) : null}
+            {status?.lastMessageAt ? (
+              <span
+                className="chip chip-faint"
+                title="The upstream's last message time, from the platform's heartbeat comments (SSE schema v2)."
+              >
+                upstream last message: {utcTime(status.lastMessageAt)}
+              </span>
+            ) : null}
+            {gapObserved ? (
+              <span
+                className="chip chip-warn"
+                title="The platform flagged a missed sequence (SSE v2 gap flag): ticks/klines were skipped; candles are REST-backfilled server-side, book ticks are not. Shown as a warning — never hidden."
+              >
+                gap detected — missed events were flagged by the platform
+              </span>
+            ) : null}
             <span className="faint">
               transport: Binance WebSocket upstream → platform SSE (fetch/ReadableStream; bearer in the Authorization header, never in the URL)
+              {status?.phase === "expired" ? "" : " · SSE schema v2"}
             </span>
           </div>
 
+          {status?.phase === "expired" ? (
+            <div className="banner banner-danger" role="alert">
+              <div className="banner-body">
+                <strong>Session expired — the stream ended.</strong>
+                <div>
+                  The platform re-validates credentials mid-stream (SSE v2)
+                  and ended this one because the credential was revoked or
+                  expired. The feed is never silently replaced by reference
+                  or cached data. Sign in again to restart the stream.
+                </div>
+              </div>
+            </div>
+          ) : null}
+
           {quote ? (
-            <div className="quote-grid" role="group" aria-label="Live quote">
-              <QuoteCell label="bid" value={quote.bid.toFixed(2)} />
-              <QuoteCell label="ask" value={quote.ask.toFixed(2)} />
-              <QuoteCell label="mid" value={((quote.bid + quote.ask) / 2).toFixed(2)} />
-              <QuoteCell label="spread" value={(quote.ask - quote.bid).toFixed(2)} />
-              <QuoteCell label="quote time" value={utcTime(quote.at)} />
+            <div>
+              <div className="quote-grid" role="group" aria-label="Live quote">
+                <QuoteCell label="bid" value={quote.bid.toFixed(2)} />
+                <QuoteCell label="ask" value={quote.ask.toFixed(2)} />
+                <QuoteCell label="mid" value={((quote.bid + quote.ask) / 2).toFixed(2)} />
+                <QuoteCell label="spread" value={(quote.ask - quote.bid).toFixed(2)} />
+                <QuoteCell label="quote time" value={utcTime(quote.at)} />
+                {quote.ageSeconds != null ? (
+                  <QuoteCell
+                    label="quote age (server)"
+                    value={`${quote.ageSeconds.toFixed(1)}s`}
+                  />
+                ) : null}
+                {quote.updateId != null ? (
+                  <QuoteCell label="sequence (update_id)" value={String(quote.updateId)} />
+                ) : null}
+              </div>
+              {quote.stale ? (
+                <p
+                  className="chip chip-warn"
+                  style={{ marginTop: "var(--space-2)", display: "inline-block" }}
+                  title="The platform's own staleness bound was exceeded (SSE v2 stale flag on the quote event)."
+                >
+                  stale — the platform flagged this quote as older than its staleness bound
+                </p>
+              ) : null}
             </div>
           ) : (
             <p className="faint">No quote yet — waiting for the first event.</p>
@@ -268,6 +361,22 @@ export function LiveMarketPanel({ initialInstrument }: { initialInstrument: stri
                     developing (live)
                   </span>
                 )}
+                {candle.quality ? (
+                  <span
+                    className="chip chip-faint"
+                    title="SSE v2 quality field: 'live' while the candle develops, 'historical' once complete — the platform's own label for what this data is."
+                  >
+                    quality: {candle.quality}
+                  </span>
+                ) : null}
+                {candle.gap ? (
+                  <span
+                    className="chip chip-warn"
+                    title="SSE v2 gap flag: klines were missed before this one; the platform REST-backfills them."
+                  >
+                    gap before this candle
+                  </span>
+                ) : null}
                 <span className="faint">{candle.updates} update{candle.updates === 1 ? "" : "s"}</span>
               </div>
               <div className="md-table-wrap" style={{ marginTop: "var(--space-2)" }}>

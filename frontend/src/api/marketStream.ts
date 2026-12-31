@@ -1,19 +1,29 @@
 /**
  * Market SSE client — fetch/ReadableStream consumer of Eurelia's
- * GET /api/v1/market/stream (branch agent/eurelia-market, verified
- * read-only before typing).
+ * GET /api/v1/market/stream, implementing **SSE schema v2** (branch
+ * agent/eurelia-market @ fb42950, commit e7feb60, verified read-only
+ * before typing; v2 is additive and backward compatible with the v1
+ * fields this client already parsed).
  *
  * Contract implemented here, exactly as the platform emits it:
  * - Bearer auth via the Authorization HEADER (the browser EventSource API
  *   cannot set headers; a token in a query string would leak into logs —
  *   the platform deliberately does not offer that, and neither do we).
- * - Initial `{"type":"subscribed","stream":{...},"transport":"websocket"}`.
- * - `{"type":"quote", instrument, bid, ask, timestamp, transport}` events.
- * - `{"type":"candle", instrument, timeframe, opened_at, OHLCV, complete,
- *   transport}` events — the developing candle is explicit (`complete`
- *   false); completed candles persist server-side.
- * - Heartbeat COMMENTS `: heartbeat {stream} connected={bool}` every 15 s:
- *   liveness proof + honest upstream-connection state.
+ * - MID-STREAM RE-AUTH (v2): the server re-validates the credential at
+ *   heartbeat cadence and ENDS the stream when it was revoked/expired.
+ *   The client then reconnects, receives 401, and stops with a distinct
+ *   expired phase — never a reconnect loop, never a silent fallback.
+ * - Initial `{"type":"subscribed","stream":{...},"transport":"websocket",
+ *   schema_version":2,"provider":"binance"}`.
+ * - Quote events (v2): + schema_version, provider, quality ("live"),
+ *   update_id (Binance sequence u), gap (missed ticks), stale (age over
+ *   the server's staleness bound) and age_seconds (server-computed).
+ * - Candle events (v2): + schema_version, provider, quality — "live"
+ *   while developing, "historical" once complete — and gap (missed
+ *   klines, REST-backfilled server-side).
+ * - Heartbeat COMMENTS every 15 s: `: heartbeat {stream}
+ *   connected={bool} provider={name} last_message_at={ts}` — liveness,
+ *   honest upstream-connection state, provider and last-message time.
  * - 429 when the user already holds 5 concurrent streams: surfaced as an
  *   error, never auto-hammered.
  *
@@ -35,6 +45,9 @@ export type StreamEvent =
         transport: string;
       };
       transport: string;
+      /** SSE schema v2 (fb42950): additive. */
+      schema_version?: number;
+      provider?: string;
     }
   | {
       type: "quote";
@@ -43,6 +56,18 @@ export type StreamEvent =
       ask: number;
       timestamp: string;
       transport: string;
+      /** SSE schema v2 (fb42950): additive, all optional for v1 servers. */
+      schema_version?: number;
+      provider?: string;
+      quality?: string;
+      /** Binance bookTicker sequence u — gap detection is the server's. */
+      update_id?: number;
+      /** True when ticks were missed (the book moved on; not backfillable). */
+      gap?: boolean;
+      /** True when the server's own staleness bound was exceeded. */
+      stale?: boolean;
+      /** Server-computed event age in seconds. */
+      age_seconds?: number;
     }
   | {
       type: "candle";
@@ -56,10 +81,23 @@ export type StreamEvent =
       volume: number;
       complete: boolean;
       transport: string;
+      /** SSE schema v2 (fb42950): additive. */
+      schema_version?: number;
+      provider?: string;
+      /** "live" while the candle develops, "historical" once complete. */
+      quality?: string;
+      /** True when klines were missed (the server REST-backfills them). */
+      gap?: boolean;
     }
   | { type: string; [k: string]: unknown };
 
-export type StreamPhase = "connecting" | "live" | "reconnecting" | "stopped";
+export type StreamPhase =
+  | "connecting"
+  | "live"
+  | "reconnecting"
+  /** The credential was revoked/expired (mid-stream re-auth or 401). */
+  | "expired"
+  | "stopped";
 
 /** Type guards (the catch-all event member otherwise defeats narrowing). */
 export function isQuoteEvent(
@@ -87,6 +125,10 @@ export interface StreamStatus {
   lastActivityAt: number | null;
   /** From heartbeat comments: is the upstream WebSocket connected? */
   upstreamConnected: boolean | null;
+  /** SSE v2: the provider named by events/heartbeats (e.g. "binance"). */
+  provider: string | null;
+  /** SSE v2: the upstream's last message time, from heartbeat comments. */
+  lastMessageAt: string | null;
 }
 
 export interface MarketStreamOptions {
@@ -115,10 +157,19 @@ export function openMarketStream(opts: MarketStreamOptions): { close: () => void
   let lastActivityAt: number | null = null;
   let connectedAt: number | null = null;
   let upstreamConnected: boolean | null = null;
+  let provider: string | null = null;
+  let lastMessageAt: string | null = null;
   let staleTimer: ReturnType<typeof setInterval> | null = null;
 
   const emitStatus = (phase: StreamPhase, detail: string | null = null) =>
-    opts.onStatus({ phase, detail, lastActivityAt, upstreamConnected });
+    opts.onStatus({
+      phase,
+      detail,
+      lastActivityAt,
+      upstreamConnected,
+      provider,
+      lastMessageAt,
+    });
 
   /**
    * Per-CONNECTION controller: the outer controller belongs to the user
@@ -175,6 +226,16 @@ export function openMarketStream(opts: MarketStreamOptions): { close: () => void
       );
       return;
     }
+    if (response.status === 401) {
+      // v2 mid-stream re-auth: the server ends streams whose credential
+      // was revoked/expired; the reconnect then 401s. Stop honestly —
+      // never loop, never fall back to any other data source.
+      emitStatus(
+        "expired",
+        "Your session is no longer valid — the stream ended because the credential was revoked or expired. Sign in again to continue.",
+      );
+      return;
+    }
     if (response.status === 429) {
       const retryAfter = Number(response.headers.get("Retry-After") ?? "1");
       emitStatus(
@@ -216,6 +277,12 @@ export function openMarketStream(opts: MarketStreamOptions): { close: () => void
               lastActivityAt = Date.now();
               const connected = /connected=(true|false)/.exec(line);
               upstreamConnected = connected ? connected[1] === "true" : upstreamConnected;
+              // v2 heartbeat fields: provider and the upstream's own
+              // last-message time (freshness straight from the source).
+              const hbProvider = /provider=([^\s]+)/.exec(line);
+              if (hbProvider) provider = hbProvider[1];
+              const hbLast = /last_message_at=([^\s]*)/.exec(line);
+              if (hbLast && hbLast[1]) lastMessageAt = hbLast[1];
               continue;
             }
             if (line.startsWith("data:")) {
@@ -223,7 +290,15 @@ export function openMarketStream(opts: MarketStreamOptions): { close: () => void
               const payload = line.slice(5).trim();
               if (!payload) continue;
               try {
-                opts.onEvent(JSON.parse(payload) as StreamEvent);
+                const event = JSON.parse(payload) as StreamEvent;
+                // v2: events name their own provider (schema_version 2).
+                if (
+                  (event.type === "quote" || event.type === "candle") &&
+                  typeof event.provider === "string"
+                ) {
+                  provider = event.provider;
+                }
+                opts.onEvent(event);
               } catch {
                 // A partial/malformed frame is dropped verbatim — never
                 // fabricated into an event.
@@ -264,4 +339,10 @@ export function openMarketStream(opts: MarketStreamOptions): { close: () => void
       emitStatus("stopped", "stopped by the user");
     },
   };
+}
+
+/** Parse a naive-UTC ISO timestamp (platform convention) to ms epoch. */
+export function streamTimeToMs(iso: string): number {
+  const normalized = /Z$|[+-]\d\d:?\d\d$/.test(iso) ? iso : `${iso}Z`;
+  return new Date(normalized).getTime();
 }

@@ -20,10 +20,55 @@ vi.mock("@/api/marketStream", () => ({
 
 import { openMarketStream } from "@/api/marketStream";
 
+type Status = {
+  phase: string;
+  detail: string | null;
+  lastActivityAt: number | null;
+  upstreamConnected: boolean | null;
+  provider?: string | null;
+  lastMessageAt?: string | null;
+};
+
 type Handler = {
   onEvent: (e: unknown) => void;
-  onStatus: (s: { phase: string; detail: string | null; lastActivityAt: number | null; upstreamConnected: boolean | null }) => void;
+  onStatus: (s: Status) => void;
 };
+
+/** A v2 quote event exactly as the platform emits it (fb42950). */
+const v2Quote = {
+  type: "quote",
+  instrument: "BTCUSDT",
+  bid: 60000.5,
+  ask: 60001.5,
+  timestamp: "2026-12-31T12:00:00",
+  transport: "websocket",
+  schema_version: 2,
+  provider: "binance",
+  quality: "live",
+  update_id: 48271,
+  gap: false,
+  stale: false,
+  age_seconds: 0.412,
+};
+
+/** A v2 candle event exactly as the platform emits it (fb42950). */
+const v2Candle = (complete: boolean) => ({
+  type: "candle",
+  instrument: "BTCUSDT",
+  timeframe: "1m",
+  opened_at: "2026-12-31T12:00:00",
+  open: 60000,
+  high: 60010,
+  low: 59990,
+  close: 60005,
+  volume: 12.5,
+  complete,
+  transport: "websocket",
+  schema_version: 2,
+  provider: "binance",
+  quality: complete ? "historical" : "live",
+  gap: false,
+});
 
 beforeEach(() => {
   clearSessionStorage();
@@ -43,7 +88,7 @@ describe("LiveMarketPanel", () => {
     let handler: Handler | null = null;
     vi.mocked(openMarketStream).mockImplementation((opts) => {
       handler = opts as unknown as Handler;
-      return { close: () => opts.onStatus({ phase: "stopped", detail: "stopped by the user", lastActivityAt: null, upstreamConnected: null }) };
+      return { close: () => opts.onStatus({ phase: "stopped", detail: "stopped by the user", lastActivityAt: null, upstreamConnected: null, provider: null, lastMessageAt: null }) };
     });
 
     renderWithProviders(<LiveMarketPanel initialInstrument="BTCUSDT" />);
@@ -60,6 +105,8 @@ describe("LiveMarketPanel", () => {
       detail: "upstream: websocket-upstream",
       lastActivityAt: Date.now(),
       upstreamConnected: true,
+      provider: "binance",
+      lastMessageAt: "2026-12-31T12:00:01",
     });
     (handler as unknown as Handler).onEvent({
       type: "quote",
@@ -164,6 +211,8 @@ describe("LiveMarketPanel", () => {
             "This platform build does not serve /api/v1/market/stream — prerequisite: Eurelia's streaming module (branch agent/eurelia-market) integrated by the lead architect.",
           lastActivityAt: null,
           upstreamConnected: null,
+          provider: null,
+          lastMessageAt: null,
         });
       }, 0);
       return { close: () => undefined };
@@ -196,6 +245,88 @@ describe("LiveMarketPanel", () => {
     expect(JSON.parse(localStorage.getItem("morgaen.watchlist.draft.v1") ?? "[]")).toHaveLength(0);
   });
 
+  it("renders SSE v2 fields: provider, quality, server-computed age, sequence", async () => {
+    let handler: Handler | null = null;
+    vi.mocked(openMarketStream).mockImplementation((opts) => {
+      handler = opts as unknown as Handler;
+      return { close: () => undefined };
+    });
+    renderWithProviders(<LiveMarketPanel initialInstrument="BTCUSDT" />);
+    await userEvent.click(screen.getByRole("button", { name: "Start live stream" }));
+
+    const h = handler as unknown as Handler;
+    h.onStatus({
+      phase: "live",
+      detail: null,
+      lastActivityAt: Date.now(),
+      upstreamConnected: true,
+      provider: "binance",
+      lastMessageAt: "2026-12-31T12:00:01",
+    });
+    h.onEvent(v2Quote);
+    h.onEvent(v2Candle(false));
+
+    await waitFor(() => expect(screen.getByText("60000.50")).toBeInTheDocument());
+    // v2 chips: provider + upstream last-message from heartbeat/status.
+    expect(screen.getByText("provider: binance")).toBeInTheDocument();
+    expect(screen.getByText(/upstream last message:/i)).toBeInTheDocument();
+    // v2 quote cells: server-computed age + sequence id.
+    expect(screen.getByText("0.4s")).toBeInTheDocument();
+    expect(screen.getByText("48271")).toBeInTheDocument();
+    // v2 candle quality: developing candle is live data.
+    expect(screen.getByText("quality: live")).toBeInTheDocument();
+    expect(screen.getByText(/SSE schema v2/i)).toBeInTheDocument();
+  });
+
+  it("shows gap and stale warnings from the platform's own v2 flags", async () => {
+    let handler: Handler | null = null;
+    vi.mocked(openMarketStream).mockImplementation((opts) => {
+      handler = opts as unknown as Handler;
+      return { close: () => undefined };
+    });
+    renderWithProviders(<LiveMarketPanel initialInstrument="BTCUSDT" />);
+    await userEvent.click(screen.getByRole("button", { name: "Start live stream" }));
+
+    const h = handler as unknown as Handler;
+    h.onEvent({ ...v2Quote, gap: true, stale: true, age_seconds: 42.7 });
+    h.onEvent({ ...v2Candle(false), gap: true });
+
+    await waitFor(() =>
+      expect(screen.getByText(/gap detected — missed events were flagged/i)).toBeInTheDocument(),
+    );
+    expect(screen.getByText(/stale — the platform flagged this quote/i)).toBeInTheDocument();
+    expect(screen.getByText("gap before this candle")).toBeInTheDocument();
+    expect(screen.getByText("42.7s")).toBeInTheDocument();
+  });
+
+  it("stops with an explicit expired state on mid-stream re-auth failure (v2) — no fallback data", async () => {
+    vi.mocked(openMarketStream).mockImplementation((opts) => {
+      setTimeout(
+        () =>
+          opts.onStatus({
+            phase: "expired",
+            detail:
+              "Your session is no longer valid — the stream ended because the credential was revoked or expired. Sign in again to continue.",
+            lastActivityAt: null,
+            upstreamConnected: null,
+            provider: "binance",
+            lastMessageAt: null,
+          }),
+        0,
+      );
+      return { close: () => undefined };
+    });
+    renderWithProviders(<LiveMarketPanel initialInstrument="BTCUSDT" />);
+    await userEvent.click(screen.getByRole("button", { name: "Start live stream" }));
+
+    await waitFor(() => expect(screen.getByRole("alert")).toBeInTheDocument());
+    expect(screen.getByText(/Session expired — the stream ended/i)).toBeInTheDocument();
+    expect(screen.getByText(/never silently replaced/i)).toBeInTheDocument();
+    // The start button is back (stopped, not stuck), and no data is shown.
+    expect(screen.getByRole("button", { name: "Start live stream" })).toBeInTheDocument();
+    expect(screen.queryByLabelText("Live quote")).not.toBeInTheDocument();
+  });
+
   it("stops the stream on unmount (no orphan subscriptions)", async () => {
     const close = vi.fn();
     vi.mocked(openMarketStream).mockImplementation((opts) => {
@@ -206,6 +337,8 @@ describe("LiveMarketPanel", () => {
             detail: null,
             lastActivityAt: Date.now(),
             upstreamConnected: true,
+            provider: "binance",
+            lastMessageAt: null,
           }),
         0,
       );

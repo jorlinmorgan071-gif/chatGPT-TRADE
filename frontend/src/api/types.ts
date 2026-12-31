@@ -275,6 +275,33 @@ export interface MarketHealth {
   circuit_open_until?: string | null;
   clock_drift_seconds?: number;
   note?: string;
+  /** Cross-provider semantics (Eurelia fb42950): what this provider's
+   *  data IS — a two-sided executable book vs a single published
+   *  reference rate; whether it is intraday. Rendered, never guessed. */
+  quote_type?: "two_sided_book" | "single_rate_reference" | string;
+  executable_pricing?: boolean;
+  intraday?: boolean;
+  /** Honest stream-layer description (distinct from adapter transport). */
+  stream_layer?: string;
+  /** The live stream dashboard, when the platform runs a stream manager. */
+  stream?: {
+    running?: boolean;
+    connected?: boolean;
+    transport?: string;
+    connect_attempts?: number;
+    reconnects?: number;
+    last_connected_at?: string | null;
+    last_message_at?: string | null;
+    last_error?: string | null;
+    messages?: number;
+    quotes_persisted?: number;
+    candles_persisted?: number;
+    sequence_gaps?: number;
+    backfills?: number;
+    dropped_events?: number;
+    subscriptions?: { instrument?: string; timeframe?: string | null; stream?: string; holders?: number }[];
+    [k: string]: unknown;
+  } | null;
   [k: string]: unknown;
 }
 

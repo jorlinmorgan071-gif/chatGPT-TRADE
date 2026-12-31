@@ -186,6 +186,42 @@ export function MarketView() {
             {typeof health.clock_drift_seconds === "number" ? (
               <span className="faint">clock drift {health.clock_drift_seconds.toFixed(2)}s</span>
             ) : null}
+            {health.quote_type ? (
+              <span
+                className="chip chip-faint"
+                title="Cross-provider semantics from the platform: what this provider's data IS. A two-sided book is executable pricing; a single published rate is a reference — never shown as tradable intraday prices."
+              >
+                {health.quote_type === "two_sided_book"
+                  ? "two-sided book"
+                  : health.quote_type === "single_rate_reference"
+                    ? "single reference rate"
+                    : health.quote_type}
+                {typeof health.executable_pricing === "boolean"
+                  ? health.executable_pricing
+                    ? " · executable"
+                    : " · not executable"
+                  : ""}
+                {typeof health.intraday === "boolean"
+                  ? health.intraday
+                    ? " · intraday"
+                    : " · daily"
+                  : ""}
+              </span>
+            ) : null}
+            {health.stream ? (
+              <span
+                className={`chip ${health.stream.connected ? "chip-ok" : "chip-warn"}`}
+                title={`The platform's live stream layer (from market.health): ${health.stream.connected ? "connected" : "not connected"}${typeof health.stream.sequence_gaps === "number" ? ` · ${health.stream.sequence_gaps} sequence gaps` : ""}${typeof health.stream.reconnects === "number" ? ` · ${health.stream.reconnects} reconnects` : ""}${health.stream.last_message_at ? ` · last message ${health.stream.last_message_at}` : ""}.`}
+              >
+                stream layer: {health.stream.connected ? "connected" : health.stream.running ? "running" : "idle"}
+                {typeof health.stream.sequence_gaps === "number" && health.stream.sequence_gaps > 0
+                  ? ` · ${health.stream.sequence_gaps} gaps`
+                  : ""}
+                {typeof health.stream.reconnects === "number" && health.stream.reconnects > 0
+                  ? ` · ${health.stream.reconnects} reconnects`
+                  : ""}
+              </span>
+            ) : null}
             <span
               className="chip chip-faint"
               title="The platform polls REST endpoints; it never claims a live stream."
