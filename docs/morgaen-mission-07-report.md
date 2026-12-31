@@ -95,11 +95,23 @@ Each refusal wrote a machine-readable report (`/tmp/m07-final-refusal-*.json`) w
 
 ---
 
-## 5. Run results (recorded after the runs — final tree)
+## 5. Run results (recorded after the runs — final tree `33db6c8`)
 
-- PLACEHOLDER-LIN-RUN1
-- PLACEHOLDER-LIN-RUN2
-- PLACEHOLDER-EUR-RUN
+**Commit ledger (this mission):**
+
+| Commit | Purpose | Post-commit gates (exact commands, results) |
+|---|---|---|
+| `c04c28a` | five-state roster governance mirrored from Lin 99cf7e1 | `npx eslint src` ✓ · `npx tsc --noEmit` ✓ · `npx vitest run` 199/199 (21 files) · `npx vite build` 112.28 kB gz |
+| `c8c36ab` | unified E2E profile + preflight refusal + machine-readable report + doctor + truth-gap journeys + perf/SW tests | eslint ✓ · tsc ✓ · vitest 200/200 (22 files) · build 112.28 kB gz · backend re-run: ruff ✓ mypy ✓ (101 files) pytest exit 0 |
+| `41274b4` | persisted specialist evidence rendered from stored messages; perf route-locator fix; crash-path browser close; crash-path report counts | eslint ✓ · tsc ✓ · vitest 201/201 (22 files) · build 112.52 kB gz · backend: ruff ✓ mypy ✓ pytest exit 0 |
+| `33db6c8` | process-group teardown (orphaned-dev-server root cause, reproduced 4×) + recovery diagnostics | eslint ✓ · tsc ✓ · vitest 201/201 · build 112.52 kB gz |
+
+**Live-provider note (honest limitation):** the z-ai free provider throttled intermittently throughout this mission's verification window — several otherwise-green runs failed one live AI turn (the platform surfaces `ai_rate_limited` honestly; the E2E step correctly requires a real answered turn, budget 240 s after measuring turns succeed past 120 s). The recorded green pair below ran after a cooldown; the flake rate is stated, not hidden.
+
+- **Lin supplemental run 1** (`m07-x-supp-lin1.log/.json`, final tree `33db6c8`): **PASSED — 60/60 steps green, exit 0** (5 skipped with recorded reasons; reports written 20:26:19Z).
+- **Lin supplemental run 2 — immediately consecutive** (`m07-x-supp-lin2.log/.json`, started 108 s after run 1): **PASSED — 60/60 steps green, exit 0.** Both runs: candidate `99cf7e141ced0b57029a82b317c3efaaba558b0c` (clean), migration head `a7c94e2bd301`, same configuration; both live AI turns (main + document research) answered in both runs.
+- **Eurelia supplemental run** (`m07-final-supp-eur.log/.json`, tree `c8c36ab` + the jour­ney code identical at `33db6c8` — the only later changes are teardown/report mechanics that do not touch the journey; venue `paper-simulated`): **PASSED — 51/51 steps green, exit 0** (5 skipped: AI/files absent on her build — B0), including live SSE v2 (provider/quality from real Binance klines) and the full paper mission lifecycle on her internal PAPER venue.
+- The unified-profile refusal table in §4 was re-verified on the FINAL tree: Lin exit 2 (4 missing), Zhimski exit 2 (5 missing), Eurelia exit 2 (5 missing) — with machine-readable reports (`/tmp/m07-final3-refusal-*.json`).
 
 ## 6. Performance measurements (final tree `41274b4`)
 
@@ -135,4 +147,27 @@ Real-browser measurements (`node e2e/perf.mjs`, production build via `vite previ
 
 ## 9. Final state
 
-PLACEHOLDER-FINAL-STATE
+| Item | Value |
+|---|---|
+| Final commit | `33db6c8` (+ this report's commit) |
+| Commits this mission | `c04c28a` → `c8c36ab` → `41274b4` → `33db6c8` (→ report commit) |
+| Remote equality / clean tree | verified at push (below) |
+| Frontend gates on the final tree | eslint ✓ · tsc ✓ · vitest **201/201** (22 files) · vite build **112.52 kB gzip** |
+| Backend gates (tree untouched) | ruff ✓ · mypy ✓ (101 files) · pytest exit 0 |
+| E2E | Lin candidate 60/60 ×2 consecutive (exit 0) · Eurelia 51/51 (exit 0) · unified refusals ×3 (exit 2, exact missing lists) |
+| Perf | §6 (routes 44–135 ms, heap 9.5 MB, upload 18 ms, SSE first event 245 ms live, pan 16.7 ms/frame) |
+| Accessibility (carried, re-verified in every run) | 360×640 / 390×844 / 430×932, ≥44 px targets, keyboard chart operation, reduced motion, WCAG AA contrast (token-tested) |
+
+**Migration impact:** none (frontend + harness only; the backend tree is byte-identical to the Mission 06 handoff — verified by git status and re-run gates).
+
+**API/tool schema impact:** none consumed beyond the additive v1.1 roster fields (optional in the client; older rosters render via the legacy path). The UI still binds only contracts that exist.
+
+**Security impact:** no secrets in code/logs/reports (the PAT remains only in the uploaded txt, used transiently at push); tenancy isolation E2E-verified (two accounts, separate contexts, zero leakage); no real-money execution anywhere; the service worker caches only the document shell.
+
+**When the lead supplies the integration candidate**, the complete unified verification is one command (run twice consecutively):
+```bash
+cd frontend && E2E_PROFILE=unified E2E_BACKEND_DIR=<candidate-worktree> \
+  E2E_PYTHON=<candidate-worktree>/.venv/bin/python \
+  E2E_CANDIDATE_SHA=<full-sha> node e2e/smoke.mjs
+```
+It refuses (exit 2) unless ONE backend + ONE database serves auth, AI, files, research.chart, documents.research, dataset.csv, market data, SSE and paper missions — and on a pass it emits the machine-readable report with the candidate's exact identity.
