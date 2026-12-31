@@ -68,6 +68,13 @@ class Settings(BaseSettings):
     #: Rows kept per (provider, instrument, timeframe) in market_observations.
     market_observations_retention: int = Field(default=2000, ge=100, le=100_000)
 
+    # Demo broker adapter (DEMO order routing only; real trading is forbidden
+    # in this scope). No driver ships with this milestone: the seam honestly
+    # reports unconfigured until a verified adapter + credentials exist.
+    demo_broker: str = ""
+    demo_broker_api_key: str = Field(default="", repr=False)
+    demo_broker_api_secret: str = Field(default="", repr=False)
+
     # Real-money trading - hard off by default, requires explicit acknowledgement.
     real_trading_enabled: bool = False
     real_trading_ack: str = ""

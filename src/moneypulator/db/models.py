@@ -333,6 +333,7 @@ class DemoAccount(IdMixin, TimestampMixin, Base):
 
 class Order(IdMixin, Base):
     __tablename__ = "orders"
+    __table_args__ = (Index("ix_orders_user_idempotency", "user_id", "idempotency_key"),)
 
     id: Mapped[str] = _id("ord")
     demo_account_id: Mapped[str] = mapped_column(
@@ -348,6 +349,8 @@ class Order(IdMixin, Base):
     limit_price: Mapped[float | None] = mapped_column(Numeric(20, 8), nullable=True)
     status: Mapped[str] = mapped_column(String(16), default="pending", nullable=False)
     broker_order_id: Mapped[str | None] = mapped_column(String(64), nullable=True)
+    #: Caller-supplied duplicate-order protection key (unique per user).
+    idempotency_key: Mapped[str | None] = mapped_column(String(64), nullable=True)
     submitted_at: Mapped[datetime | None] = mapped_column(DateTime(), nullable=True)
     confirmed_at: Mapped[datetime | None] = mapped_column(DateTime(), nullable=True)
     metadata_json: Mapped[dict[str, Any] | None] = mapped_column("metadata", JSON(), nullable=True)
@@ -403,3 +406,43 @@ class PerformanceMetric(IdMixin, Base):
     unit: Mapped[str] = mapped_column(String(16), default="", nullable=False)
     source: Mapped[str] = mapped_column(String(64), default="", nullable=False)
     computed_at: Mapped[datetime] = mapped_column(DateTime(), default=utcnow, nullable=False)
+
+
+class RiskLimitsRow(IdMixin, TimestampMixin, Base):
+    """Server-enforced demo risk limits per user (conservative defaults).
+
+    Eurelia: the RiskGuardian reads/writes this row immediately before any
+    demo order submission; nothing bypasses it because all order routing is
+    a tool that runs the check first. The emergency stop halts all demo
+    order submission for the user until explicitly cleared.
+    """
+
+    __tablename__ = "risk_limits"
+
+    id: Mapped[str] = _id("rsk")
+    user_id: Mapped[str] = mapped_column(
+        ForeignKey("users.id", ondelete="CASCADE"), nullable=False, unique=True
+    )
+    max_risk_per_trade_pct: Mapped[float] = mapped_column(
+        Numeric(6, 4), default=1.0, nullable=False
+    )
+    max_position_value: Mapped[float] = mapped_column(
+        Numeric(20, 8), default=5000, nullable=False
+    )
+    max_aggregate_exposure: Mapped[float] = mapped_column(
+        Numeric(20, 8), default=20000, nullable=False
+    )
+    max_open_positions: Mapped[int] = mapped_column(Integer, default=5, nullable=False)
+    max_daily_loss_pct: Mapped[float] = mapped_column(
+        Numeric(6, 4), default=3.0, nullable=False
+    )
+    max_equity_drawdown_pct: Mapped[float] = mapped_column(
+        Numeric(6, 4), default=10.0, nullable=False
+    )
+    min_trade_interval_seconds: Mapped[int] = mapped_column(
+        Integer, default=60, nullable=False
+    )
+    allowed_instruments: Mapped[list[Any] | None] = mapped_column(JSON(), nullable=True)
+    emergency_stop: Mapped[bool] = mapped_column(Boolean(), default=False, nullable=False)
+    emergency_stop_at: Mapped[datetime | None] = mapped_column(DateTime(), nullable=True)
+    emergency_stop_reason: Mapped[str | None] = mapped_column(String(255), nullable=True)

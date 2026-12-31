@@ -15,6 +15,8 @@ engine-specific JSON functions.
 
 from __future__ import annotations
 
+from datetime import datetime
+
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
@@ -181,3 +183,38 @@ def observation_payload(row: MarketObservation) -> dict[str, object]:
         "created_at": row.created_at.isoformat(),
         **payload,
     }
+
+
+def latest_reference_price(
+    session: Session, instrument: str
+) -> tuple[float, datetime] | None:
+    """Newest usable price for an instrument: the latest quote (mid) or,
+    lacking quotes, the latest candle close. Returns (price, observed_at).
+
+    Used by the risk guardian to value orders; age is checked by the caller
+    (stale data must be refused, not guessed from).
+    """
+    quote_row = session.scalar(
+        select(MarketObservation)
+        .where(
+            MarketObservation.instrument == instrument,
+            MarketObservation.timeframe == _QUOTE_TIMEFRAME,
+        )
+        .order_by(MarketObservation.observed_at.desc())
+        .limit(1)
+    )
+    if quote_row is not None and quote_row.payload:
+        mid = quote_row.payload.get("mid")
+        if mid is not None:
+            return float(mid), quote_row.observed_at
+    candle_row = session.scalar(
+        select(MarketObservation)
+        .where(MarketObservation.instrument == instrument)
+        .order_by(MarketObservation.observed_at.desc())
+        .limit(1)
+    )
+    if candle_row is not None and candle_row.payload:
+        close = candle_row.payload.get("close")
+        if close is not None:
+            return float(close), candle_row.observed_at
+    return None

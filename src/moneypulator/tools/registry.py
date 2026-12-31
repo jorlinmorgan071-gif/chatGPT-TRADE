@@ -111,8 +111,13 @@ class ToolRegistry:
         # 1. Honest availability check
         status = tool.status()
         if status is not ToolStatus.OPERATIONAL:
-            hint = "configure MONEYPULATOR_MARKET_DATA_PROVIDER" if tool.external else (
-                "the tool reported itself unavailable; check server logs"
+            hint = (
+                getattr(tool, "status_hint", "")
+                or (
+                    "configure MONEYPULATOR_MARKET_DATA_PROVIDER"
+                    if tool.external
+                    else "the tool reported itself unavailable; check server logs"
+                )
             )
             # Independent audit FIRST (before the caller's session takes the
             # SQLite write lock via _record, which would deadlock it).

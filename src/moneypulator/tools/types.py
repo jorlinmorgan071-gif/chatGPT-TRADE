@@ -63,6 +63,9 @@ class Tool[InputT: BaseModel](ABC):
     timeout_seconds: float | None = None
     #: Marks tools that touch external systems (used by health reporting).
     external: bool = False
+    #: Operator-facing hint surfaced when this tool is not operational
+    #: (which configuration to provide). Empty -> registry default.
+    status_hint: str = ""
 
     @abstractmethod
     def status(self) -> ToolStatus:

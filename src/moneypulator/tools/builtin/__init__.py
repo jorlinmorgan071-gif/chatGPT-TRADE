@@ -19,6 +19,18 @@ from .market_data import (
     MarketQuoteTool,
 )
 from .memory_tools import MemoryNoteTool, MemoryRecallTool
+from .trading import (
+    DemoAccountCreateTool,
+    DemoAccountListTool,
+    DemoOrderCancelTool,
+    DemoOrdersListTool,
+    DemoOrderStatusTool,
+    DemoOrderSubmitTool,
+    DemoPositionsListTool,
+    RiskEmergencyStopTool,
+    RiskLimitsGetTool,
+    RiskLimitsSetTool,
+)
 
 
 def register_builtin_tools(registry: ToolRegistry, settings: Settings) -> None:
@@ -31,3 +43,13 @@ def register_builtin_tools(registry: ToolRegistry, settings: Settings) -> None:
     registry.register(MarketCandlesTool(market_service))
     registry.register(MarketHealthTool(market_service))
     registry.register(MarketObservationsTool(settings))
+    registry.register(DemoAccountCreateTool(settings))
+    registry.register(DemoAccountListTool(settings))
+    registry.register(DemoOrderSubmitTool(settings, market_service))
+    registry.register(DemoOrderStatusTool(settings))
+    registry.register(DemoOrderCancelTool(settings))
+    registry.register(DemoOrdersListTool())
+    registry.register(DemoPositionsListTool())
+    registry.register(RiskLimitsGetTool())
+    registry.register(RiskLimitsSetTool())
+    registry.register(RiskEmergencyStopTool())
