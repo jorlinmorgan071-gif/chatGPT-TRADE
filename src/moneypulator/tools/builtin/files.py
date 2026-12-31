@@ -121,9 +121,13 @@ class DocumentExtractTool(_FileToolMixin, Tool[DocumentExtractInput]):
 
 class ImageAnalyzeInput(_FileInput):
     vision: bool = Field(
-        default=True,
-        description="Also run vision-model analysis when a free vision "
-                    "model is available (limitations disclosed either way).",
+        default=False,
+        description=(
+            "EXPLICIT CONSENT: also send this image to the free vision "
+            "model for analysis. Default false - without this flag the "
+            "image NEVER leaves local deterministic processing (facts + "
+            "OCR), and the response says so in routing_disclosure."
+        ),
     )
 
 
@@ -156,9 +160,15 @@ class ImageAnalyzeTool(_FileToolMixin, Tool[ImageAnalyzeInput]):
         result["uncertainty_note"] = (
             "Visual analysis unavailable: "
             + ("no free vision-capable model is healthy"
-               if payload.vision else "disabled for this request")
+               if payload.vision else "not requested for this analysis")
             + "; conclusions above rely on deterministic image facts and "
               "verbatim OCR only."
+        )
+        # Routing disclosure (Mission 05 §3): the caller always sees
+        # whether the file content left local processing, and where to.
+        result["routing_disclosure"] = (
+            "no external model routing occurred for this request; "
+            "only local deterministic processing (facts + OCR) ran"
         )
         if payload.vision:
             try:
@@ -176,13 +186,23 @@ class ImageAnalyzeTool(_FileToolMixin, Tool[ImageAnalyzeInput]):
                 )
                 result["visual_analysis"] = analysis.text
                 result["vision_model"] = turn.model_id
+                result["routing_disclosure"] = (
+                    f"image content was sent to the FREE vision model "
+                    f"{turn.model_id} via provider '{analysis.provider}' "
+                    "for analysis (explicitly requested); OCR text above "
+                    "remains the local verbatim ground truth"
+                )
                 result["uncertainty_note"] = (
                     "Model observations carry the model's own uncertainty "
                     "language; OCR text above is the verbatim ground truth. "
                     "Prices/symbols are only reported when clearly legible."
                 )
             except Exception:  # noqa: BLE001 - vision is an honest extra
-                pass  # keep the disclosed OCR-only limitation
+                result["routing_disclosure"] = (
+                    "vision analysis was requested but no free "
+                    "vision-capable model is currently available; no "
+                    "external routing occurred"
+                )
         return result
 
 

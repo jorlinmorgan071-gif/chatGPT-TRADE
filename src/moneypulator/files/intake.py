@@ -57,6 +57,14 @@ _TEXT_TYPES = {
     "text/csv": ".csv",
 }
 
+#: Decompression-bomb caps for OOXML/ZIP containers (Mission 05 §3).
+#: A crafted tiny archive may DECLARE gigantic members; these caps are
+#: checked from the ZIP central directory BEFORE any member is
+#: decompressed, so a bomb is rejected at intake, not during extraction.
+_OOXML_MAX_MEMBERS = 512
+_OOXML_MAX_TOTAL_UNCOMPRESSED = 64 * 1024 * 1024   # 64 MiB declared total
+_OOXML_MAX_MEMBER_RATIO = 200                      # size / compressed-size
+
 
 class FileIntake:
     def __init__(self, settings: Settings, bus: EventBus) -> None:
@@ -83,15 +91,41 @@ class FileIntake:
 
         if data.startswith(_ZIP_MAGIC):
             # OOXML containers are ZIPs; identify by member directory.
+            # Bomb caps are enforced from the central directory BEFORE
+            # any member is decompressed (Mission 05 §3).
             from zipfile import ZipFile
 
             try:
                 with ZipFile(_BytesReader(data)) as archive:
-                    names = archive.namelist()
+                    infos = archive.infolist()
             except Exception as exc:  # noqa: BLE001 - untrusted input
                 raise InvalidInputError(
                     f"ZIP-based file could not be opened: {exc}"
                 ) from exc
+            if len(infos) > _OOXML_MAX_MEMBERS:
+                raise InvalidInputError(
+                    f"decompression bomb rejected: {len(infos)} ZIP "
+                    f"members exceeds the {_OOXML_MAX_MEMBERS}-member cap"
+                )
+            total = sum(info.file_size for info in infos)
+            if total > _OOXML_MAX_TOTAL_UNCOMPRESSED:
+                raise InvalidInputError(
+                    f"decompression bomb rejected: declared uncompressed "
+                    f"size {total} exceeds the "
+                    f"{_OOXML_MAX_TOTAL_UNCOMPRESSED}-byte cap"
+                )
+            for info in infos:
+                if (
+                    info.compress_size > 0
+                    and info.file_size // info.compress_size
+                    > _OOXML_MAX_MEMBER_RATIO
+                ):
+                    raise InvalidInputError(
+                        f"decompression bomb rejected: member "
+                        f"'{info.filename}' declares a compression ratio "
+                        f"above {_OOXML_MAX_MEMBER_RATIO}:1"
+                    )
+            names = [info.filename for info in infos]
             for prefix, (suffix, mime) in _OOXML_CONTENT_SUFFIXES.items():
                 if any(n.startswith(prefix) for n in names):
                     return mime, f".{suffix}"
@@ -275,9 +309,13 @@ class FileIntake:
         from sqlalchemy import select
 
         self._purge_expired(db, user_id=user_id)
+        # Purged files are gone from the user's view (their metadata
+        # rows remain in the DB for audit, but presenting deleted files
+        # in the listing would misrepresent retention).
         stmt = (
             select(StoredFile)
             .where(StoredFile.user_id == user_id)
+            .where(StoredFile.status != "purged")
             .order_by(StoredFile.created_at.desc())
         )
         return list(db.scalars(stmt))
