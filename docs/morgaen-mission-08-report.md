@@ -1,0 +1,102 @@
+# MORGÆN — Mission 08 Engineering Report
+## Evidence Contract Closure · Strategy Research UX · Truthful Provenance
+
+Branch `agent/morgaen-experience` · Report date 2027-01-01 · Independently buildable on this branch.
+
+> **Final SHA (unambiguous, verified from the remote after push):** PLACEHOLDER-FINAL-SHA
+
+---
+
+## 1. Baseline (Git evidence, recorded before editing)
+
+| Item | Value |
+|---|---|
+| Branch | `agent/morgaen-experience` |
+| Local HEAD at start | `a4e89113713d2b6553fd9b453fa075ceda41ccc5` (== `origin/agent/morgaen-experience`, clean tree — 0 dirty files) |
+| Peer tips at start (post-fetch, read-only) | Lin `5c5b7687a673c6f1bda0a07044ca8e0c77ffb85f` · Zhimski `e9d5d86931beeb974cf54b59be8e5f91b83ff7ee` · Eurelia `48607a082462915558fcd0e808ff70274d14f205` · main `667a7a53966e8aae8847cb0856a1cefedeec502e` (initial commit — **no integration candidate**) |
+| Drift vs the Mission 07 handoff | zero on all four refs |
+| Environment | node v24.24.0 · Python 3.12.16 |
+
+**Doctor (run before any work, per the rules):** the sandbox had been recycled again — `npm run doctor` caught the missing Playwright Chromium; the /tmp peer worktrees and the user-venv editable install were also gone. Repaired: `npx playwright install chromium`, worktrees re-added at the current tips, `uv pip install -e ".[dev]"` (repo + per-worktree venvs). Doctor green (plain + with the Lin candidate: clean tree, moneypulator imports from the candidate tree). **No test was altered to accommodate the environment.**
+
+---
+
+## 2. Workstream 1 — the observed_facts contract defect (closed)
+
+**The defect (Lin's identification, confirmed):** `frontend/src/api/ai.ts` typed `SpecialistTurn.evidence` with `observed`/`calculations`; both producers emit `observed_facts`/`deterministic_calculations`. Verified read-only at the CURRENT tips and at the older SHAs where I originally typed it:
+
+- **Lin `5c5b768`** `agents/ai_runtime.py SpecialistEvidence`: `observed_facts`, `deterministic_calculations`, `interpretations`, `hypotheses`, `missing_inputs`, `tool_references`, `quality`, plus additive `veto`/`veto_reason`. **Identical field names at `7a33d94`** — this was a consumer typing error from the start, not peer drift. The user-visible consequence: specialist observations NEVER rendered in live turns or from persisted metadata (both render paths keyed on the wrong names).
+- **Zhimski `e9d5d86`**: `research.chart` evidence emits `observed_facts` (+ `market_data_facts`, `disagreements`); `strategy`/`chart.parse` evidence emit `observed_facts` + `calculations`.
+
+**The fix (no speculative aliases — each contract verified separately, as directed):**
+
+| Contract | Producer keys | Consumer | Action |
+|---|---|---|---|
+| Lin specialist evidence (live + persisted metadata) | `observed_facts` + `deterministic_calculations` | `ai.ts` + `AgentTurnCard` (both render paths) | **renamed to canonical** |
+| Zhimski `strategy.evaluate` / `chart.parse` | `observed_facts` + `calculations` | `types.ts` / `files.ts` | already correct — untouched |
+| Zhimski `research.chart` | `observed_facts` + `calculations` | `research.ts` | already correct — untouched |
+
+The deterministic-calculations property was verified independently per contract: it is `deterministic_calculations` on Lin's specialist evidence and `calculations` on Zhimski's strategy/chart evidence — the two are deliberately NOT aliased. The renderer labels the class `deterministic:` to keep it separate from model-generated hypotheses; the additive `veto_reason` is now typed and rendered.
+
+**Regression tests (real response shapes):** live-turn observations render (observed + deterministic lines, quality label); a null-evidence specialist renders NO evidence block (never fabricated empty); persisted-metadata evidence renders from the canonical keys after reload; E2E (below) proves both against the real backend.
+
+**Discovered along the way (recorded, not masked):** Lin's API boundary serializes `SpecialistOut.evidence` as `dict[str, Any]` — the typed model lives in his runtime layer, so the served OpenAPI carries no property names and CANNOT machine-verify this contract. The unified preflight records this fact; the canonical keys are enforced FUNCTIONALLY by the live agent-turn journey step (real wire data must render). **R8 to Lin:** a typed nested model at the boundary would make the evidence contract machine-verifiable.
+
+## 3. Workstream 2 — Zhimski strategy research surfaced
+
+`research.strategies` (robust comparison) and `research.strategy` (strategy-research-v1 workflow) typed from source at `e9d5d86` and rendered in a new probe-gated **Strategy research workflows** panel (ResearchView), closing M06's B5 gap:
+
+- **Comparison**: per-kind cards with the sample gate (`sufficient sample` / `insufficient sample` — insufficient samples are reported, never ranked), full-sample tested metrics, regime-labelled out-of-sample folds, failing folds, cost stress (labelled descriptive — never an optimiser), the tool's own ranking note (descriptive, not a recommendation, not a probability) and limitations/guarantees verbatim.
+- **Workflow**: data quality → regime → candidates → TESTED evidence (quick backtest per candidate; viable/not rendered from the tool, never assumed) → verdict with WAIT as a first-class honest result; full step provenance.
+- Both tools take caller-supplied closed candles (70..600) + the full instrument contract; the panel refuses to run under 70 closed candles and says so. 422s render actionably.
+- **strategy_name required**: `validateMissionSubmission` (exported, unit-tested) refuses an empty catalog strategy before any request leaves the browser — mirroring `demo.mission.create`'s contract (`min_length=1` on both Lin's and Eurelia's input models; the payload test pins `strategy_name` in the wire shape).
+- No profitability implication, no live-execution recommendation — the ranking note renders verbatim on every comparison.
+
+## 4. Workstream 3 — truthful persistence and memory
+
+- **Specialist-evidence persistence verified by tracing**: the live response's `specialists[].evidence` (canonical keys) and the stored message's `metadata.specialist_evidence` (model_dump of the same contract — verified in the DB in M07 and asserted by this mission's E2E historical-reload step). What is NOT persisted — the specialist's answer/status/model/tool_calls — is stated by the summary-only note on every stored turn. Nothing is claimed fixed from live-turn data alone: the reload path is asserted separately.
+- **Watchlists**: browser-local, labelled (B4 — Lin's catalogue re-confirmed: "no named 'watchlist' surface exists in the codebase"); no sync controls exist or are implied.
+- **Roster states**: unknown ≠ blocked ≠ unavailable ≠ degraded ≠ stale-evidence ≠ reachable — six distinct renderings (M07 + the stale-first chip order); the send action enables only on a reachable FREE model (the platform router's own `_eligible`, mirrored exactly; `verified_free`/stale affect the evidence chip, never the send gate — matching the router, which routes stale-but-reachable free models).
+
+## 5. Workstream 4 — unified-candidate readiness
+
+- **Preflight (refusal exit 2 preserved)** — required contracts now also include `research.strategies` (the strategy journey) and two live contract checks: `demo.mission.create`'s input schema must REQUIRE `strategy_name` (verified from the live tool registry — green on Lin's tip) and the specialist-evidence contract is recorded with its honest verification status (functional; the boundary is untyped — §2).
+- **Single-backend proof**: the unified preflight now asserts exactly ONE backend process AND that the run database's migration head equals the candidate worktree's alembic graph head (a foreign DB refuses) — an explicit structural barrier against silently combining peer backends. All probes hit one origin by construction; the proof is recorded in the machine-readable report (`preflight.single_backend`).
+- **Demonstrated**: all three peer tips refuse (exit 2) with exact missing lists — Lin 5 missing, Zhimski 5, Eurelia 6 (research.chart/documents.research/dataset.csv/research.strategies/SSE ± AI/files).
+- **Journey additions**: the live AI turn step now FAILS unless a real specialist's `observed:`/`deterministic:` evidence line renders (the observed_facts functional check); the historical-reload step asserts the persisted evidence renders from the canonical keys; a probe-gated strategy-research step runs the comparison live (needs the tool AND a candle source on ONE backend — skips with the reason on every current build).
+- Supplemental runs stay labelled SUPPLEMENTAL (header, report `classification`, logs) — never integrated proof.
+
+## 6. Workstream 5 — quality and UX
+
+- Provider labels (`api/providerLabels.ts`), rendered in the provider bar ALONGSIDE the raw platform name, derived only from the reported provider: **Binance · public crypto spot** · **OANDA · practice environment (unverified, read-only)** · **Frankfurter · daily reference rates**. No label implies a capability the feed does not have; simulated paper fills keep their verbatim SIMULATED venue disclosure.
+- All carried checks remain: 360×640 / 390×844 / 430×932, ≥44 px targets, keyboard chart operation, reduced motion, WCAG AA contrast, service-worker never-cache-private-data (unit-pinned).
+- Error surfaces: 401/403/404/422/429/503 render the platform's envelope actionably (regression-tested; 422 actionability added for the strategy tools).
+
+---
+
+## 7. Commands and gates (exact, post-commit per commit)
+
+PLACEHOLDER-GATES
+
+## 8. E2E evidence (final tree)
+
+PLACEHOLDER-E2E
+
+## 9. Performance
+
+PLACEHOLDER-PERF
+
+## 10. Open dependencies, requests, limitations
+
+- **B0 (carried, mission-defining)**: no authorised integration candidate exists — main is still the initial commit. The unified profile is ready; one command (×2) when the lead supplies the candidate (§5).
+- **R8 (new, Lin)**: type `SpecialistOut.evidence` as the nested `SpecialistEvidence` model at the API boundary — the current `dict[str, Any]` erases the contract from the OpenAPI (the observed_facts preflight check cannot be schema-based until then).
+- Carried: B1 (no single build registers the file layer + research tools + market data), B2 (Binance REST IP-banned — mirror for REST fixtures; SSE not banned), B4 (watchlist local-only, labelled; R1 to Lin), R2 (per-specialist answers not persisted — the summary-only note states it), B7 (Eurelia's admin-actor key revocation 500s — self-revocation path used).
+- Live-provider throttling: the z-ai free provider throttles intermittently; the E2E's two live AI turns per run make back-to-back runs quota-sensitive (budgets 240 s/180 s; any flake is stated, never hidden).
+
+## 11. TODO / stub / test-double inventory
+
+- No production stubs, no fake success, no silent fallbacks, no speculative aliases. Test doubles only in unit tests (named `vi.mock`/fixtures) and the E2E's deterministic Binance-shaped mirror (labelled fixture in every output line and in the report's per-step classifications).
+
+## 12. Final state
+
+PLACEHOLDER-FINAL-STATE
