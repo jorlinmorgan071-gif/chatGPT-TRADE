@@ -7,6 +7,7 @@ leaking secret values.
 from __future__ import annotations
 
 import secrets
+from decimal import Decimal
 from enum import StrEnum
 
 from pydantic import Field, model_validator
@@ -89,6 +90,13 @@ class Settings(BaseSettings):
     demo_broker: str = ""
     demo_broker_api_key: str = Field(default="", repr=False)
     demo_broker_api_secret: str = Field(default="", repr=False)
+
+    # Internal PAPER venue (Eurelia's deterministic first-party simulator,
+    # selected via MONEYPULATOR_DEMO_BROKER=paper-simulated). Fill
+    # assumptions are persisted with every fill; results are reproducible.
+    paper_spread: Decimal = Field(default=Decimal("0"), ge=0)
+    paper_slippage: Decimal = Field(default=Decimal("0"), ge=0)
+    paper_commission_per_unit: Decimal = Field(default=Decimal("0"), ge=0)
 
     # Real-money trading - hard off by default, requires explicit acknowledgement.
     real_trading_enabled: bool = False

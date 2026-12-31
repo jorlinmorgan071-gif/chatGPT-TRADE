@@ -401,9 +401,53 @@ class Order(IdMixin, Base):
     broker_order_id: Mapped[str | None] = mapped_column(String(64), nullable=True)
     #: Caller-supplied duplicate-order protection key (unique per user).
     idempotency_key: Mapped[str | None] = mapped_column(String(64), nullable=True)
+    #: Execution provenance: "" (external adapter path, none shipped) or
+    #: "paper_simulated" (Eurelia's internal PAPER simulator - never an
+    #: external broker; fills are labelled paper_simulated_fill).
+    execution_source: Mapped[str] = mapped_column(String(16), default="", nullable=False)
     submitted_at: Mapped[datetime | None] = mapped_column(DateTime(), nullable=True)
     confirmed_at: Mapped[datetime | None] = mapped_column(DateTime(), nullable=True)
     metadata_json: Mapped[dict[str, Any] | None] = mapped_column("metadata", JSON(), nullable=True)
+    created_at: Mapped[datetime] = mapped_column(DateTime(), default=utcnow, nullable=False)
+
+
+class PaperFillRow(IdMixin, Base):
+    """One SIMULATED paper fill (Eurelia's internal PaperBroker).
+
+    Append-only: every fill persists the exact pricing observation it used
+    and the full deterministic fill-assumption snapshot, so results are
+    reproducible and auditable. (order_id, fill_seq) is unique - fills are
+    applied to positions exactly once (double-booking impossible).
+    """
+
+    __tablename__ = "paper_fills"
+    __table_args__ = (
+        UniqueConstraint("order_id", "fill_seq", name="uq_paper_fills_order_seq"),
+        Index("ix_paper_fills_user_created", "user_id", "created_at"),
+    )
+
+    id: Mapped[str] = _id("pfl")
+    order_id: Mapped[str] = mapped_column(
+        ForeignKey("orders.id", ondelete="CASCADE"), nullable=False
+    )
+    user_id: Mapped[str] = mapped_column(
+        ForeignKey("users.id", ondelete="CASCADE"), nullable=False
+    )
+    demo_account_id: Mapped[str] = mapped_column(
+        ForeignKey("demo_accounts.id", ondelete="CASCADE"), nullable=False
+    )
+    instrument: Mapped[str] = mapped_column(String(64), nullable=False)
+    fill_seq: Mapped[int] = mapped_column(Integer, nullable=False)
+    side: Mapped[str] = mapped_column(String(8), nullable=False)
+    price: Mapped[float] = mapped_column(Numeric(20, 8), nullable=False)
+    quantity: Mapped[float] = mapped_column(Numeric(20, 8), nullable=False)
+    costs: Mapped[dict[str, Any] | None] = mapped_column(JSON(), nullable=True)
+    #: Full deterministic assumptions snapshot at fill time (reproducibility).
+    assumptions: Mapped[dict[str, Any] | None] = mapped_column(JSON(), nullable=True)
+    #: Provenance of the fill price: the exact persisted observation used.
+    pricing_source: Mapped[dict[str, Any] | None] = mapped_column(JSON(), nullable=True)
+    #: True once the fill has been applied to the position ledger (exactly once).
+    applied: Mapped[bool] = mapped_column(Boolean(), default=False, nullable=False)
     created_at: Mapped[datetime] = mapped_column(DateTime(), default=utcnow, nullable=False)
 
 

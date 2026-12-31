@@ -20,10 +20,16 @@ from abc import ABC, abstractmethod
 from dataclasses import dataclass, field
 from datetime import datetime
 from enum import StrEnum
-from typing import Any, ClassVar
+from typing import TYPE_CHECKING, Any, ClassVar
 
 from ..config import Settings
 from ..errors import AppError, ErrorCode
+
+if TYPE_CHECKING:
+    from .paper import PaperBroker
+
+#: The internal paper venue's settings name (see paper.py).
+PAPER_BROKER_NAME = "paper-simulated"
 
 
 class BrokerOrderState(StrEnum):
@@ -63,6 +69,9 @@ class BrokerOrderRequest:
     quantity: float
     limit_price: float | None
     created_at: datetime
+    #: Optional InstrumentSpec JSON (Zhimski's contract): when present, the
+    #: venue validates the volume grid / P&L conversion against it.
+    instrument_spec: dict[str, Any] | None = None
 
 
 @dataclass
@@ -142,20 +151,49 @@ class BrokerResolution:
     """Resolved broker seam state (like market-data status resolution)."""
 
     configured: bool
-    driver: BrokerAdapter | None
+    driver: BrokerAdapter | PaperBroker | None
     credentials: dict[str, str]
     status: str          # tool status string
     detail: str
+    #: True when the driver is Eurelia's INTERNAL paper simulator (SIMULATED
+    #: execution - never an external broker; fills labelled paper_simulated).
+    is_paper: bool = False
 
 
 def resolve_broker(settings: Settings) -> BrokerResolution:
-    """Resolve the demo-broker seam from settings; never fabricates a driver."""
+    """Resolve the demo-broker seam from settings; never fabricates a driver.
+
+    Resolution order: the internal paper venue (name ``paper-simulated``)
+    is first-party and deterministic; every OTHER name must come from the
+    external ``BROKER_ADAPTERS`` registry - which ships EMPTY, so any other
+    configured name stays honestly ``unavailable``.
+    """
     name = settings.demo_broker.strip().lower()
     if not name:
         return BrokerResolution(
             configured=False, driver=None, credentials={},
             status="unconfigured",
             detail="no demo broker adapter configured (MONEYPULATOR_DEMO_BROKER)",
+        )
+    if name == PAPER_BROKER_NAME:
+        from .paper import PaperBroker, PaperFillAssumptions
+
+        assumptions = PaperFillAssumptions(
+            spread=settings.paper_spread,
+            slippage=settings.paper_slippage,
+            commission_per_unit=settings.paper_commission_per_unit,
+        )
+        return BrokerResolution(
+            configured=True,
+            driver=PaperBroker(assumptions),
+            credentials={},
+            status="operational",
+            detail=(
+                "internal PAPER venue (SIMULATED execution; deterministic "
+                "first-party simulator - NOT an external broker; fills are "
+                "paper_simulated_fill)"
+            ),
+            is_paper=True,
         )
     adapter_cls = BROKER_ADAPTERS.get(name)
     if adapter_cls is None:

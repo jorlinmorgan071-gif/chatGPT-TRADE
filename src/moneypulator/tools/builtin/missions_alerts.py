@@ -24,6 +24,7 @@ from ...trading import orders as orders_service
 from ...trading.accounts import get_account
 from ...trading.broker import resolve_broker
 from ...trading.missions import STRATEGY_ENGINES, MissionError
+from ...trading.paper import PaperBroker
 from ..types import Tool, ToolContext, ToolStatus
 
 _DEMO_PERMISSIONS = frozenset({Permission.DEMO_TRADE})
@@ -228,10 +229,17 @@ class DemoMissionResumeTool(_MissionMixin, Tool[DemoMissionTransitionInput]):
                 if order.broker_order_id and order.status in (
                     "submitted", "accepted", "partially_filled",
                 ):
-                    broker_status = driver.order_status(
-                        order.broker_order_id, resolution.credentials
-                    )
-                    orders_service.apply_broker_status(ctx.db, order, broker_status)
+                    if isinstance(driver, PaperBroker):
+                        broker_status = driver.order_status(
+                            ctx.db, order.broker_order_id, resolution.credentials
+                        )
+                        orders_service.apply_broker_status(ctx.db, order, broker_status)
+                        driver.apply_fills_to_positions(ctx.db, order)
+                    else:
+                        broker_status = driver.order_status(
+                            order.broker_order_id, resolution.credentials
+                        )
+                        orders_service.apply_broker_status(ctx.db, order, broker_status)
                     reconciled.append({"order_id": order.id, "state": order.status})
             missions_service.append_checkpoint(
                 ctx.db, mission,

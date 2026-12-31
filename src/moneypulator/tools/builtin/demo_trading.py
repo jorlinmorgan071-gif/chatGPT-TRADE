@@ -29,6 +29,7 @@ from ...trading.broker import (
     DemoBrokerError,
     resolve_broker,
 )
+from ...trading.paper import PaperBroker
 from ...trading.risk_guardian import RiskGuardian
 from ..types import Tool, ToolContext, ToolStatus
 
@@ -58,6 +59,9 @@ class DemoOrderSubmitInput(BaseModel):
     quantity: float = Field(gt=0)
     limit_price: float | None = Field(default=None, gt=0)
     idempotency_key: str | None = Field(default=None, min_length=8, max_length=64)
+    #: Optional InstrumentSpec fields (Zhimski's contract): when supplied the
+    #: venue validates the volume grid and converts P&L to account currency.
+    instrument_spec: dict[str, Any] | None = Field(default=None)
 
 
 class DemoOrderStatusInput(BaseModel):
@@ -301,25 +305,37 @@ class DemoOrderSubmitTool(Tool[DemoOrderSubmitInput]):
             limit_price=payload.limit_price,
             idempotency_key=payload.idempotency_key,
         )
+        if payload.instrument_spec is not None:
+            meta = dict(order.metadata_json or {})
+            meta["instrument_spec"] = payload.instrument_spec
+            order.metadata_json = meta
+        request = BrokerOrderRequest(
+            order_id=order.id,
+            idempotency_key=payload.idempotency_key,
+            instrument=payload.instrument,
+            side=payload.side,
+            order_type=payload.order_type,
+            quantity=payload.quantity,
+            limit_price=payload.limit_price,
+            created_at=order.created_at,
+            instrument_spec=payload.instrument_spec,
+        )
+        driver = resolution.driver
         try:
-            submission = resolution.driver.submit_order(
-                BrokerOrderRequest(
-                    order_id=order.id,
-                    idempotency_key=payload.idempotency_key,
-                    instrument=payload.instrument,
-                    side=payload.side,
-                    order_type=payload.order_type,
-                    quantity=payload.quantity,
-                    limit_price=payload.limit_price,
-                    created_at=order.created_at,
-                ),
-                resolution.credentials,
-            )
+            if isinstance(driver, PaperBroker):
+                submission = driver.submit_order(ctx.db, request, resolution.credentials)
+            else:
+                submission = driver.submit_order(request, resolution.credentials)
         except AppError:
             # The REQUESTED row remains as the audit trail of the attempt;
-            # nothing pretends the order reached the broker.
+            # nothing pretends the order reached the venue.
             raise
         orders_service.apply_submission(order, submission)
+        if isinstance(driver, PaperBroker):
+            # SIMULATED immediate fills apply to the position ledger in the
+            # SAME transaction (paper broker owns fill application; the
+            # external adapter path books fills via reconciliation only).
+            driver.apply_fills_to_positions(ctx.db, order)
         ctx.bus.publish_new(
             EventName.DEMO_ORDER_SUBMITTED,
             producer="demo-broker",
@@ -334,9 +350,12 @@ class DemoOrderSubmitTool(Tool[DemoOrderSubmitInput]):
                 "quantity": float(order.quantity),
                 "order_type": order.order_type,
                 "state": order.status,
+                "execution": "paper_simulated" if resolution.is_paper else "external_broker",
             },
         )
-        return orders_service.order_view(order)
+        view = orders_service.order_view(order)
+        view["simulated"] = resolution.is_paper
+        return view
 
 
 class DemoOrderStatusTool(Tool[DemoOrderStatusInput]):
@@ -362,37 +381,78 @@ class DemoOrderStatusTool(Tool[DemoOrderStatusInput]):
         order = _own_order(ctx, payload.order_id)
         resolution = resolve_broker(ctx.settings)
         reconciled = False
-        if resolution.driver is not None and order.broker_order_id:
-            broker_status = resolution.driver.order_status(
-                order.broker_order_id, resolution.credentials
-            )
-            previous_status = order.status
-            orders_service.apply_broker_status(ctx.db, order, broker_status)
-            transitioned_to_confirmed = (
-                broker_status.state in (
-                    BrokerOrderState.FILLED,
-                    BrokerOrderState.PARTIALLY_FILLED,
+        driver = resolution.driver
+        if driver is not None and order.broker_order_id:
+            if isinstance(driver, PaperBroker):
+                broker_status = driver.order_status(
+                    ctx.db, order.broker_order_id, resolution.credentials
                 )
-                and previous_status not in ("filled", "partially_filled")
-            )
-            if transitioned_to_confirmed:
-                ctx.bus.publish_new(
-                    EventName.DEMO_ORDER_CONFIRMED,
-                    producer="demo-broker",
-                    correlation_id=ctx.trace_id,
-                    causation_id=order.id,
-                    actor_user_id=ctx.user_id,
-                    payload={
-                        "order_id": order.id,
-                        "broker_order_id": order.broker_order_id,
-                        "state": order.status,
-                        "filled_quantity": broker_status.filled_quantity,
-                        "average_fill_price": broker_status.average_fill_price,
-                    },
+                previous_status = order.status
+                orders_service.apply_broker_status(ctx.db, order, broker_status)
+                # Paper fills (created at submission or at this reconciliation)
+                # apply to the position ledger in THIS transaction.
+                driver.apply_fills_to_positions(ctx.db, order)
+                transitioned_to_confirmed = (
+                    broker_status.state in (
+                        BrokerOrderState.FILLED,
+                        BrokerOrderState.PARTIALLY_FILLED,
+                    )
+                    and previous_status not in ("filled", "partially_filled")
                 )
-            reconciled = True
+                if transitioned_to_confirmed:
+                    ctx.bus.publish_new(
+                        EventName.DEMO_ORDER_CONFIRMED,
+                        producer="paper-venue",
+                        correlation_id=ctx.trace_id,
+                        causation_id=order.id,
+                        actor_user_id=ctx.user_id,
+                        payload={
+                            "order_id": order.id,
+                            "broker_order_id": order.broker_order_id,
+                            "state": order.status,
+                            "filled_quantity": broker_status.filled_quantity,
+                            "average_fill_price": broker_status.average_fill_price,
+                            "execution": "paper_simulated",
+                            "fill_status": "paper_simulated_fill",
+                            "simulated": True,
+                        },
+                    )
+                reconciled = True
+            else:
+                broker_status = driver.order_status(
+                    order.broker_order_id, resolution.credentials
+                )
+                previous_status = order.status
+                orders_service.apply_broker_status(ctx.db, order, broker_status)
+                transitioned_to_confirmed = (
+                    broker_status.state in (
+                        BrokerOrderState.FILLED,
+                        BrokerOrderState.PARTIALLY_FILLED,
+                    )
+                    and previous_status not in ("filled", "partially_filled")
+                )
+                if transitioned_to_confirmed:
+                    ctx.bus.publish_new(
+                        EventName.DEMO_ORDER_CONFIRMED,
+                        producer="demo-broker",
+                        correlation_id=ctx.trace_id,
+                        causation_id=order.id,
+                        actor_user_id=ctx.user_id,
+                        payload={
+                            "order_id": order.id,
+                            "broker_order_id": order.broker_order_id,
+                            "state": order.status,
+                            "filled_quantity": broker_status.filled_quantity,
+                            "average_fill_price": broker_status.average_fill_price,
+                            "execution": "external_broker",
+                        },
+                    )
+                reconciled = True
         view = orders_service.order_view(order)
         view["reconciled_with_broker"] = reconciled
+        if resolution.is_paper:
+            view["execution"] = "paper_simulated"
+            view["simulated"] = True
         if not reconciled:
             view["reconciliation"] = (
                 "not reconciled: " + resolution.detail
@@ -425,8 +485,12 @@ class DemoOrderCancelTool(Tool[DemoOrderCancelInput]):
         if order.status in ("filled", "cancelled", "rejected", "expired"):
             raise ConflictError(f"order is already terminal ({order.status})")
         if not order.broker_order_id:
-            raise ConflictError("order was never submitted to a broker")
-        accepted = resolution.driver.cancel_order(order.broker_order_id, resolution.credentials)
+            raise ConflictError("order was never submitted to a venue")
+        driver = resolution.driver
+        if isinstance(driver, PaperBroker):
+            accepted = driver.cancel_order(ctx.db, order.broker_order_id, resolution.credentials)
+        else:
+            accepted = driver.cancel_order(order.broker_order_id, resolution.credentials)
         meta = dict(order.metadata_json or {})
         meta["cancel_requested"] = accepted
         order.metadata_json = meta

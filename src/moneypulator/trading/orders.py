@@ -117,9 +117,13 @@ def apply_submission(order: Order, submission: BrokerSubmission) -> Order:
 def apply_broker_status(
     session: Session, order: Order, status: BrokerOrderStatus
 ) -> Order:
-    """Reconcile an order with broker-confirmed status/fills and update the
-    matching position ledger. Only broker-confirmed fills move money; the
-    application is idempotent (re-reconciling the same status books nothing)."""
+    """Reconcile an order with venue-reported status/fills.
+
+    External adapters: broker-confirmed fills/costs book through this
+    function (idempotent delta booking). PAPER orders (execution_source
+    ``paper_simulated``) book fills/costs through the PaperBroker ledger in
+    the same transaction instead — this function then updates status and
+    metadata only, so nothing is ever double-booked."""
     order.status = status.state.value
     meta = dict(order.metadata_json or {})
     meta["filled_quantity"] = status.filled_quantity
@@ -128,25 +132,27 @@ def apply_broker_status(
     if status.costs:
         meta["costs"] = status.costs
 
-    # Idempotent fill booking: only the delta since the last reconciliation
-    # extends the position, so re-reconciling never double-counts.
-    previous_fill = Decimal(str(meta.get("applied_fill_quantity", 0)))
-    new_fill = Decimal(str(status.filled_quantity))
-    if new_fill > previous_fill and status.average_fill_price is not None:
-        delta = float(new_fill - previous_fill)
-        _upsert_position(
-            session, order=order, filled_quantity=delta, avg_price=status.average_fill_price
-        )
-        meta["applied_fill_quantity"] = float(new_fill)
+    if order.execution_source != "paper_simulated":
+        # Idempotent fill booking: only the delta since the last
+        # reconciliation extends the position.
+        previous_fill = Decimal(str(meta.get("applied_fill_quantity", 0)))
+        new_fill = Decimal(str(status.filled_quantity))
+        if new_fill > previous_fill and status.average_fill_price is not None:
+            delta = float(new_fill - previous_fill)
+            _upsert_position(
+                session, order=order, filled_quantity=delta,
+                avg_price=status.average_fill_price,
+            )
+            meta["applied_fill_quantity"] = float(new_fill)
 
-    # Idempotent costs booking (costs are cumulative per the broker contract).
-    previous_costs = Decimal(str(meta.get("applied_costs_total", 0)))
-    new_costs = sum(
-        (Decimal(str(value)) for value in status.costs.values() if value), Decimal(0)
-    )
-    if new_costs > previous_costs:
-        _apply_costs(session, order, new_costs - previous_costs)
-        meta["applied_costs_total"] = float(new_costs)
+        # Idempotent costs booking (costs are cumulative per the contract).
+        previous_costs = Decimal(str(meta.get("applied_costs_total", 0)))
+        new_costs = sum(
+            (Decimal(str(value)) for value in status.costs.values() if value), Decimal(0)
+        )
+        if new_costs > previous_costs:
+            _apply_costs(session, order, new_costs - previous_costs)
+            meta["applied_costs_total"] = float(new_costs)
 
     if status.state in (
         BrokerOrderState.FILLED,
@@ -238,6 +244,7 @@ def list_positions(
 
 def order_view(row: Order, *, duplicate: bool = False) -> dict[str, Any]:
     meta = dict(row.metadata_json or {})
+    is_paper = row.execution_source == "paper_simulated"
     return {
         "id": row.id,
         "demo_account_id": row.demo_account_id,
@@ -249,6 +256,9 @@ def order_view(row: Order, *, duplicate: bool = False) -> dict[str, Any]:
         "status": row.status,
         "broker_order_id": row.broker_order_id,
         "idempotency_key": row.idempotency_key,
+        "execution_source": row.execution_source or "external_broker_path",
+        "simulated": is_paper,
+        "fill_status": meta.get("fill_status", ""),
         "submitted_at": row.submitted_at.isoformat() if row.submitted_at else None,
         "confirmed_at": row.confirmed_at.isoformat() if row.confirmed_at else None,
         "created_at": row.created_at.isoformat(),
@@ -256,6 +266,7 @@ def order_view(row: Order, *, duplicate: bool = False) -> dict[str, Any]:
             "filled_quantity": meta.get("filled_quantity"),
             "average_fill_price": meta.get("average_fill_price"),
             "costs": meta.get("costs"),
+            "simulated": is_paper,
         },
         "duplicate": duplicate,
     }
