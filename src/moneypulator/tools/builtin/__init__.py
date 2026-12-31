@@ -8,17 +8,26 @@ are never executed with fake data.
 from __future__ import annotations
 
 from ...config import Settings
+from ...market_data.service import MarketDataService
 from ..registry import ToolRegistry
 from .calculator import CalculatorTool
 from .clock import ClockTool
-from .market_data import MarketCandlesTool, MarketQuoteTool
+from .market_data import (
+    MarketCandlesTool,
+    MarketHealthTool,
+    MarketObservationsTool,
+    MarketQuoteTool,
+)
 from .memory_tools import MemoryNoteTool, MemoryRecallTool
 
 
 def register_builtin_tools(registry: ToolRegistry, settings: Settings) -> None:
+    market_service = MarketDataService(settings)
     registry.register(CalculatorTool())
     registry.register(ClockTool())
     registry.register(MemoryRecallTool())
     registry.register(MemoryNoteTool())
-    registry.register(MarketQuoteTool(settings))
-    registry.register(MarketCandlesTool(settings))
+    registry.register(MarketQuoteTool(market_service))
+    registry.register(MarketCandlesTool(market_service))
+    registry.register(MarketHealthTool(market_service))
+    registry.register(MarketObservationsTool(settings))

@@ -12,6 +12,8 @@ from enum import StrEnum
 from typing import TYPE_CHECKING, Any
 
 from ..common import utcnow
+from ..errors import NotFoundError
+from ..tools.types import ToolStatus
 
 if TYPE_CHECKING:
     from sqlalchemy.engine import Engine
@@ -94,7 +96,8 @@ class HealthService:
                                 "secret key configured")
             )
 
-        # Market data - unconfigured is the honest default state.
+        # Market data - derived from the live tool status (the source of
+        # truth). Unconfigured is the honest default state.
         if not self._settings.market_data_provider:
             reports.append(
                 ComponentReport(
@@ -102,21 +105,39 @@ class HealthService:
                     "no provider configured; market tools refuse to serve",
                 )
             )
-        elif not self._settings.market_data_api_key:
-            reports.append(
-                ComponentReport(
-                    "market_data", ComponentStatus.UNCONFIGURED,
-                    "provider selected but API key missing: "
-                    f"{self._settings.market_data_provider}",
-                )
-            )
         else:
-            reports.append(
-                ComponentReport(
-                    "market_data", ComponentStatus.PROVIDER_FAILURE,
-                    "provider configured but no driver implemented yet (planned: Eurelia)",
+            market_status = self._market_tool_status()
+            if market_status is ToolStatus.OPERATIONAL:
+                reports.append(
+                    ComponentReport(
+                        "market_data", ComponentStatus.OPERATIONAL,
+                        f"provider {self._settings.market_data_provider} active "
+                        "(REST polling; not a stream)",
+                    )
                 )
-            )
+            elif market_status is ToolStatus.UNAVAILABLE:
+                reports.append(
+                    ComponentReport(
+                        "market_data", ComponentStatus.PROVIDER_FAILURE,
+                        f"provider {self._settings.market_data_provider} configured "
+                        "but no driver is implemented",
+                    )
+                )
+            elif market_status is ToolStatus.DEGRADED:
+                reports.append(
+                    ComponentReport(
+                        "market_data", ComponentStatus.PROVIDER_FAILURE,
+                        "provider failing (circuit breaker open)",
+                    )
+                )
+            else:
+                reports.append(
+                    ComponentReport(
+                        "market_data", ComponentStatus.UNCONFIGURED,
+                        f"provider {self._settings.market_data_provider} requires "
+                        "an API key (MONEYPULATOR_MARKET_DATA_API_KEY)",
+                    )
+                )
 
         # Real trading boundary.
         if self._settings.real_trading_enabled:
@@ -157,6 +178,17 @@ class HealthService:
             )
 
         return reports
+
+    def _market_tool_status(self) -> ToolStatus:
+        """Live status of the market-data seam (source of truth for health)."""
+        try:
+            market_tool = self._tools.get("market.quote")
+        except NotFoundError:  # pragma: no cover - tool always registered
+            return ToolStatus.UNAVAILABLE
+        try:
+            return market_tool.status()
+        except Exception:  # noqa: BLE001 - health must never raise
+            return ToolStatus.UNAVAILABLE
 
     def readiness(self) -> tuple[int, dict[str, Any]]:
         """(http_status, payload) for GET /health/ready."""

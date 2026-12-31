@@ -63,6 +63,10 @@ class Settings(BaseSettings):
     # `unconfigured`.
     market_data_provider: str = ""
     market_data_api_key: str = Field(default="", repr=False)
+    #: Optional REST base override for the provider (proxies/mirrors/tests).
+    market_data_base_url: str = ""
+    #: Rows kept per (provider, instrument, timeframe) in market_observations.
+    market_observations_retention: int = Field(default=2000, ge=100, le=100_000)
 
     # Real-money trading - hard off by default, requires explicit acknowledgement.
     real_trading_enabled: bool = False

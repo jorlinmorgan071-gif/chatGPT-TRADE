@@ -49,6 +49,9 @@ ignore = [
 [tool.pytest.ini_options]
 testpaths = ["tests"]
 addopts = "-q"
+markers = [
+    "live: hits a real external provider; opt-in via MONEYPULATOR_LIVE_TESTS=1 (never part of the default gate)",
+]
 
 [tool.mypy]
 python_version = "3.12"
