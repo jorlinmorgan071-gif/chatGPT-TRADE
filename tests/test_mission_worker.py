@@ -294,12 +294,13 @@ class TestCrashRecovery:
     def test_expired_lease_is_requeued_and_retried(self, tmp_path):
         """Crash simulation: worker claims a job then 'dies' (no completion).
         After the lease expires, recovery requeues it and a new worker
-        executes it successfully."""
+        executes it successfully. The lease window (1s) leaves comfortable
+        headroom for the not-yet-expired assertions under full-suite load."""
         from fastapi.testclient import TestClient
 
         from moneypulator.app import create_app
 
-        settings = worker_settings(tmp_path, worker_lease_seconds=0.2)
+        settings = worker_settings(tmp_path, worker_lease_seconds=1.0)
         app = create_app(settings)
 
         with TestClient(app) as client:
@@ -313,7 +314,7 @@ class TestCrashRecovery:
             # Worker 1 claims and 'crashes' without completing.
             claimed = queue.claim_next(
                 app.state.session_factory, worker_id="doomed-worker",
-                lease_seconds=0.2,
+                lease_seconds=1.0,
             )
             assert claimed is not None
             assert claimed.id == job["job_id"]
@@ -329,7 +330,7 @@ class TestCrashRecovery:
             ) is None
 
             # Lease expires; recovery requeues with attempt consumed.
-            time.sleep(0.25)
+            time.sleep(1.1)
             assert queue.recover_expired_leases(app.state.session_factory) == 1
             polled = poll_job(client, user, job["job_id"])
             assert polled["status"] == "queued"
@@ -353,19 +354,26 @@ class TestCrashRecovery:
 
         from moneypulator.app import create_app
 
-        settings = worker_settings(tmp_path, worker_lease_seconds=0.3)
+        settings = worker_settings(tmp_path, worker_lease_seconds=0.6)
         app = create_app(settings)
 
         release = threading.Event()
+        lease_observed: list = []
+        job_id_holder: dict = {}
 
         class SlowOrchestrator:
             def run(self, workflow, raw_input, principal):
-                release.wait(timeout=5)  # simulate a long mission
                 from moneypulator.orchestration.models import (
                     MissionRecord,
                     MissionStatus,
                 )
 
+                # Record the lease as set at claim time, then simulate a
+                # long mission while the heartbeat thread extends it.
+                with app.state.session_factory() as db:
+                    row = db.get(MissionJob, job_id_holder["id"])
+                    lease_observed.append(row.lease_expires_at)
+                release.wait(timeout=5)
                 return MissionRecord(
                     mission_id="msn_heartbeated", workflow=workflow,
                     status=MissionStatus.SUCCEEDED, requested_by=principal.user_id,
@@ -378,6 +386,7 @@ class TestCrashRecovery:
                 json={"workflow": "research_question", "input": RESEARCH_INPUT,
                       "idempotency_key": None},
             ).json()
+            job_id_holder["id"] = job["job_id"]
 
             worker = MissionWorker(
                 settings=settings,
@@ -387,8 +396,17 @@ class TestCrashRecovery:
             )
             thread = threading.Thread(target=worker.run_once, daemon=True)
             thread.start()
-            # Wait past the original lease window; heartbeat keeps it held.
-            time.sleep(0.5)
+            # Deterministic heartbeat proof: after several beats the
+            # lease must sit clearly PAST its claim-time value (this does
+            # not depend on expiry timing, so it cannot race under load).
+            time.sleep(0.45)
+            with app.state.session_factory() as db:
+                row = db.get(MissionJob, job["job_id"])
+                extended_lease = row.lease_expires_at
+            assert lease_observed and lease_observed[0] is not None
+            assert extended_lease is not None
+            assert extended_lease > lease_observed[0], "heartbeat did not extend the lease"
+            # Because it was extended, recovery finds nothing expired.
             assert queue.recover_expired_leases(app.state.session_factory) == 0
             release.set()
             thread.join(timeout=5)
