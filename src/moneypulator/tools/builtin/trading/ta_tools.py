@@ -208,10 +208,19 @@ class StructureInput(SeriesInput):
 class StructureTool(Tool[StructureInput]):
     name = "ta.structure"
     description = (
-        "Market structure: confirmed swings, trend state, support/resistance "
-        "and supply/demand zones, breakout/retest events, volatility regime, "
-        "momentum, and optional multi-timeframe agreement. Every result "
-        "carries parameters, limitations and invalidation conditions."
+        "Deterministic market structure. Inputs: validated candle series "
+        "(>=20 closed candles; 65+ recommended), swing_strength "
+        "(confirmation bars per side), optional higher_timeframe candles "
+        "for multi-timeframe agreement. Units: prices/levels in quote "
+        "units; indexes are bar positions. Supported assets: any "
+        "(structure is asset-agnostic); timeframes: any single timeframe "
+        "per call - multi-timeframe context via the higher_timeframe "
+        "input. Assumptions: swings confirm only within the prefix "
+        "(strictly interior confirmation, no look-ahead); an incomplete "
+        "last candle is excluded from every computation. Errors: 422 "
+        "below the minimum closed-candle count, invalid candles, "
+        "malformed higher-timeframe series. Outputs carry parameters, "
+        "limitations and invalidation conditions explicitly."
     )
     input_model = StructureInput
     required_permissions = frozenset({Permission.TOOLS_INVOKE})
@@ -280,9 +289,19 @@ class FibonacciTool(Tool[FibonacciInput]):
 class OhlcvTool(Tool[SeriesInput]):
     name = "ta.ohlcv"
     description = (
-        "Validate an OHLCV candle series: strict failures (ordering, "
-        "duplicates, impossible OHLC) and honest quality issues (incomplete "
-        "last candle, missing/zero volume, irregular spacing)."
+        "Validate an OHLCV candle series before any analysis. Inputs: "
+        "candles with opened_at (ISO timestamps, strictly ascending, "
+        "naive-UTC convention) and open/high/low/close (>0) + optional "
+        "volume (>=0); complete=False only allowed on the LAST candle. "
+        "Units: prices in the instrument's quote units; timestamps in "
+        "UTC. Supported assets/timeframes: any - validation is "
+        "asset-agnostic; timeframe-agnostic spacing checks are reported "
+        "as issues, never assumed. Assumptions: caller-supplied data is "
+        "checked, never trusted. Errors: 422 for duplicate/out-of-order "
+        "timestamps, OHLC violations (high<low, body outside high/low), "
+        "non-positive prices, incomplete candles outside the last "
+        "position; quality issues (missing/zero volume, irregular "
+        "spacing, incomplete last) are REPORTED, not fatal."
     )
     input_model = SeriesInput
     required_permissions = frozenset({Permission.TOOLS_INVOKE})

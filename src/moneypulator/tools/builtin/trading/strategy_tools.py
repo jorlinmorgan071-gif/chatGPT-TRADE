@@ -72,10 +72,21 @@ class EvaluateInput(BaseModel):
 class StrategyEvaluateTool(Tool[EvaluateInput]):
     name = "strategy.evaluate"
     description = (
-        "Evaluate a catalog strategy over caller-supplied candles. Returns "
-        "BUY/SELL/WAIT with separated evidence (facts, calculations, "
-        "interpretations, hypotheses, conflicts, missing inputs), qualitative "
-        "strength and an explicit no-calibrated-probability note."
+        "Evaluate one catalog strategy over caller-supplied candles. "
+        "Inputs: kind (see strategy.list for the six catalog kinds and "
+        "versions), candles (validated OHLCV), full instrument spec, "
+        "optional parameter overrides (bounds-checked), freshness "
+        "requirements for persisted data. Units: prices in quote units; "
+        "window covers all supplied closed candles (>=65 for most "
+        "strategies). Supported assets: any validated spec; timeframe: "
+        "any - one per call. Assumptions: decisions are causal (no "
+        "look-ahead; mutation-tested); volume-dependent strategies WAIT "
+        "honestly without volume evidence; NO calibrated probabilities - "
+        "strength is qualitative evidence grading. Errors: 422 unknown "
+        "kind (catalog listed), invalid candles/spec, out-of-bounds "
+        "parameters, stale persisted data. Returns BUY/SELL/WAIT with "
+        "separated evidence (facts, calculations, interpretations, "
+        "hypotheses, conflicts, missing inputs)."
     )
     input_model = EvaluateInput
     required_permissions = frozenset({Permission.TOOLS_INVOKE})
@@ -196,11 +207,21 @@ class BacktestInput(BaseModel):
 class BacktestRunTool(Tool[BacktestInput]):
     name = "backtest.run"
     description = (
-        "Time-ordered, look-ahead-free backtest of a catalog strategy with "
-        "cost model, rejected-order records, per-trade records, metrics and "
-        "buy-and-hold benchmark. Optional walk-forward folds, parameter "
-        "sensitivity sweep and IS/OOS split. Optional persistence of metrics "
-        "and evidence onto the caller's strategy row."
+        "Time-ordered, look-ahead-free backtest of a catalog strategy. "
+        "Inputs: kind, candles (2-600), full instrument spec, params, "
+        "initial_equity (account currency), risk_pct (fraction), cost "
+        "model (spread/slippage in price units, commission/swap), "
+        "optional walk-forward folds (2-5), parameter sweep, IS/OOS "
+        "split, strategy row id. Units: P&L/equity in account currency; "
+        "prices in quote units; volume in lot units. Supported assets: "
+        "any validated spec; timeframe: any - one per call. Assumptions: "
+        "market-on-close entries fill at next-bar open; stop-first "
+        "pessimism when one bar touches stop and target; costs applied "
+        "per side; fast path is bit-identical to the reference path "
+        "(parity-tested). Errors: 422 invalid candles/spec/kind/params. "
+        "Outputs: per-trade records, rejected orders, metrics (win rate, "
+        "expectancy, profit factor, drawdown, drawdown duration, "
+        "exposure, trade distribution), buy-and-hold benchmark."
     )
     input_model = BacktestInput
     required_permissions = frozenset({Permission.TOOLS_INVOKE, Permission.DEMO_TRADE})

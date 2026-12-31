@@ -278,9 +278,19 @@ class RiskSizingInput(InstrumentedInput):
 class RiskSizingTool(Tool[RiskSizingInput]):
     name = "risk.sizing"
     description = (
-        "Position size from equity and risk percentage for a stop distance, "
-        "snapped DOWN to the instrument lot grid with min/max validation; "
-        "infeasible risk budgets are rejected (422), not silently rounded."
+        "Deterministic position size from a risk budget. Inputs: full "
+        "instrument spec (lot_step/min/max, pip/tick size, quote->account "
+        "rate - nothing assumed), equity (account currency), risk_pct "
+        "(fraction of equity, 0<r<=1), stop_distance in PRICE units "
+        "(same units as the instrument's quotes), optional reference "
+        "price and leverage. Units: volume in the instrument's lot units; "
+        "risk in account currency. Supported assets: any spec that "
+        "validates (forex/metals/indices/equities/crypto). Assumptions: "
+        "stop fills exactly at the stop price; the result snaps DOWN to "
+        "the lot grid (never rounds up risk). Errors: 422 when the "
+        "budget is infeasible below min_volume (minimum viable budget "
+        "in details), volume above max_volume is capped and reported, "
+        "malformed/missing instrument metadata is rejected with reasons."
     )
     input_model = RiskSizingInput
     required_permissions = frozenset({Permission.TOOLS_INVOKE})

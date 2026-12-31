@@ -57,6 +57,23 @@ def position_size(spec: InstrumentSpec, equity: Decimal | float,
     loss_per_unit = stop * spec.contract_size * spec.conversion_to_account()
     raw_volume = risk_amount / loss_per_unit
 
+    # Infeasible budgets are rejected with the MINIMUM VIABLE budget in
+    # the details (Mission 05: the rejection must be precise, not just
+    # "volume must be positive").
+    if raw_volume < spec.min_volume:
+        minimum_budget = spec.min_volume * loss_per_unit
+        raise InvalidInputError(
+            f"requested risk {risk_amount} cannot fund the minimum volume "
+            f"{spec.min_volume} for {spec.symbol} (minimum viable risk "
+            f"budget {minimum_budget})",
+            details={
+                "requested_risk": str(risk_amount),
+                "minimum_volume": str(spec.min_volume),
+                "minimum_viable_risk_budget": str(minimum_budget),
+                "loss_per_volume_unit": str(loss_per_unit),
+            },
+        )
+
     notes: list[str] = []
     capped = raw_volume > spec.max_volume
     target = spec.max_volume if capped else raw_volume

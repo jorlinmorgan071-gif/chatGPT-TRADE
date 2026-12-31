@@ -51,6 +51,7 @@ ZHIMSKI_TOOLS = frozenset({
     "research.chart",
     "documents.research",
     "research.strategies",
+    "research.strategy",
     "forward.observe",
     "forward.evaluate",
     "forward.stats",

@@ -541,6 +541,7 @@ def register_research_tools(registry: ToolRegistry) -> None:
     registry.register(ResearchChartTool(registry))
     registry.register(DocumentsResearchTool(registry))
     registry.register(ResearchStrategiesTool())
+    registry.register(ResearchStrategyTool())
 
 
 #: Lin's published extraction tools consumed by the documents pipeline
@@ -983,4 +984,235 @@ class ResearchStrategiesTool(Tool[ResearchStrategiesInput]):
             "tool": self.name,
             "evaluated_at": evaluated_at(),
             "trace_id": ctx.trace_id,
+        }
+
+
+# --------------------------------------------------------------------------- #
+# Mission 05 section 5: strategy research workflow (data -> regime ->
+# candidates -> evidence -> verdict, WAIT if no valid setup)
+# --------------------------------------------------------------------------- #
+
+#: Deterministic mapping: catalog strategy -> regime states where it is a
+#: designed fit or possible (from each definition's own regime_fit).
+from ....trading.strategy.catalog import CATALOG  # noqa: E402
+
+_REGIME_CANDIDATES: dict[str, list[str]] = {
+    regime_state: sorted(
+        kind for kind, definition in CATALOG.items()
+        if str(definition.regime_fit.get(regime_state, "")).startswith(
+            ("designed", "possible")
+        )
+    )
+    for regime_state in ("up", "down", "ranging", "insufficient")
+}
+
+#: Evidence validity: a candidate needs at least this many backtest trades
+#: on the series before its evidence counts as a setup.
+MIN_TRADES_FOR_SETUP = 5
+
+
+class ResearchStrategyInput(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    candles: list[Candle] = Field(min_length=70, max_length=600)
+    instrument: InstrumentSpec
+    min_trades_for_setup: int = Field(
+        default=MIN_TRADES_FOR_SETUP, ge=2, le=100,
+    )
+    initial_equity: Decimal = Field(default=Decimal("1000000"), gt=0)
+    risk_pct: Decimal = Field(default=Decimal("0.01"), gt=0, le=1)
+
+
+class ResearchStrategyTool(Tool[ResearchStrategyInput]):
+    """Strategy research workflow (Mission 05 - section 5).
+
+    Step 1 data quality -> step 2 regime -> step 3 candidate strategies
+    (deterministic mapping from each catalog definition's own regime_fit)
+    -> step 4 evidence (quick backtest per candidate) -> step 5 verdict:
+    setups with sufficient evidence, or WAIT with the reason. Every step
+    carries the workflow trace id and the tool that produced it, so the
+    orchestrator (MORGÆN) can render provenance. No order fields: the
+    workflow produces assessments; sizing and execution are separate
+    deterministic stages with their own validation.
+    """
+
+    name = "research.strategy"
+    description = (
+        "Deterministic strategy research workflow: (1) data-quality report "
+        "of the supplied candle series (volume validity, spacing, "
+        "incomplete-bar exclusion - volume-dependent candidates are "
+        "flagged when volume is invalid), (2) market-structure regime "
+        "(trend state + volatility), (3) candidate strategies for that "
+        "regime per each catalog definition's own regime_fit, (4) "
+        "quick-backtest evidence per candidate (trades, expectancy, "
+        "profit factor), (5) verdict: candidates with >= "
+        "min_trades_for_setup trades are setup candidates; otherwise WAIT "
+        "with the precise reason. Inputs: candles (>=70, any asset class "
+        "the specs cover), full instrument spec, optional minimum trades. "
+        "Outputs assessments only - never order fields; sizing is a "
+        "separate deterministic call. Errors: 422 invalid candles, "
+        "unknown instrument metadata."
+    )
+    input_model = ResearchStrategyInput
+    required_permissions = frozenset({Permission.TOOLS_INVOKE})
+    timeout_seconds = 300.0
+
+    def status(self) -> ToolStatus:
+        return ToolStatus.OPERATIONAL
+
+    def invoke(
+        self, payload: ResearchStrategyInput, ctx: ToolContext
+    ) -> dict[str, Any]:
+        from ....trading.backtest.costs import CostModel
+        from ....trading.backtest.engine import BacktestConfig, run_backtest
+
+        series = validate_candles(payload.candles)
+        trace = ctx.trace_id
+        steps: list[dict[str, Any]] = []
+
+        # Step 1: data quality first - no analysis over bad data.
+        quality = {
+            "candles": series.count,
+            "closed_candles": series.usable_count,
+            "volume_valid": series.volume_valid,
+            "volume_missing": series.volume_missing,
+            "regular_spacing": series.regular_spacing,
+            "issues": [
+                {"code": i.code, "detail": i.detail} for i in series.issues
+            ],
+        }
+        steps.append({
+            "step": "data_quality",
+            "tool": "ta.ohlcv/validate_candles",
+            "trace_id": f"{trace}:quality",
+            "result": quality,
+        })
+
+        # Step 2: regime before candidates.
+        structure: dict[str, Any] = dict(market_structure(series))
+        trend = structure.get("trend")
+        trend_state = (
+            str(trend.get("state", "unknown")) if isinstance(trend, dict)
+            else "unknown"
+        )
+        volatility = structure.get("volatility_regime")
+        steps.append({
+            "step": "regime",
+            "tool": "ta.structure",
+            "trace_id": f"{trace}:regime",
+            "result": {
+                "trend_state": trend_state,
+                "volatility_regime": volatility,
+            },
+        })
+
+        # Step 3: candidates from the catalog's own regime fit.
+        candidates = list(_REGIME_CANDIDATES.get(trend_state, []))
+        if not quality["volume_valid"]:
+            candidates = [
+                kind for kind in candidates
+                if not CATALOG[kind].data_requirements.get(
+                    "requires_volume", False
+                )
+            ]
+            steps.append({
+                "step": "candidate_filter",
+                "tool": "strategy.catalog",
+                "trace_id": f"{trace}:candidates",
+                "result": {
+                    "note": "volume-dependent candidates excluded: the "
+                            "series' volume is invalid",
+                    "remaining": candidates,
+                },
+            })
+        else:
+            steps.append({
+                "step": "candidates",
+                "tool": "strategy.catalog",
+                "trace_id": f"{trace}:candidates",
+                "result": {"candidates": candidates},
+            })
+
+        # Step 4: evidence per candidate (quick backtest).
+        evidence: list[dict[str, Any]] = []
+        setups: list[str] = []
+        for kind in candidates:
+            config = BacktestConfig(
+                instrument=payload.instrument,
+                strategy_kind=kind,
+                initial_equity=payload.initial_equity,
+                risk_pct=payload.risk_pct,
+                costs=CostModel(),
+                data_source="caller-supplied candles (research.strategy)",
+            )
+            result = run_backtest(series, config)
+            metrics = result["metrics"]
+            trades = int(result["trade_count"])
+            sufficient = trades >= payload.min_trades_for_setup
+            expectancy = metrics.get("expectancy")
+            viable = sufficient and expectancy is not None \
+                and float(expectancy) > 0
+            if viable:
+                setups.append(kind)
+            evidence.append({
+                "kind": kind,
+                "catalog_version": CATALOG[kind].version,
+                "regime_fit": CATALOG[kind].regime_fit.get(trend_state),
+                "trades": trades,
+                "sufficient_trades": sufficient,
+                "expectancy": expectancy,
+                "profit_factor": metrics.get("profit_factor"),
+                "net_pnl_total": (
+                    float(result["final_equity"])
+                    - float(result["initial_equity"])
+                ),
+                "viable_setup": viable,
+                "tool": "backtest.run",
+                "trace_id": f"{trace}:evidence:{kind}",
+            })
+
+        # Step 5: verdict - WAIT unless a candidate has real evidence.
+        verdict = {
+            "action": "setups" if setups else "WAIT",
+            "setup_candidates": setups,
+            "reason": (
+                "candidates with sufficient trades and positive expectancy: "
+                + ", ".join(setups)
+            ) if setups else (
+                "no candidate carries sufficient positive-expectancy "
+                "evidence on this series (regime "
+                f"'{trend_state}'; see per-candidate trade counts)"
+            ),
+            "note": "WAIT is a valid result: no valid setup means no trade",
+        }
+        steps.append({
+            "step": "verdict",
+            "tool": self.name,
+            "trace_id": f"{trace}:verdict",
+            "result": verdict,
+        })
+
+        return {
+            "workflow": "strategy-research-v1",
+            "trace_id": trace,
+            "steps": steps,
+            "data_quality": quality,
+            "regime": {"trend_state": trend_state,
+                       "volatility_regime": volatility},
+            "candidates": candidates,
+            "evidence": evidence,
+            "verdict": verdict,
+            "series": series.summary(),
+            "guarantees": [
+                "data quality and regime are checked BEFORE any candidate "
+                "is evaluated",
+                "WAIT is a first-class result when no candidate has "
+                "sufficient evidence",
+                "no order fields: sizing and execution are separate "
+                "deterministic stages",
+                "candidates come from the catalog's own regime_fit - no "
+                "invented suitability",
+            ],
+            "tool": self.name,
+            "evaluated_at": evaluated_at(),
         }
