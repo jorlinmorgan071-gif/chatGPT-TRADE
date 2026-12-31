@@ -180,6 +180,12 @@ class StubStreamServer:
         for index, conn in enumerate(list(self.clients)):
             self._send_to(conn, OP_TEXT, message.encode(), self._locks[index])
 
+    def send_stream_raw(self, _stream: str, raw: str) -> None:
+        """Push a RAW text frame (failure injection: invalid JSON,
+        truncated payloads, non-dict data) straight to the wire."""
+        for index, conn in enumerate(list(self.clients)):
+            self._send_to(conn, OP_TEXT, raw.encode(), self._locks[index])
+
     def send_ping(self, payload: bytes = b"heartbeat") -> None:
         for index, conn in enumerate(list(self.clients)):
             self._send_to(conn, OP_PING, payload, self._locks[index])

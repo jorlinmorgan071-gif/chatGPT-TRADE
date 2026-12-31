@@ -65,6 +65,8 @@ class ProviderHealth:
     consecutive_failures: int = 0
     circuit_open_until: datetime | None = None
     clock_drift_seconds: float | None = None
+    #: Request latency of the most recent successful call (seconds).
+    last_latency_seconds: float | None = None
     note: str = ""
 
     def to_dict(self) -> dict[str, object]:
@@ -79,6 +81,7 @@ class ProviderHealth:
             "circuit_open_until": self.circuit_open_until.isoformat()
             if self.circuit_open_until else None,
             "clock_drift_seconds": self.clock_drift_seconds,
+            "last_latency_seconds": self.last_latency_seconds,
             "note": self.note,
         }
 
@@ -207,6 +210,7 @@ class ProviderHealthTracker:
         self._consecutive_failures = 0
         self._circuit_open_until: datetime | None = None
         self._clock_drift_seconds: float | None = None
+        self._last_latency_seconds: float | None = None
 
     @property
     def provider_name(self) -> str:
@@ -216,7 +220,12 @@ class ProviderHealthTracker:
         with self._lock:
             self._last_attempt_at = utcnow()
 
-    def record_success(self, *, clock_drift_seconds: float | None = None) -> None:
+    def record_success(
+        self,
+        *,
+        clock_drift_seconds: float | None = None,
+        latency_seconds: float | None = None,
+    ) -> None:
         with self._lock:
             self._last_success_at = utcnow()
             self._consecutive_failures = 0
@@ -224,6 +233,8 @@ class ProviderHealthTracker:
             self._last_error = None
             if clock_drift_seconds is not None:
                 self._clock_drift_seconds = clock_drift_seconds
+            if latency_seconds is not None:
+                self._last_latency_seconds = latency_seconds
 
     def record_failure(self, reason: str) -> None:
         with self._lock:
@@ -263,5 +274,6 @@ class ProviderHealthTracker:
                 consecutive_failures=self._consecutive_failures,
                 circuit_open_until=self._circuit_open_until,
                 clock_drift_seconds=self._clock_drift_seconds,
+                last_latency_seconds=self._last_latency_seconds,
                 note=note,
             )

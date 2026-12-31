@@ -8,6 +8,7 @@ it never returns fabricated data.
 
 from __future__ import annotations
 
+import time
 from collections.abc import Callable
 from typing import Any, TypeVar
 
@@ -325,6 +326,7 @@ class MarketDataService:
         tracker = self._tracker
         assert tracker is not None  # noqa: S101 - invariant guaranteed above
         tracker.record_attempt()
+        started = time.monotonic()
         try:
             quote = provider.fetch_quote(instrument)
         except InvalidInputError:
@@ -340,7 +342,9 @@ class MarketDataService:
             # success (the primary DID fail; its streak stays visible).
             self._validated(quote, tracker, record_success=False)
         else:
-            self._validated(quote, tracker)
+            self._validated(
+                quote, tracker, latency_seconds=time.monotonic() - started
+            )
         return quote
 
     def fetch_candles(
@@ -356,6 +360,7 @@ class MarketDataService:
                 f"{self._provider_name!r}"
             )
         tracker.record_attempt()
+        started = time.monotonic()
         try:
             series = provider.fetch_candles(instrument, timeframe, limit)
         except InvalidInputError:
@@ -371,7 +376,9 @@ class MarketDataService:
             # success (the primary DID fail; its streak stays visible).
             self._validated(series, tracker, record_success=False)
         else:
-            self._validated(series, tracker)
+            self._validated(
+                series, tracker, latency_seconds=time.monotonic() - started
+            )
         return series
 
     def _validated(
@@ -380,6 +387,7 @@ class MarketDataService:
         tracker: ProviderHealthTracker,
         *,
         record_success: bool = True,
+        latency_seconds: float | None = None,
     ) -> None:
         """Validate normalized observations; malformed provider data is an
         honest provider failure (never stored, never returned as fresh)."""
@@ -395,11 +403,37 @@ class MarketDataService:
             ) from None
         if record_success:
             drift = getattr(self.provider, "last_clock_drift_seconds", None)
-            tracker.record_success(clock_drift_seconds=drift)
+            tracker.record_success(
+                clock_drift_seconds=drift, latency_seconds=latency_seconds
+            )
 
     # ------------------------------------------------------------------ #
     # Health + persistence helpers
     # ------------------------------------------------------------------ #
+
+    def credential_state(self) -> dict[str, Any]:
+        """Credential presence truth (never values) + access-class split.
+
+        Distinguishes market-data connectivity from account access and
+        order execution: for oanda the market-data API is live-verifiable
+        only with a practice token; account read-only access needs the
+        SAME token over account endpoints (not implemented); order
+        execution is not implemented in any form. Never a secret value."""
+        configured = bool(self._settings.market_data_api_key)
+        return {
+            "market_data": (
+                "configured" if configured else "not configured"
+                if not self._provider_name or self._key_missing
+                else "not required (public endpoints)"
+            ),
+            "account_access": "not implemented (no endpoint is wired)",
+            "order_execution": (
+                "not implemented and forbidden in this scope "
+                "(real:trade is runtime-gated off; the paper venue is the "
+                "only execution surface)"
+            ),
+            "provider": self._provider_name or None,
+        }
 
     def health(self) -> dict[str, Any]:
         tracker = self._tracker
@@ -410,11 +444,13 @@ class MarketDataService:
                 "detail": self.status_detail(),
                 "streaming": False,
                 "note": "polling only (never called a stream)",
+                "credential_state": self.credential_state(),
             }
         health: ProviderHealth = tracker.health(note=self.status_detail())
         result = health.to_dict()
         result["status"] = str(self.tool_status())
         result["capability"] = self.capability()
+        result["credential_state"] = self.credential_state()
         result["failovers"] = self.failovers
         result["failover_providers"] = [
             candidate.name for candidate in self._failover_candidates
