@@ -24,6 +24,9 @@ dev = [
     "httpx>=0.27",
     "ruff>=0.4",
     "mypy>=1.10",
+    # test-only dependency: test_document_research builds real PDF
+    # fixtures with reportlab (clean-venv reproducibility, Mission 07)
+    "reportlab>=4.0",
 ]
 # Optional feature seams: install to enable chart OCR (tesseract binary also
 # required on the system) and XLSX dataset import. Without them the

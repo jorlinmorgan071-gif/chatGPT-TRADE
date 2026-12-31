@@ -51,17 +51,25 @@ def lin_worktree(tmp_path_factory):
     )
 
 
+#: Interpreter for the probe subprocess. Default: the test runner's own
+#: interpreter (it carries the full image/document stack through the dev
+#: + intake extras). Override for environments where the runner lacks
+#: them (clean-venv reproducibility runs): PROBE_INTERPRETER on the
+#: environment selects a different interpreter; Lin's code is imported
+#: from the WORKTREE via PYTHONPATH, not from the interpreter's site-packages.
+PROBE_INTERPRETER = os.environ.get("PROBE_INTERPRETER", sys.executable)
+
+
 def _probe(case: str, worktree: Path, *, no_tesseract: bool = False) -> dict:
     env = dict(os.environ)
     env["PYTHONPATH"] = str(worktree / "src")
     if no_tesseract:
-        # Keep the venv binaries (python, no tesseract there) but drop
-        # /usr/bin (where the system tesseract lives): his code then
+        # Keep the probe interpreter's bin dir (no tesseract there) but
+        # drop /usr/bin (where the system tesseract lives): his code then
         # honestly reports ocr_available=False.
-        venv_bin = str(Path(sys.executable).parent)
-        env["PATH"] = venv_bin
+        env["PATH"] = str(Path(PROBE_INTERPRETER).parent)
     result = subprocess.run(
-        [sys.executable, str(PROBE), case],
+        [PROBE_INTERPRETER, str(PROBE), case],
         cwd=str(worktree), env=env, capture_output=True, text=True,
         timeout=600,
     )
