@@ -449,6 +449,7 @@ class MarketDataService:
         health: ProviderHealth = tracker.health(note=self.status_detail())
         result = health.to_dict()
         result["status"] = str(self.tool_status())
+        result["detail"] = self.status_detail()
         result["capability"] = self.capability()
         result["credential_state"] = self.credential_state()
         result["failovers"] = self.failovers
