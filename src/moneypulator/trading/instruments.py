@@ -16,7 +16,7 @@ from typing import Literal, Self
 from pydantic import BaseModel, ConfigDict, Field, model_validator
 
 from ..errors import InvalidInputError
-from .units import D, is_multiple_of, snap_down_to_step
+from .units import D, decimal_places, is_multiple_of, snap_down_to_step
 
 AssetClass = Literal["forex", "metal", "index", "equity", "crypto", "energy", "futures"]
 
@@ -62,6 +62,21 @@ class InstrumentSpec(BaseModel):
             problems.append("max_volume must be >= min_volume")
         if self.lot_step > self.max_volume:
             problems.append("lot_step exceeds max_volume (volume grid unreachable)")
+        # Audit fix (Mission 04): declared precisions must actually express the
+        # tick/lot grids - a spec claiming 1 decimal price precision with a
+        # 3-decimal tick is contradictory and would corrupt downstream rounding.
+        tick_decimals = decimal_places(self.tick_size)
+        if self.price_precision < tick_decimals:
+            problems.append(
+                f"price_precision {self.price_precision} cannot express tick_size "
+                f"{self.tick_size} ({tick_decimals} decimals needed)"
+            )
+        lot_decimals = decimal_places(self.lot_step)
+        if self.volume_precision < lot_decimals:
+            problems.append(
+                f"volume_precision {self.volume_precision} cannot express lot_step "
+                f"{self.lot_step} ({lot_decimals} decimals needed)"
+            )
         if self.asset_class in ("forex", "crypto"):
             if not self.base or not self.quote:
                 problems.append(f"{self.asset_class} instruments require base and quote currencies")
@@ -119,8 +134,18 @@ class InstrumentSpec(BaseModel):
         return value
 
     def validate_volume(self, volume: Decimal | float) -> Decimal:
-        """Validate a raw volume against min/max (no snapping here)."""
+        """Validate a raw volume against positivity and min/max (no snapping).
+
+        Audit fix (Mission 04): a NON-POSITIVE volume is always invalid. With
+        ``min_volume = 0`` (no minimum) a snapped-down raw volume could
+        previously become 0 - a meaningless zero-size "position" carrying
+        zero risk - and slipped through the ``value < min`` check.
+        """
         value = D(volume)
+        if value <= 0:
+            raise InvalidInputError(
+                f"volume must be positive for {self.symbol}, got {value}"
+            )
         if value < self.min_volume:
             raise InvalidInputError(
                 f"volume {value} below minimum {self.min_volume} for {self.symbol}"

@@ -201,7 +201,12 @@ class TestCostsAndSizing:
                               config(instrument=eurusd, equity="100"))
         assert result["trade_count"] == 0
         assert result["rejected_orders"], "expected at least one rejected order"
-        assert any("minimum" in r["reason"] for r in result["rejected_orders"])
+        # The audit fix changed the reason to the more precise form; both
+        # honest rejections (zero-volume / below-minimum) are valid outcomes.
+        assert any(
+            "minimum" in r["reason"] or "positive" in r["reason"]
+            for r in result["rejected_orders"]
+        )
 
     def test_wait_series_produces_no_trades(self, eurusd):
         candles = stair(expanding_osc(8) + seg(9.65, 10.3, 5))

@@ -20,6 +20,7 @@ from .math_tools import (
     StatsTool,
     TradeMathTool,
 )
+from .portfolio_tools import PortfolioAnalyzeTool
 from .strategy_tools import (
     BacktestRunTool,
     StrategyEvaluateTool,
@@ -61,6 +62,7 @@ def register_trading_tools(registry: ToolRegistry, settings: Settings) -> None:
         StrategyEvaluateTool(),
         StrategyRegisterTool(),
         BacktestRunTool(),
+        PortfolioAnalyzeTool(),
         ForwardObserveTool(),
         ForwardEvaluateTool(),
         ForwardStatsTool(),

@@ -42,6 +42,7 @@ ZHIMSKI_TOOLS = frozenset({
     "strategy.evaluate",
     "strategy.register",
     "backtest.run",
+    "portfolio.analyze",
     "forward.observe",
     "forward.evaluate",
     "forward.stats",
