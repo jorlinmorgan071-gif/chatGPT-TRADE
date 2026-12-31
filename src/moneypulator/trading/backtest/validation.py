@@ -130,6 +130,7 @@ def run_walk_forward(series: CandleSeries, config: BacktestConfig, *, folds: int
             costs=config.costs,
             entry_from_index=start,
             data_source=config.data_source,
+            fast_path=config.fast_path,
         )
         full_run = run_backtest(series, fold_config)
         fold_trades = [
@@ -201,6 +202,7 @@ def run_sensitivity(series: CandleSeries, config: BacktestConfig,
             costs=config.costs,
             entry_from_index=config.entry_from_index,
             data_source=config.data_source,
+            fast_path=config.fast_path,
         )
         result = run_backtest(series, run_config)
         metrics = result["metrics"]

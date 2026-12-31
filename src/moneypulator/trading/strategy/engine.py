@@ -21,7 +21,7 @@ from typing import Any
 from ...errors import InvalidInputError
 from ..ta.indicators import bollinger, ema, rsi, volume_measures
 from ..ta.ohlcv import Candle, CandleSeries
-from ..ta.structure import market_structure
+from ..ta.structure import StructurePrecompute, market_structure
 from .catalog import CATALOG, StrategyDefinition, get_definition
 from .models import Action, Decision, Evidence, EvidenceStrength, StrategyWindow
 
@@ -57,8 +57,15 @@ def _volume_limitation(series: CandleSeries) -> str | None:
 
 
 def evaluate_strategy(kind: str, series: CandleSeries,
-                      overrides: Mapping[str, object] | None = None) -> Decision:
-    """Evaluate one catalog strategy over a validated candle series."""
+                      overrides: Mapping[str, object] | None = None,
+                      *,
+                      _structure_precomputed: StructurePrecompute | None = None) -> Decision:
+    """Evaluate one catalog strategy over a validated candle series.
+
+    ``_structure_precomputed`` (fast path): full-series structure inputs for
+    the same closed candles; results are bit-identical to the plain path
+    (prefix invariance - see StructurePrecompute).
+    """
     definition = get_definition(kind)
     params = definition.merged_parameters(overrides)
 
@@ -85,7 +92,7 @@ def evaluate_strategy(kind: str, series: CandleSeries,
             notes=["data requirements are stated in the strategy definition"],
         )
 
-    structure = market_structure(series)
+    structure = market_structure(series, _precomputed=_structure_precomputed)
     ctx = _Context(
         series=series,
         closed=closed,

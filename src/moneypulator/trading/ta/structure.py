@@ -20,6 +20,59 @@ from .ohlcv import Candle, CandleSeries
 
 _TREND_STATES = ("up", "down", "ranging", "insufficient")
 
+_MOMENTUM_EMA_PERIOD = 9  # momentum_state default; kept in sync for precompute
+
+
+@dataclass(frozen=True)
+class StructurePrecompute:
+    """Full-series structure inputs for the exact fast path (backtests).
+
+    Built ONCE over the full closed-candle list; every prefix evaluation then
+    reuses slices/filters of these values. Exactness rests on prefix
+    invariance: ATR/EMA series are causal (tested), and swing points confirm
+    strictly within their window, so prefix swings == full swings filtered by
+    ``index + strength <= prefix_end``.
+    """
+
+    atr_full: list[float | None]
+    swings_full: list[SwingPoint]
+    ema_full: list[float | None]
+    atr_period: int
+    swing_strength: int
+    #: Higher-timeframe trend classification (j-independent), or None.
+    htf_trend: dict[str, object] | None = None
+
+    def matches(self, closed: list[Candle], swing_strength: int, atr_period: int) -> bool:
+        return (
+            self.swing_strength == swing_strength
+            and self.atr_period == atr_period
+            and len(closed) <= len(self.atr_full)
+        )
+
+
+def precompute_structure(
+    closed: list[Candle], *,
+    swing_strength: int = 2,
+    atr_period: int = 14,
+    higher_timeframe: list[Candle] | None = None,
+    htf_swing_strength: int = 3,
+) -> StructurePrecompute:
+    """Compute the full-series structure inputs once (fast-path source)."""
+    closes = [c.close for c in closed]
+    htf_trend: dict[str, object] | None = None
+    if higher_timeframe is not None and len(higher_timeframe) >= 2 * htf_swing_strength + 1:
+        htf_trend = classify_trend(
+            find_swings(higher_timeframe, strength=htf_swing_strength)
+        )
+    return StructurePrecompute(
+        atr_full=atr_series(closed, atr_period),
+        swings_full=find_swings(closed, strength=swing_strength),
+        ema_full=ema(closes, _MOMENTUM_EMA_PERIOD),
+        atr_period=atr_period,
+        swing_strength=swing_strength,
+        htf_trend=htf_trend,
+    )
+
 
 @dataclass(frozen=True)
 class SwingPoint:
@@ -246,13 +299,22 @@ def breakout_events(candles: list[Candle], zones: list[Zone]) -> list[dict[str, 
 
 
 def volatility_regime(candles: list[Candle], *, atr_period: int = 14,
-                      window: int = 100) -> dict[str, object]:
-    """ATR percentile regime: low (<30th pct), high (>70th), else normal."""
+                      window: int = 100,
+                      _atrs: list[float] | None = None) -> dict[str, object]:
+    """ATR percentile regime: low (<30th pct), high (>70th), else normal.
+
+    ``_atrs`` (fast path): the defined ATR values of THIS candle prefix,
+    identical to what ``atr_series(candles, atr_period)`` would return -
+    supplied so the caller avoids recomputation. Exactness: the ATR series
+    is causal, so prefix values equal the full-series slice.
+    """
     if len(candles) < atr_period:
         raise InvalidInputError(
             f"volatility regime needs at least {atr_period} candles, got {len(candles)}"
         )
-    atrs = [v for v in atr_series(candles, atr_period) if v is not None]
+    atrs = _atrs if _atrs is not None else [
+        v for v in atr_series(candles, atr_period) if v is not None
+    ]
     if len(atrs) < 10:
         raise InvalidInputError(
             f"volatility regime needs at least {atr_period + 9} candles, "
@@ -281,14 +343,19 @@ def volatility_regime(candles: list[Candle], *, atr_period: int = 14,
 
 
 def momentum_state(closes: list[float], atr_value: float, *,
-                   ema_period: int = 9, slope_bars: int = 5) -> dict[str, object]:
-    """EMA slope normalised by ATR (per-bar drift measured in ATR units)."""
+                   ema_period: int = 9, slope_bars: int = 5,
+                   _ema_values: list[float | None] | None = None) -> dict[str, object]:
+    """EMA slope normalised by ATR (per-bar drift measured in ATR units).
+
+    ``_ema_values`` (fast path): the EMA series of this prefix - identical
+    to ``ema(closes, ema_period)`` by causality.
+    """
     if len(closes) < ema_period + slope_bars:
         raise InvalidInputError(
             f"momentum needs at least {ema_period + slope_bars} closes, "
             f"got {len(closes)}"
         )
-    ema_values = ema(closes, ema_period)
+    ema_values = _ema_values if _ema_values is not None else ema(closes, ema_period)
     latest = ema_values[-1]
     earlier = ema_values[-1 - slope_bars]
     if latest is None or earlier is None:
@@ -309,11 +376,18 @@ def market_structure(series: CandleSeries, *,
                      swing_strength: int = 2,
                      atr_period: int = 14,
                      higher_timeframe: list[Candle] | None = None,
-                     htf_swing_strength: int = 3) -> dict[str, object]:
+                     htf_swing_strength: int = 3,
+                     _precomputed: StructurePrecompute | None = None) -> dict[str, object]:
     """Aggregate market-structure reading over a validated candle series.
 
     An incomplete last candle is excluded from every computation (indicators,
     swings, zones) — only CLOSED candles can support structure claims.
+
+    ``_precomputed`` (Zhimski fast path, backtests): full-series ATR/swing/
+    EMA inputs computed once over the same closed candles. Exactness rests on
+    prefix invariance: the ATR/EMA series and the confirmed swing set of any
+    prefix equal the corresponding slices/filters of the full series
+    (indicators are causal; swings confirm only within the prefix).
     """
     closed = series.candles if series.last_complete else series.candles[:-1]
     minimum = max(20, atr_period + 10)
@@ -323,22 +397,43 @@ def market_structure(series: CandleSeries, *,
             f"(ATR history for regime classification), got {len(closed)}"
         )
     closes = [c.close for c in closed]
-    atrs = atr_series(closed, atr_period)
-    latest_atr = atrs[-1]
-    if latest_atr is None:
-        raise InvalidInputError("ATR undefined over the provided window")
-    swings = find_swings(closed, strength=swing_strength)
+    if _precomputed is not None and _precomputed.matches(closed, swing_strength, atr_period):
+        atrs = _precomputed.atr_full[: len(closed)]
+        latest_atr = atrs[-1]
+        if latest_atr is None:
+            raise InvalidInputError("ATR undefined over the provided window")
+        swings = [s for s in _precomputed.swings_full
+                  if s.index + swing_strength <= len(closed) - 1]
+        regime = volatility_regime(
+            closed, atr_period=atr_period, _atrs=[v for v in atrs if v is not None]
+        )
+        momentum = momentum_state(
+            closes, latest_atr, _ema_values=_precomputed.ema_full[: len(closed)]
+        )
+    else:
+        atrs = atr_series(closed, atr_period)
+        latest_atr = atrs[-1]
+        if latest_atr is None:
+            raise InvalidInputError("ATR undefined over the provided window")
+        swings = find_swings(closed, strength=swing_strength)
+        regime = volatility_regime(closed, atr_period=atr_period)
+        momentum = momentum_state(closes, latest_atr)
     trend = classify_trend(swings)
     sr_zones = support_resistance_zones(closed, swings, latest_atr)
     sd_zones = supply_demand_zones(closed, latest_atr)
     breakouts = breakout_events(closed, sr_zones)
-    regime = volatility_regime(closed, atr_period=atr_period)
-    momentum = momentum_state(closes, latest_atr)
 
     mtf: dict[str, object] | None = None
-    if higher_timeframe is not None and len(higher_timeframe) >= 2 * htf_swing_strength + 1:
-        htf_swings = find_swings(higher_timeframe, strength=htf_swing_strength)
-        htf_trend = classify_trend(htf_swings)
+    cached_htf = _precomputed.htf_trend if _precomputed is not None else None
+    if cached_htf is not None:
+        htf_trend = cached_htf
+    elif higher_timeframe is not None and len(higher_timeframe) >= 2 * htf_swing_strength + 1:
+        htf_trend = classify_trend(
+            find_swings(higher_timeframe, strength=htf_swing_strength)
+        )
+    else:
+        htf_trend = None
+    if htf_trend is not None:
         agreement = (
             "aligned" if htf_trend["state"] in ("up", "down")
             and htf_trend["state"] == trend["state"] else

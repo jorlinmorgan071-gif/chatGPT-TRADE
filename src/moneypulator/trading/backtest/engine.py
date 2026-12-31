@@ -36,7 +36,9 @@ from ..stats import (
     win_rate,
 )
 from ..strategy.engine import evaluate_strategy
+from ..ta.indicators import atr as atr_series
 from ..ta.ohlcv import CandleSeries
+from ..ta.structure import precompute_structure
 from ..units import D
 from .costs import CostModel
 
@@ -54,6 +56,9 @@ class BacktestConfig:
     #: no entries before this index (walk-forward folds restart flat).
     entry_from_index: int = 0
     data_source: str = "caller-supplied candles (no provider configured)"
+    #: fast path: reuse full-series structure precompute (bit-identical to
+    #: the reference path; parity-tested). Set False for the reference path.
+    fast_path: bool = True
 
 
 @dataclass(frozen=True)
@@ -76,6 +81,8 @@ class TradeRecord:
     spread_slippage_cost: Decimal
     net_pnl: Decimal
     equity_at_entry: Decimal
+    #: market-regime assessment captured at decision time (regime splits).
+    regime_at_entry: str = "unknown"
 
     def as_dict(self) -> dict[str, Any]:
         return {
@@ -96,6 +103,7 @@ class TradeRecord:
             "swap": str(self.swap),
             "spread_slippage_cost": str(self.spread_slippage_cost),
             "net_pnl": str(self.net_pnl),
+            "regime_at_entry": self.regime_at_entry,
         }
 
 
@@ -108,6 +116,7 @@ class _Position:
     stop: Decimal
     target: Decimal | None
     equity_at_entry: Decimal
+    regime_at_entry: str = "unknown"
 
 
 @dataclass
@@ -117,6 +126,7 @@ class _Pending:
     stop: Decimal
     target: Decimal | None
     exit_first: bool = False
+    regime_at_entry: str = "unknown"
 
 
 def _series_prefix(series: CandleSeries, upto: int) -> CandleSeries:
@@ -158,6 +168,15 @@ def run_backtest(series: CandleSeries, config: BacktestConfig) -> dict[str, Any]
     rejections: list[dict[str, Any]] = []
     equity_marks: list[Decimal] = [equity]
 
+    # Fast path: structure inputs computed once (bit-identical decisions per
+    # prefix - parity-tested). ATR series feeds volatility-scaled costs either way.
+    precomputed = precompute_structure(closed) if config.fast_path else None
+    atr_values = atr_series(closed, _COST_ATR_PERIOD)
+
+    def atr_at(bar_index: int) -> Decimal | None:
+        value = atr_values[bar_index] if bar_index < len(atr_values) else None
+        return D(value) if value is not None else None
+
     def factor(direction: Direction) -> Decimal:
         return Decimal(1) if direction == "long" else Decimal(-1)
 
@@ -172,7 +191,7 @@ def run_backtest(series: CandleSeries, config: BacktestConfig) -> dict[str, Any]
     def close_position(bar_index: int, exit_price_raw: Decimal, reason: str) -> None:
         nonlocal equity, position
         assert position is not None
-        adverse = config.costs.adverse_adjustment()
+        adverse = config.costs.adverse_adjustment(atr_at(bar_index))
         exit_price = exit_price_raw - adverse if position.direction == "long" \
             else exit_price_raw + adverse
         move = (exit_price - position.entry_price) * factor(position.direction)
@@ -180,8 +199,8 @@ def run_backtest(series: CandleSeries, config: BacktestConfig) -> dict[str, Any]
         commission = config.costs.commission(position.volume)
         swap = config.costs.swap(position.volume, bar_index - position.entry_index)
         spread_slippage = (
-            config.costs.spread_cost(spec, position.volume)
-            + config.costs.slippage_cost(spec, position.volume)
+            config.costs.spread_cost(spec, position.volume, atr_at(bar_index))
+            + config.costs.slippage_cost(spec, position.volume, atr_at(bar_index))
         )
         net = gross - commission - swap - spread_slippage
         trades.append(TradeRecord(
@@ -203,6 +222,7 @@ def run_backtest(series: CandleSeries, config: BacktestConfig) -> dict[str, Any]
             spread_slippage_cost=spread_slippage,
             net_pnl=net,
             equity_at_entry=position.equity_at_entry,
+            regime_at_entry=position.regime_at_entry,
         ))
         equity += net
         position = None
@@ -245,7 +265,9 @@ def run_backtest(series: CandleSeries, config: BacktestConfig) -> dict[str, Any]
             if pending.exit_first and position is not None:
                 close_position(j, D(closed[j].open), "signal")
             if position is None:
-                fill = config.costs.fill_price(closed[j].open, pending.direction)
+                fill = config.costs.fill_price(
+                    closed[j].open, pending.direction, atr_at(j)
+                )
                 stop_distance = abs(fill - pending.stop)
                 try:
                     if stop_distance <= 0:
@@ -271,6 +293,7 @@ def run_backtest(series: CandleSeries, config: BacktestConfig) -> dict[str, Any]
                         stop=pending.stop,
                         target=pending.target,
                         equity_at_entry=equity,
+                        regime_at_entry=pending.regime_at_entry,
                     )
                     # The entry bar itself may hit stop/target immediately.
                     exit_ = intrabar_exit(j)
@@ -281,18 +304,23 @@ def run_backtest(series: CandleSeries, config: BacktestConfig) -> dict[str, Any]
         # C. Decision at this bar's close, over the prefix only (no look-ahead).
         if j + 1 < n:
             decision = evaluate_strategy(
-                config.strategy_kind, _series_prefix(series, j), config.strategy_overrides
+                config.strategy_kind, _series_prefix(series, j), config.strategy_overrides,
+                _structure_precomputed=precomputed,
             )
             if decision.action in ("BUY", "SELL") and decision.entry is not None:
                 direction = "long" if decision.action == "BUY" else "short"
                 stop = D(decision.stop) if decision.stop is not None else D(decision.entry)
                 target = D(decision.target) if decision.target is not None else None
                 if position is None and j >= config.entry_from_index:
-                    pending = _Pending(direction=direction, stop=stop, target=target)
+                    pending = _Pending(
+                        direction=direction, stop=stop, target=target,
+                        regime_at_entry=decision.regime_assessment,
+                    )
                 elif position is not None and direction != position.direction:
                     # Stop-and-reverse at the next open.
                     pending = _Pending(
-                        direction=direction, stop=stop, target=target, exit_first=True
+                        direction=direction, stop=stop, target=target, exit_first=True,
+                        regime_at_entry=decision.regime_assessment,
                     )
 
         equity_marks.append(mark_to_market(j))
@@ -318,10 +346,31 @@ def run_backtest(series: CandleSeries, config: BacktestConfig) -> dict[str, Any]
         "rejected_orders": rejections,
         "equity_curve": [str(e) for e in equity_marks],
         "metrics": _metrics(pnls, trade_returns, [float(e) for e in equity_marks]),
+        "regime_splits": _regime_splits(trades),
+        "cost_model": config.costs.cost_detail(
+            spec, Decimal(0) if not trades else max(t.volume for t in trades)
+        ),
         "benchmark_buy_hold_pct": float(D(closed[-1].close) / D(closed[0].close)) - 1,
+        "execution": {
+            "fast_path": config.fast_path,
+            "fast_path_note": (
+                "structure inputs precomputed once per run; decisions are "
+                "bit-identical to the reference path (parity-tested)"
+                if config.fast_path else
+                "reference path: structure recomputed per prefix (O(n^2))"
+            ),
+        },
         "assumptions": [
             "decisions at bar close use only that bar's prefix (no look-ahead)",
-            "fills at the NEXT bar's open, adverse half-spread + slippage per side",
+            "fills at the NEXT bar's open, adverse half-spread + slippage per side "
+            f"(fixed {config.costs.spread}/2 + {config.costs.slippage}"
+            + (
+                f"; volatility-scaled spread {config.costs.spread_atr_fraction} ATR "
+                f"+ slippage {config.costs.slippage_atr_fraction} ATR at the fill bar "
+                f"(ATR period {_COST_ATR_PERIOD})"
+                if (config.costs.spread_atr_fraction != 0
+                    or config.costs.slippage_atr_fraction != 0) else ""
+            ) + ")",
             "intrabar stop fills before target when both are touched (pessimistic)",
             "gap opens fill at the open, not at the stop/target level",
             f"financing {config.costs.swap_per_unit_per_bar} per volume unit per bar held",
@@ -331,10 +380,36 @@ def run_backtest(series: CandleSeries, config: BacktestConfig) -> dict[str, Any]
         ],
         "limitations": [
             "no parameter optimisation (walk-forward measures fixed-parameter stability)",
-            "prefix re-evaluation is O(n^2); candle counts bounded by the tool layer",
-            "no slippage model beyond the constant adverse adjustment",
+            "no order-book depth or partial fills are modelled",
+            "volatility-scaled costs use the fill-bar ATR as the only volatility proxy",
         ],
     }
+
+
+def _regime_splits(trades: list[TradeRecord]) -> dict[str, Any]:
+    """Per-regime trade counts and P&L (robustness view, not optimisation)."""
+    splits: dict[str, dict[str, Any]] = {}
+    for trade in trades:
+        bucket = splits.setdefault(
+            trade.regime_at_entry,
+            {"trades": 0, "wins": 0, "net_pnl_sum": 0.0, "sample_warning": None},
+        )
+        bucket["trades"] += 1
+        bucket["wins"] += 1 if trade.net_pnl > 0 else 0
+        bucket["net_pnl_sum"] += float(trade.net_pnl)
+    for regime, bucket in splits.items():
+        if bucket["trades"] < _MIN_REGIME_SAMPLES:
+            bucket["sample_warning"] = (
+                f"only {bucket['trades']} trades in regime {regime!r}: "
+                "too few for stable per-regime estimates"
+            )
+    return splits
+
+
+#: ATR period used for volatility-scaled costs (documented proxy, fixed).
+_COST_ATR_PERIOD = 14
+#: Below this many trades per regime, split statistics carry a warning.
+_MIN_REGIME_SAMPLES = 30
 
 
 def _metrics(pnls: list[float], trade_returns: list[float],

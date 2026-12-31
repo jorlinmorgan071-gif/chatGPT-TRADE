@@ -168,6 +168,10 @@ class BacktestInput(BaseModel):
         default=None, min_length=1, max_length=5)
     split_validation: bool = Field(default=False)
     strategy_id: str | None = Field(default=None, max_length=44)
+    fast_path: bool = Field(
+        default=True,
+        description="precompute structure once (bit-identical to the reference "
+                    "path, parity-tested); False runs the reference O(n^2) path")
 
 
 class BacktestRunTool(Tool[BacktestInput]):
@@ -197,6 +201,7 @@ class BacktestRunTool(Tool[BacktestInput]):
             risk_pct=payload.risk_pct,
             costs=payload.costs,
             data_source="caller-supplied candles (no provider configured)",
+            fast_path=payload.fast_path,
         )
         result = run_backtest(series, config)
         result["catalog_version"] = definition.version
