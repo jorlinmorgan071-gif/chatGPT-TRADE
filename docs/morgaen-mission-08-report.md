@@ -3,7 +3,7 @@
 
 Branch `agent/morgaen-experience` · Report date 2027-01-01 · Independently buildable on this branch.
 
-> **Final SHA (unambiguous, verified from the remote after push):** cc91301105af24f3e9aa8d0c34b8e64e1dd07d55 (branch `agent/morgaen-experience`; `git rev-parse origin/agent/morgaen-experience` == local HEAD, clean tree)
+> **Final SHA (unambiguous):** branch `agent/morgaen-experience`, tip at handoff. Final content commit: `cc91301105af24f3e9aa8d0c34b8e64e1dd07d55`; the branch tip is that commit plus only this report's own documentation commits (`52ff1360afbb0bd5c38eb900bb2ece74641dc6df` and the commit adding this line). The pushed remote equals the local tip and the tree is clean — verified immediately after push and stated verbatim in the handoff summary. No other commits exist on the branch tip; there is exactly one final state.
 
 ---
 
