@@ -1,0 +1,263 @@
+{
+  "component": {
+    "api_version": "0.1.0",
+    "branch": "agent/lin-platform",
+    "commit": "57f0aa0c52e5440914e35855bf410d19bd9fcb40",
+    "migration_heads": [
+      "a7c94e2bd301"
+    ],
+    "name": "moneypulator-backend",
+    "single_intended_head": "a7c94e2bd301",
+    "tool_catalogue": {
+      "artifact": "docs/schemas/tools-v1.json",
+      "tool_count": 51
+    }
+  },
+  "evidence_class_vocabulary": [
+    "live",
+    "local-integration",
+    "deterministic-local",
+    "historical_read_only_verification",
+    "fixture",
+    "simulated",
+    "unavailable"
+  ],
+  "findings": [
+    {
+      "description": "MORG\u00c6N's frontend/src/api/ai.ts types specialist evidence with 'observed' and 'calculations'. Both producers emit 'observed_facts' (Lin agent turns, Zhimski research.chart); the second field differs by producer (Lin: deterministic_calculations, Zhimski: calculations). MORG\u00c6N's 'observed' key matches NEITHER producer and reads undefined at runtime (his types also carry [k: string]: unknown, so TS will not catch it).",
+      "expected_compatible_contract": "consumer reads observed_facts; per-producer second field as documented in docs/contract-catalogue.md",
+      "id": "F1-evidence-field-naming",
+      "owner": "agent/morgaen-experience",
+      "resolution": "MORG\u00c6N renames observed -> observed_facts in ai.ts (frontend-only change; no producer change needed). Lin does NOT add speculative aliases: both producers are consistent on observed_facts and the mismatch is a consumer typo.",
+      "severity": "contract-mismatch",
+      "status": "open-request-to-owner"
+    }
+  ],
+  "generated_by": "scripts/export_manifest.py",
+  "manifest_version": "1.0",
+  "peers": {
+    "agent/eurelia-market": {
+      "role": "market infrastructure: SSE stream, providers, PaperBroker, runner",
+      "sha": "494dad4cb45ecab6fba6131a96e17f406113c1f3",
+      "verified_read_only": true
+    },
+    "agent/morgaen-experience": {
+      "role": "frontend workstation + e2e",
+      "sha": "d68530d2cbc430ca14c6b7fe70e4645e5e4afe15",
+      "verified_read_only": true
+    },
+    "agent/zhimski-intelligence": {
+      "role": "intelligence: chart/documents/dataset/research tools, quant engines",
+      "sha": "6d2bc18c7c3cdd4ef99f47af702dc6cba5fb67e5",
+      "verified_read_only": true
+    }
+  },
+  "surfaces": {
+    "ai_agent_turn": {
+      "consumers": [
+        "agent/morgaen-experience"
+      ],
+      "evidence_class": "local-integration",
+      "interlocks": {
+        "evidence_fields_emitted_by_lin": [
+          "observed_facts",
+          "deterministic_calculations",
+          "interpretations",
+          "hypotheses",
+          "missing_inputs",
+          "tool_references",
+          "quality",
+          "veto",
+          "veto_reason"
+        ],
+        "response_fields_consumed_by_morgaen": [
+          "conversation_id",
+          "response",
+          "planner_reasoning",
+          "roles_used",
+          "specialists",
+          "disagreement",
+          "partial_failures",
+          "trace_ids",
+          "assistant_message_id",
+          "risk_veto"
+        ],
+        "specialist_fields_consumed_by_morgaen": [
+          "role_id",
+          "status",
+          "answer",
+          "tool_calls",
+          "error_code",
+          "error_message",
+          "model_id",
+          "provider",
+          "evidence"
+        ]
+      },
+      "owner": "lin",
+      "route": "POST /api/v1/ai/conversations/{id}/agent-turn",
+      "status": "implemented"
+    },
+    "ai_provenance": {
+      "consumers": [
+        "agent/morgaen-experience"
+      ],
+      "evidence_class": "local-integration",
+      "interlocks": {
+        "fields_consumed_by_morgaen": [
+          "id",
+          "trace_id",
+          "conversation_id",
+          "agent_id",
+          "provider",
+          "model_id",
+          "routing",
+          "prompt_tokens",
+          "completion_tokens",
+          "latency_ms",
+          "status",
+          "error_code",
+          "provider_request_id",
+          "created_at"
+        ]
+      },
+      "owner": "lin",
+      "route": "GET /api/v1/ai/turns",
+      "status": "implemented"
+    },
+    "dataset_tools": {
+      "evidence_class": "historical_read_only_verification",
+      "owner": "zhimski",
+      "permission_tier_verified_at_peer_sha": [
+        "tools:invoke"
+      ],
+      "status": "absent_on_this_component",
+      "tools": [
+        "dataset.csv",
+        "dataset.xlsx"
+      ]
+    },
+    "demo_mission_config": {
+      "evidence_class": "local-integration",
+      "interlocks": {
+        "consumers": [
+          "agent/morgaen-experience (demoMissions.create)"
+        ],
+        "required_input_fields_recorded": [
+          "demo_account_id",
+          "name",
+          "strategy_name"
+        ]
+      },
+      "notes": "MORG\u00c6N's demoMissions.create TypeScript marks strategy_name optional; the live tool REQUIRES it - omitting it yields an honest 422. Consumer-side looseness recorded here, no producer change needed (his UI paths supply it).",
+      "owner": "lin",
+      "status": "implemented",
+      "tool": "demo.mission.create"
+    },
+    "documents_research": {
+      "consumes_from_lin": "stored document by file_id (Lin's file intake)",
+      "evidence_class": "historical_read_only_verification",
+      "interlocks": {
+        "file_id_bounds": "min 4, max 44",
+        "file_sha256_optional": "64 hex chars when supplied (additive proposal: the file tools do not expose one yet)"
+      },
+      "owner": "zhimski",
+      "status": "absent_on_this_component",
+      "tool": "documents.research"
+    },
+    "documents_verify": {
+      "coordination_rule": "extracted document claims are UNTRUSTED candidates; only an authoritative caller-supplied InstrumentSpec drives sizing",
+      "evidence_class": "historical_read_only_verification",
+      "owner": "zhimski",
+      "status": "absent_on_this_component",
+      "tool": "documents.verify"
+    },
+    "model_roster": {
+      "consumers": [
+        "agent/morgaen-experience"
+      ],
+      "evidence_class": "live",
+      "interlocks": {
+        "fields_consumed_by_morgaen": [
+          "model_id",
+          "provider",
+          "kind",
+          "capabilities",
+          "free_tier",
+          "context_limit_tokens",
+          "source",
+          "notes",
+          "provider_status",
+          "routing_eligible"
+        ]
+      },
+      "owner": "lin",
+      "route": "GET /api/v1/ai/models",
+      "status": "implemented"
+    },
+    "research_chart": {
+      "consumers": [
+        "agent/morgaen-experience"
+      ],
+      "consumes_from_lin": [
+        "secure file intake by file_id",
+        "vision consent semantics (vision_consent defaults false, aligned to Lin 7a33d94)",
+        "routing_disclosure passthrough"
+      ],
+      "evidence_class": "historical_read_only_verification",
+      "interlocks": {
+        "file_id_bounds": "min 4, max 44",
+        "lin_file_id_shape": "fil_ + 24 hex chars (28 total)",
+        "lin_vision_default_actual": false,
+        "vision_consent_default_expected": false
+      },
+      "owner": "zhimski",
+      "status": "absent_on_this_component",
+      "tool": "research.chart (chart-research-v1)"
+    },
+    "sse_market_stream": {
+      "consumers": [
+        "agent/morgaen-experience"
+      ],
+      "evidence_class": "historical_read_only_verification",
+      "facts_verified_at_peer_sha": [
+        "every event carries schema_version",
+        "connected flag emitted lowercase true/false (v1.2 addition)",
+        "mid-stream re-auth supported"
+      ],
+      "human_contract_version": "v1.2 (at peers sha)",
+      "machine_schema_version": 2,
+      "note": "peer contract; the integration harness records it ABSENT on this branch and exercises it automatically on a merged candidate",
+      "owner": "eurelia",
+      "route": "GET /api/v1/market/stream?instrument=&timeframe=",
+      "status": "absent_on_this_component"
+    }
+  },
+  "test_commands": {
+    "critical_suite": {
+      "command": "python -m pytest tests/test_integration_harness.py tests/test_integration_contracts.py -q",
+      "evidence_class": "deterministic-local",
+      "expected": "19 passed, run twice consecutively with identical results"
+    },
+    "default_gate": {
+      "command": "python -m pytest tests/ -q",
+      "evidence_class": "deterministic-local",
+      "expected": "all pass except live-marked opt-ins (skips are the live suites)"
+    },
+    "live_providers": {
+      "command": "MONEYPULATOR_LIVE_TESTS=1 python -m pytest tests/test_ai_live.py tests/test_market_live.py -q",
+      "evidence_class": "live",
+      "expected": "opt-in only; never part of deterministic gates"
+    },
+    "migration_map": {
+      "command": "python scripts/migration_map.py",
+      "evidence_class": "deterministic-local",
+      "expected": "heads (3): 55a0b68f279a, a7c94e2bd301, be943b9f6cd8; content conflicts: 0"
+    },
+    "postgresql": {
+      "command": "python -m pytest tests/test_postgres.py -q",
+      "evidence_class": "local-integration-real-postgresql",
+      "expected": "9 passed when pgserver+psycopg installed; honest skip otherwise"
+    }
+  }
+}

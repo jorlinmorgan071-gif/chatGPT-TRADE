@@ -61,8 +61,10 @@ peer contracts verified READ-ONLY from source at the exact SHAs below.
 
 | Contract | Method & route / tools | Auth scope | Owner & verified SHA | Notes |
 |---|---|---|---|---|
-| **Market stream (SSE)** | `GET /api/v1/market/stream?instrument=&timeframe=` + tools `market.stream.subscribe/unsubscribe/status` | bearer auth; **schema v2 adds mid-stream re-auth**; every event carries `schema_version` | Eurelia `agent/eurelia-market@fb429508fd01accdaa9312cb3732c17e68f4f042` | additive v2 keys; consumed by MORGÆN's live SSE workstation |
-| **Chart analysis** | tools `chart.parse`, `chart.analyze` | `tools:invoke` | Zhimski `agent/zhimski-intelligence@25eca0ba5e1439fb6d3847c6402c9d8a497903c4` | real OCR pipeline |
+| **Market stream (SSE)** | `GET /api/v1/market/stream?instrument=&timeframe=` + tools `market.stream.subscribe/unsubscribe/status` | bearer auth; machine `schema_version: 2`; human contract **v1.2** adds the lowercase `connected=true/false` flag + latency/credential health + replay injection; mid-stream re-auth supported | Eurelia `agent/eurelia-market@494dad4cb45ecab6fba6131a96e17f406113c1f3` | additive keys; consumed by MORGÆN's live SSE workstation |
+| **Chart analysis** | tools `chart.parse`, `chart.analyze` | `tools:invoke` | Zhimski `agent/zhimski-intelligence@6d2bc18c7c3cdd4ef99f47af702dc6cba5fb67e5` | real OCR pipeline |
+| **Chart research vertical** | tool `research.chart` (chart-research-v1): stored image via **Lin's file intake** (`file_id`), `vision_consent` default **false** (aligned to Lin `7a33d94`), `routing_disclosure` passthrough | `tools:invoke` | Zhimski @ `6d2bc18` | consumes Lin contracts; consumed by MORGÆN's ChartIntake |
+| **Document research** | tool `documents.research`: stored document by `file_id`, optional `file_sha256` (64 hex), `verify` flag chaining `documents.verify` | `tools:invoke` | Zhimski @ `6d2bc18` | consumes Lin's file intake |
 | **Dataset import & document claims** | tools `dataset.csv`, `dataset.xlsx`, `documents.verify` | `tools:invoke` | Zhimski @ `25eca0b` | M05 added a deterministic formula verification engine; **coordination rule:** extracted claims stay untrusted candidates; only an authoritative InstrumentSpec drives sizing |
 | **Forward research** | tools `forward.observe/evaluate/stats/export` | `tools:invoke` (+ `demo:trade` for observe/evaluate) | Zhimski @ `25eca0b` | pre-registered forward evaluation |
 | **Portfolio risk** | tool `portfolio.analyze` | `tools:invoke` | Zhimski @ `25eca0b` | instrument-aware currency exposure, labelled correlations, risk-summary schema |
@@ -75,3 +77,19 @@ Consumes contracts #1, 2, 5 (AI turns — pinned to Lin `7a33d94` in
 #15/16 (market/alerts), #19 (notifications), #20 (health) plus Eurelia's
 SSE. **No consumer of a contract that does not exist** — this catalogue
 lists only verified surfaces.
+
+## Recorded findings (machine-readable mirror: docs/schemas/integration-manifest.json)
+
+- **F1 — evidence field naming (open request to MORGÆN):** his
+  `frontend/src/api/ai.ts` types specialist evidence as
+  `observed`/`calculations`; BOTH producers emit `observed_facts`
+  (Lin agent turns; Zhimski research.chart), with the second field
+  `deterministic_calculations` (Lin) / `calculations` (Zhimski). The
+  consumer's `observed` key matches neither producer and reads
+  `undefined` at runtime (his index signature hides it from TS).
+  Resolution: MORGÆN renames the key in `ai.ts` — a frontend-only
+  change; no producer change (adding speculative aliases to two
+  consistent producers for one consumer typo would be the wrong fix).
+- **demo.mission.create optionality:** MORGÆN's TypeScript marks
+  `strategy_name` optional; the live tool requires it (honest 422 when
+  omitted). Recorded; his UI paths supply it.
