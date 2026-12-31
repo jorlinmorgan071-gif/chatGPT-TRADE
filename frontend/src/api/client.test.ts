@@ -98,3 +98,49 @@ describe("apiFetch", () => {
     expect(JSON.parse(init.body)).toEqual({ title: "Test" });
   });
 });
+
+describe("request serialization (platform single-writer accommodation)", () => {
+  it("runs requests strictly one at a time (FIFO)", async () => {
+    setTokenProvider(() => null);
+    const active: number[] = [];
+    const order: string[] = [];
+    // Each mocked fetch takes a tick; record overlap.
+    let call = 0;
+    const fetchMock = vi.fn().mockImplementation(async () => {
+      const id = ++call;
+      active.push(id);
+      if (active.length > 1) throw new Error("concurrent requests detected");
+      await new Promise((r) => setTimeout(r, 10));
+      order.push(`done-${id}`);
+      active.pop();
+      return new Response(JSON.stringify({ ok: true }), { status: 200 });
+    });
+    vi.stubGlobal("fetch", fetchMock);
+
+    const p1 = apiFetch("/a");
+    const p2 = apiFetch("/b");
+    const p3 = apiFetch("/c");
+    await Promise.all([p1, p2, p3]);
+
+    expect(order).toEqual(["done-1", "done-2", "done-3"]);
+    expect(fetchMock).toHaveBeenCalledTimes(3);
+  });
+
+  it("advances the queue after a failed request (no head-of-line poison)", async () => {
+    setTokenProvider(() => null);
+    vi.stubGlobal(
+      "fetch",
+      vi
+        .fn()
+        .mockImplementationOnce(() => Promise.reject(new TypeError("boom")))
+        .mockImplementationOnce(
+          () => Promise.resolve(new Response(JSON.stringify({ ok: 1 }), { status: 200 })),
+        ),
+    );
+    const first = apiFetch("/fails").catch((e) => e);
+    const second = await apiFetch("/after-failure");
+    expect(second).toEqual({ ok: 1 });
+    expect(await first).toBeInstanceOf(ApiError);
+    expect((await first as ApiError).code).toBe("network_error");
+  });
+});

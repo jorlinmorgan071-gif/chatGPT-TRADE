@@ -92,32 +92,81 @@ export function setTokenProvider(provider: TokenProvider): void {
   tokenProvider = provider;
 }
 
+// --------------------------------------------------------------------------- //
+// Request serialization (platform accommodation — see frontend/README.md)
+//
+// The platform's SQLite persistence is single-writer and its API commits
+// request transactions at dependency teardown (after the response phase).
+// Two concurrent writing requests can therefore deadlock the server: the
+// first holds the write lock across its response awaits while the second
+// busy-waits for the lock inside the event loop, freezing it (reproduced
+// and root-caused during Mission 03; full evidence and the proposed
+// server-side fix are in the mission report).
+//
+// Until the server fix lands, this client issues AT MOST ONE request at a
+// time (FIFO). The platform is single-user-per-credential in practice and
+// every call is fast, so the latency cost is negligible — and the queue
+// cannot deadlock the UI: if one request stalls for STALL_RELEASE_MS, the
+// next is released anyway (the stalled request still hangs on its own).
+// --------------------------------------------------------------------------- //
+
+const STALL_RELEASE_MS = 15_000;
+let queueTail: Promise<unknown> = Promise.resolve();
+
+function enqueue<T>(operation: () => Promise<T>): Promise<T> {
+  const result = queueTail.then(operation, operation);
+  // Advance the chain regardless of outcome; release it after a stall so a
+  // single hung request cannot freeze every later call.
+  queueTail = Promise.race([
+    result.then(
+      () => undefined,
+      () => undefined,
+    ),
+    new Promise<void>((resolve) => setTimeout(resolve, STALL_RELEASE_MS)),
+  ]);
+  return result;
+}
+
+/**
+ * Public queue access for call sites that cannot go through apiFetch but
+ * still write server-side (the session-exchange POST must serialize like
+ * every other request).
+ */
+export function enqueueRequest<T>(operation: () => Promise<T>): Promise<T> {
+  return enqueue(operation);
+}
+
 export async function apiFetch<T>(
   path: string,
   options: CallOptions = {},
 ): Promise<T> {
   const { method = "GET", body, signal } = options;
-  let response: Response;
-  try {
-    const headers: Record<string, string> = {};
-    if (body !== undefined) headers["Content-Type"] = "application/json";
-    const token = tokenProvider();
-    if (token) headers["Authorization"] = `Bearer ${token}`;
-    response = await fetch(`${API_BASE}${path}`, {
-      method,
-      headers,
-      body: body === undefined ? undefined : JSON.stringify(body),
-      signal,
-    });
-  } catch (err) {
-    if (err instanceof DOMException && err.name === "AbortError") throw err;
-    throw new ApiError({
-      status: 0,
-      code: "network_error",
-      message: "Could not reach the server.",
-    });
-  }
+  return enqueue(async () => {
+    let response: Response;
+    try {
+      const headers: Record<string, string> = {};
+      if (body !== undefined) headers["Content-Type"] = "application/json";
+      const token = tokenProvider();
+      if (token) headers["Authorization"] = `Bearer ${token}`;
+      response = await fetch(`${API_BASE}${path}`, {
+        method,
+        headers,
+        body: body === undefined ? undefined : JSON.stringify(body),
+        signal,
+      });
+    } catch (err) {
+      if (err instanceof DOMException && err.name === "AbortError") throw err;
+      throw new ApiError({
+        status: 0,
+        code: "network_error",
+        message: "Could not reach the server.",
+      });
+    }
+    return parseResponse<T>(response);
+  });
+}
 
+async function parseResponse<T>(response: Response): Promise<T> {
   if (response.status === 204) {
     return undefined as T;
   }

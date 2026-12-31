@@ -293,8 +293,15 @@ export function ResearchView() {
 
             {selected ? (
               <p className="faint" style={{ marginTop: "var(--space-2)" }}>
-                {selected.description} · regime fit: {selected.regime_fit.join(", ")} ·
-                requires {selected.data_requirements.join(", ")}
+                {selected.description} · regime fit:{" "}
+                {Object.entries(selected.regime_fit)
+                  .map(([regime, note]) => `${regime} (${note})`)
+                  .join(" · ")}{" "}
+                · requires ≥{String(selected.data_requirements.min_closed_candles ?? "?")} closed
+                candles
+                {Array.isArray(selected.data_requirements.indicators)
+                  ? ` · indicators: ${selected.data_requirements.indicators.join(", ")}`
+                  : ""}
               </p>
             ) : null}
 

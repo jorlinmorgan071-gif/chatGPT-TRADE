@@ -46,8 +46,8 @@ const CATALOG = {
         name: "Trend Following",
         version: "1.2.0",
         description: "Follows confirmed trends",
-        regime_fit: ["trending"],
-        data_requirements: ["20+ candles"],
+        regime_fit: { up: "designed regime", ranging: "unfit - whipsaw risk" },
+        data_requirements: { min_closed_candles: 65, requires_volume: false, indicators: ["EMA(fast)", "EMA(slow)"] },
         parameters: {},
       },
       {
@@ -55,8 +55,8 @@ const CATALOG = {
         name: "Mean Reversion",
         version: "1.1.0",
         description: "Fades extremes in ranges",
-        regime_fit: ["ranging"],
-        data_requirements: ["20+ candles"],
+        regime_fit: { ranging: "designed regime", up: "unfit" },
+        data_requirements: { min_closed_candles: 65, requires_volume: false, indicators: [] },
         parameters: {},
       },
     ],
@@ -179,7 +179,8 @@ describe("ResearchView", () => {
     await waitFor(() =>
       expect(screen.getByText(/Trend Following \(trend_following\)/)).toBeInTheDocument(),
     );
-    expect(screen.getByText(/regime fit: trending/)).toBeInTheDocument();
+    expect(screen.getByText(/regime fit: up \(designed regime\)/)).toBeInTheDocument();
+    expect(screen.getByText(/requires ≥65 closed candles/)).toBeInTheDocument();
   });
 
   it("fetches real candles and runs the strategy_research mission", async () => {

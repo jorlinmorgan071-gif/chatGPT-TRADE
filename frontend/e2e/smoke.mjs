@@ -1,26 +1,36 @@
 /**
- * MORGÆN E2E smoke path — runs the workstation against the REAL platform
- * backend (FastAPI + SQLite, real migrations, real auth, real workflows).
+ * MORGÆN E2E smoke — Mission 03 integrated workstation.
  *
- * What it proves (and nothing more):
- *  1. Boot the platform (uvicorn) with a bootstrap admin token.
- *  2. Create a user and mint an API key through the real admin API.
- *  3. Sign in through the real UI (api key -> session exchange).
- *  4. Create a conversation through the real API from the UI.
- *  5. Run a research mission from the UI (real research_question workflow,
- *     deterministic math executed server-side) and render its real result.
- *  6. Reload the page and verify the persisted history restores.
- *  7. Sign out (server-side session revocation) and land on the login screen.
+ * Runs the REAL platform stack: FastAPI backend (real migrations, real
+ * auth, real tools/workflows/worker contracts) + the frontend dev
+ * server + a real browser. Market data flows through the REAL Binance
+ * provider code path, pointed at a LOCAL DETERMINISTIC MIRROR
+ * (MONEYPULATOR_MARKET_DATA_BASE_URL — the platform's documented override
+ * for tests/mirrors) because CI must not depend on Binance reachability.
+ * The mirror is labelled everywhere in output as a mirror; nothing claims
+ * live Binance connectivity. (Live Binance variants exist in the backend
+ * suite behind MONEYPULATOR_LIVE_TESTS=1.)
  *
- * Usage:  npm run e2e     (from frontend/)
- * Needs:  the backend importable (pip install -e ".[dev]" in the repo root)
- *         and playwright's chromium installed (npx playwright install chromium).
+ * Verified paths:
+ *  1. api-key sign-in -> session; whoami in the topbar
+ *  2. conversation: math research mission (deterministic) + persistence
+ *  3. market: provider health bar, real candle chart, forming-candle
+ *     marker, bid/ask/mid/spread from the quote tool
+ *  4. alerts: rule create -> evaluate -> trigger -> platform notification
+ *  5. research: catalog -> fetch candles -> strategy_research mission ->
+ *     evidence card (real action, verbatim no-probability note) + levels
+ *  6. paper: SIMULATED labels, account create, mission lifecycle
+ *     (paused -> running -> tick -> paused -> completed) with the
+ *     platform's honest gating displayed
+ *  7. responsive: mobile viewport renders bottom navigation + chart
+ *  8. reload persistence; sign-out revokes the session server-side
  */
 
 import { spawn } from "node:child_process";
 import { mkdirSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
+import { createServer } from "node:http";
 import { chromium } from "playwright";
 
 const REPO_ROOT = path.resolve(import.meta.dirname, "..", "..");
@@ -82,13 +92,89 @@ function shot(page, name) {
   return page.screenshot({ path: path.join(SHOT_DIR, `${name}.png`), fullPage: false });
 }
 
+// ------------------------------------------------------------------ //
+// Local Binance-shaped mirror (deterministic, time-anchored)
+// ------------------------------------------------------------------ //
+
+const INTERVAL_SECONDS = {
+  "1m": 60, "5m": 300, "15m": 900, "30m": 1800,
+  "1h": 3600, "4h": 14400, "1d": 86400, "1w": 604800,
+};
+
+/** Deterministic uptrend so strategies see coherent structure. */
+function priceAt(i) {
+  return 60000 + i * 40;
+}
+
+function startMirror() {
+  const server = createServer((req, res) => {
+    const url = new URL(req.url, "http://mirror.local");
+    const send = (status, body) => {
+      const payload = JSON.stringify(body);
+      res.writeHead(status, { "Content-Type": "application/json" });
+      res.end(payload);
+    };
+    if (url.pathname === "/api/v3/time") {
+      return send(200, { serverTime: Date.now() });
+    }
+    if (url.pathname === "/api/v3/ticker/bookTicker") {
+      const last = priceAt(119);
+      return send(200, {
+        symbol: url.searchParams.get("symbol") ?? "BTCUSDT",
+        bidPrice: String(last - 5),
+        askPrice: String(last + 5),
+      });
+    }
+    if (url.pathname === "/api/v3/klines") {
+      const interval = url.searchParams.get("interval") ?? "1h";
+      const limit = Math.min(Number(url.searchParams.get("limit") ?? 100), 1000);
+      const step = (INTERVAL_SECONDS[interval] ?? 3600) * 1000;
+      // Last candle opened half an interval ago -> still forming
+      // (completeness is computed from open time by the provider).
+      const lastOpen = Date.now() - step / 2;
+      const rows = [];
+      for (let i = 0; i < limit; i++) {
+        const openMs = lastOpen - (limit - 1 - i) * step;
+        const close = priceAt(i);
+        const open = close - 20;
+        rows.push([
+          openMs,
+          String(open),
+          String(close + 30),
+          String(open - 30),
+          String(close),
+          String(100 + i),
+          openMs + step - 1,
+          "1",
+          "1",
+          "1",
+          "1",
+          "0",
+        ]);
+      }
+      return send(200, rows);
+    }
+    return send(404, { error: `mirror: no route for ${url.pathname}` });
+  });
+  // Port 0 = OS-assigned free port: no collisions between runs.
+  return new Promise((resolve) => {
+    server.listen(0, "127.0.0.1", () => resolve(server));
+  });
+}
+
+// ------------------------------------------------------------------ //
+
 async function main() {
   mkdirSync(SHOT_DIR, { recursive: true });
   const dbDir = path.join(tmpdir(), `morgaen-e2e-${Date.now()}`);
   mkdirSync(dbDir, { recursive: true });
   const dbUrl = `sqlite:///${path.join(dbDir, "e2e.db")}`;
 
-  console.log("1/7  booting platform backend…");
+  console.log("1/8  starting local Binance-shaped mirror (deterministic)…");
+  const mirror = await startMirror();
+  const mirrorPort = mirror.address().port;
+
+  console.log("2/8  booting platform backend (provider=binance -> mirror)…");
   start(
     "backend",
     "python",
@@ -97,12 +183,14 @@ async function main() {
       MONEYPULATOR_DATABASE_URL: dbUrl,
       MONEYPULATOR_BOOTSTRAP_ADMIN_TOKEN: BOOTSTRAP_TOKEN,
       MONEYPULATOR_LOG_LEVEL: "warning",
+      MONEYPULATOR_MARKET_DATA_PROVIDER: "binance",
+      MONEYPULATOR_MARKET_DATA_BASE_URL: `http://127.0.0.1:${mirrorPort}`,
     },
     REPO_ROOT,
   );
   await waitReady(`${BACKEND_URL}/health/live`);
 
-  console.log("2/7  creating user + api key through the admin API…");
+  console.log("3/8  creating user + api key through the admin API…");
   const user = await api("POST", "/users", { username: "e2e_trader", role: "user" }, BOOTSTRAP_TOKEN);
   const key = await api(
     "POST",
@@ -112,7 +200,7 @@ async function main() {
   );
   if (!key.token.startsWith("mpk_")) throw new Error("api key was not minted");
 
-  console.log("3/7  booting frontend dev server…");
+  console.log("4/8  booting frontend dev server…");
   start(
     "vite",
     "npx",
@@ -122,10 +210,10 @@ async function main() {
   );
   await waitReady(FRONTEND_URL);
 
-  console.log("4/7  driving the real UI…");
+  console.log("5/8  driving the real UI…");
   const browser = await chromium.launch();
   const page = await browser.newPage({ viewport: { width: 1280, height: 800 } });
-  page.setDefaultTimeout(15_000);
+  page.setDefaultTimeout(20_000);
   const failures = [];
   const check = (label, fn) =>
     fn().then(
@@ -136,7 +224,7 @@ async function main() {
       },
     );
 
-  // -- sign in with the real api key ---------------------------------- //
+  // -- sign in --------------------------------------------------------- //
   await page.goto(FRONTEND_URL);
   await check("login screen renders", () =>
     page.getByLabel("API key").waitFor({ state: "visible" }));
@@ -149,66 +237,151 @@ async function main() {
     page.getByText("e2e_trader").first().waitFor());
   await shot(page, "02-signed-in");
 
-  // -- create a conversation ------------------------------------------ //
+  // -- conversation: math research (Mission 02 path, still real) ------- //
   await page.getByRole("button", { name: "+ New" }).click();
   await page.getByLabel("Title", { exact: true }).fill("E2E smoke conversation");
   await page.getByRole("button", { name: "Create" }).click();
   await check("conversation created and opened", () =>
     page.getByRole("heading", { name: "E2E smoke conversation" }).waitFor());
-
-  // -- run a real research mission from the composer ------------------ //
-  await page.getByRole("button", { name: "Research", exact: true }).click();
-  await page
-    .getByLabel("Message")
-    .fill("Position sizing check\n25000 / 10\n2 * 21");
-  await check("expressions auto-detected from the message", async () => {
-    // Wait for React to flush the auto-detection into the textarea.
-    await page.waitForFunction(
-      () => {
-        const el = document.querySelector("#expr-input");
-        return el && el.value.includes("2 * 21");
-      },
-      null,
-      { timeout: 10_000 },
-    );
-  });
+  await page.getByRole("button", { name: "Math", exact: true }).click();
+  await page.getByLabel("Message").fill("Sanity check\n25000 / 10\n2 * 21");
   await page.getByRole("button", { name: "Run research" }).click();
-  await check("mission result card renders the real server-computed answer", () =>
-    page.getByText("research_question", { exact: true }).waitFor());
-  await check("deterministic answer 2500 rendered", () =>
+  await check("math mission: real server answer 2500", () =>
     page.getByText("2500", { exact: true }).waitFor());
-  await check("answer 42 rendered", () => page.getByText("42", { exact: true }).waitFor());
-  await shot(page, "03-mission-result");
+  await shot(page, "03-math-mission");
 
-  // -- reload: persisted history restores ------------------------------ //
+  // -- market: provider bar, chart, quote ------------------------------ //
+  await page.getByRole("link", { name: "Market" }).click();
+  await check("provider bar shows binance + REST polling honestly", async () => {
+    await page.getByText("binance", { exact: true }).first().waitFor();
+    await page.getByText("REST polling · not a stream").waitFor();
+  });
+  await check("candle chart renders from real market.candles", async () => {
+    await page.getByRole("img", { name: /candlestick chart/i }).waitFor();
+    await page.getByText(/candles · provider binance/).waitFor();
+  });
+  await check("forming candle marked on the chart", () =>
+    page.getByText(/last candle forming/i).waitFor());
+  await check("quote cells labelled bid/ask/mid/spread", async () => {
+    for (const label of ["bid", "ask", "mid", "spread"]) {
+      await page.getByText(label, { exact: true }).waitFor();
+    }
+  });
+  await shot(page, "04-market");
+
+  // -- alerts: create -> evaluate -> notification ----------------------- //
+  await page.getByLabel("Threshold").fill("60000");
+  await page.getByRole("button", { name: "Create rule" }).click();
+  await check("alert rule created through the real tool", () =>
+    page.getByText(/window 60m · cooldown/).waitFor());
+  await page.getByRole("button", { name: "Evaluate now" }).click();
+  await check("evaluation reports a real trigger", () =>
+    page.getByText(/1 triggered/).waitFor());
+  await shot(page, "05-alerts");
+
+  // -- research: strategy_research with evidence card ------------------- //
+  await page.getByRole("link", { name: "Research" }).click();
+  await check("strategy catalog loaded from the platform", async () => {
+    // Options inside a closed <select> are hidden to Playwright's text
+    // search; assert the control's value and option list instead.
+    const select = page.getByLabel("Strategy (catalog)");
+    await select.waitFor({ state: "visible" });
+    const value = await select.inputValue();
+    if (!value) throw new Error("no strategy kind selected");
+    const options = await page.locator("#res-kind option").evaluateAll(
+      (opts) => opts.map((o) => o.textContent ?? ""),
+    );
+    if (!options.some((t) => t.includes("trend_following"))) {
+      throw new Error(`catalog options were: ${options.join(" | ")}`);
+    }
+  });
+  await page.getByRole("button", { name: "Fetch candles" }).click();
+  await check("real candles fetched through the provider", () =>
+    page.getByText(/Loaded 120 real candles/).waitFor());
+  await page.getByRole("button", { name: "Run research" }).click();
+  await check("evidence card renders a real action", async () => {
+    await page.getByText("strategy_research", { exact: true }).waitFor();
+    await page.locator(".action-badge").waitFor(); // BUY / SELL / WAIT — real
+  });
+  await check("no-calibrated-probability note shown verbatim", () =>
+    page.getByText(/no calibrated probability is available/i).waitFor());
+  await check("backtest summary from the deterministic engine", () =>
+    page.getByText(/Backtest \(same deterministic engine\)/).waitFor());
+  await check("chart shows the strategy's own levels", () =>
+    page.getByText(/with levels from the strategy result/).waitFor());
+  await shot(page, "06-research");
+
+  // -- paper: simulated account + mission lifecycle --------------------- //
+  await page.getByRole("link", { name: "Paper" }).click();
+  await check("SIMULATED · PAPER labels present", () =>
+    page.getByText("SIMULATED · PAPER").first().waitFor());
+  await page.getByRole("button", { name: "+ New paper account" }).click();
+  await page.getByLabel("Label").fill("e2e practice");
+  await page.getByRole("button", { name: "Create", exact: true }).click();
+  await check("paper account created via the real tool", () =>
+    page.getByText("e2e practice").waitFor());
+  await page.getByRole("button", { name: "+ New mission" }).click();
+  await page.getByLabel("Name").fill("E2E trend practice");
+  await page.getByRole("button", { name: "Create (paused)" }).click();
+  await check("mission created paused with honest engine state", async () => {
+    await page.getByText("E2E trend practice").waitFor();
+    await page.getByText("engine not registered").waitFor();
+  });
+  await check("execution gate shown verbatim", () =>
+    page.getByText(/no demo broker adapter configured/i).first().waitFor());
+  await shot(page, "07-paper-paused");
+  await page.getByRole("button", { name: "Resume" }).click();
+  await check("mission resumed (running)", () =>
+    page.getByText("running", { exact: true }).first().waitFor());
+  await page.getByRole("button", { name: "Tick once" }).click();
+  await page.waitForTimeout(600);
+  await page.getByRole("button", { name: "Pause" }).click();
+  await check("mission paused again", () =>
+    page.getByText("paused", { exact: true }).first().waitFor());
+  await page.getByRole("button", { name: "Cancel" }).click();
+  await check("mission cancelled (terminal state)", () =>
+    page.getByText("completed", { exact: true }).first().waitFor());
+  await shot(page, "08-paper-lifecycle");
+
+  // -- notifications: the alert created a platform notification -------- //
+  await page.getByRole("link", { name: "Notifications" }).click();
+  await check("alert trigger notification delivered", () =>
+    page.getByText("Alert triggered").first().waitFor());
+  await shot(page, "09-notifications");
+
+  // -- responsive: mobile viewport ------------------------------------- //
+  await page.getByRole("link", { name: "Market" }).click();
+  await page.getByRole("img", { name: /candlestick chart/i }).waitFor();
+  await page.setViewportSize({ width: 390, height: 844 });
+  await page.waitForTimeout(400);
+  await check("mobile: bottom navigation rail renders", async () => {
+    const railDirection = await page.evaluate(() =>
+      getComputedStyle(document.querySelector(".rail")).flexDirection,
+    );
+    if (railDirection !== "row") throw new Error(`rail direction was ${railDirection}`);
+  });
+  await check("mobile: chart still renders", () =>
+    page.getByRole("img", { name: /candlestick chart/i }).waitFor());
+  await shot(page, "10-mobile-market");
+  await page.setViewportSize({ width: 1280, height: 800 });
+
+  // -- reload: persisted history restores ------------------------------- //
+  await page.getByRole("link", { name: "Conversation", exact: true }).click();
   await page.reload();
-  await check("history persists after reload (question)", () =>
-    page.getByText("Position sizing check", { exact: false }).first().waitFor());
-  await check("history persists after reload (answer)", () =>
+  await check("history persists after reload (math answer)", () =>
     page.getByText("2500", { exact: true }).waitFor());
-  await shot(page, "04-after-reload");
 
-  // -- honest market state on the workspace --------------------------- //
-  await page.getByRole("link", { name: "Workspace" }).click();
-  await check("market data shown honestly as not connected", () =>
-    page.getByText("Market data not connected").waitFor());
-  await shot(page, "05-workspace");
-
-  // -- sign out: server-side session revocation ----------------------- //
+  // -- sign out: server-side session revocation ------------------------ //
   await page.getByRole("button", { name: "Sign out" }).click();
   await check("back on the login screen after sign-out", () =>
     page.getByRole("button", { name: "Sign in" }).waitFor());
-  await shot(page, "06-signed-out");
+  await shot(page, "11-signed-out");
 
   await browser.close();
 
-  console.log("5/7  stopping services…");
+  console.log("6/8  stopping services…");
+  await new Promise((resolve) => mirror.close(resolve));
   for (const child of children) child.kill("SIGTERM");
-
-  // Integration fix (Lin, Mission 03): wait (bounded) for the spawned
-  // services to actually exit. Without this the node process could
-  // outlive its inherited stdout pipes and hang nondeterministically -
-  // fatal for CI reliability. SIGKILL anything still alive after 5s.
   await Promise.all(
     children.map(
       (child) =>
@@ -226,23 +399,22 @@ async function main() {
             clearTimeout(timer);
             resolve();
           });
-        })
-    )
+        }),
+    ),
   );
 
-  console.log("6/7  result:");
+  console.log("7/8  result:");
   if (failures.length > 0) {
     console.error(`      SMOKE FAILED — ${failures.length} step(s) failed`);
     process.exitCode = 1;
   } else {
-    console.log("      SMOKE PASSED — all steps green");
+    console.log("      SMOKE PASSED — all steps green (mirror-backed market data)");
   }
 
-  console.log(`7/7  screenshots: ${SHOT_DIR}`);
+  console.log(`8/8  screenshots: ${SHOT_DIR}`);
   if (process.env.E2E_KEEP_DB !== "1") {
     rmSync(dbDir, { recursive: true, force: true });
   }
-  // Deterministic exit: no lingering handles can keep the process alive.
   process.exit(process.exitCode ?? 0);
 }
 

@@ -294,8 +294,10 @@ export interface StrategyDescriptor {
   name: string;
   version: string;
   description: string;
-  regime_fit: string[];
-  data_requirements: string[];
+  /** Regime -> fitness note, e.g. { up: "designed regime", ranging: "unfit - whipsaw risk" }. */
+  regime_fit: Record<string, string>;
+  /** Structured requirements: min_closed_candles, requires_volume, indicators[]. */
+  data_requirements: Record<string, unknown>;
   parameters: Record<string, StrategyParameterSpec>;
   [k: string]: unknown;
 }
