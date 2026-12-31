@@ -1,0 +1,120 @@
+"""Environment configuration with validated security invariants.
+
+All configuration is explicit, validated at startup and summarised without
+leaking secret values.
+"""
+
+from __future__ import annotations
+
+import secrets
+from enum import StrEnum
+
+from pydantic import Field, model_validator
+from pydantic_settings import BaseSettings, SettingsConfigDict
+
+from .common import mask_url_credentials
+
+#: Exact acknowledgement string required to enable real-money trading.
+REAL_TRADING_ACK_STRING = "REAL-TRADING-ENABLED-I-ACCEPT-RISK"
+
+
+class Environment(StrEnum):
+    DEVELOPMENT = "development"
+    PRODUCTION = "production"
+    TEST = "test"
+
+
+class Settings(BaseSettings):
+    """Runtime settings, loaded from ``MONEYPULATOR_*`` environment variables."""
+
+    model_config = SettingsConfigDict(
+        env_prefix="MONEYPULATOR_",
+        env_file=".env",
+        env_file_encoding="utf-8",
+        case_sensitive=False,
+        extra="ignore",
+    )
+
+    app_name: str = "Moneypulator"
+    environment: Environment = Environment.DEVELOPMENT
+
+    host: str = "127.0.0.1"
+    port: int = Field(default=8000, ge=1, le=65535)
+    log_level: str = Field(default="info", pattern=r"(?i)^(debug|info|warning|error)$")
+
+    database_url: str = "sqlite:///./moneypulator.db"
+    run_migrations: bool = True
+
+    secret_key: str = Field(default="", repr=False)
+    secret_key_ephemeral: bool = Field(default=False, repr=False, exclude=True)
+
+    bootstrap_admin_token: str = Field(default="", repr=False)
+
+    auth_required: bool = True
+
+    rate_limit_requests: int = Field(default=240, ge=1)
+    rate_limit_window_seconds: float = Field(default=60.0, gt=0)
+
+    tool_timeout_seconds: float = Field(default=5.0, gt=0)
+    orchestrator_max_workers: int = Field(default=4, ge=1, le=32)
+
+    # Market data - deliberately unconfigured by default. The platform never
+    # fabricates market data; without a provider the market tools report
+    # `unconfigured`.
+    market_data_provider: str = ""
+    market_data_api_key: str = Field(default="", repr=False)
+
+    # Real-money trading - hard off by default, requires explicit acknowledgement.
+    real_trading_enabled: bool = False
+    real_trading_ack: str = ""
+
+    @model_validator(mode="after")
+    def _enforce_security_invariants(self) -> Settings:
+        production_without_secret = (
+            self.environment is Environment.PRODUCTION and not self.secret_key
+        )
+        if production_without_secret:
+            raise ValueError(
+                "MONEYPULATOR_SECRET_KEY is required when MONEYPULATOR_ENVIRONMENT=production"
+            )
+        real_trading_without_ack = (
+            self.real_trading_enabled and self.real_trading_ack != REAL_TRADING_ACK_STRING
+        )
+        if real_trading_without_ack:
+            raise ValueError(
+                "MONEYPULATOR_REAL_TRADING_ENABLED=true requires "
+                "MONEYPULATOR_REAL_TRADING_ACK=REAL-TRADING-ENABLED-I-ACCEPT-RISK"
+            )
+        if not self.secret_key:
+            # Development/test convenience only; reported as a degraded security state.
+            self.secret_key = secrets.token_urlsafe(48)
+            self.secret_key_ephemeral = True
+        return self
+
+    @property
+    def is_production(self) -> bool:
+        return self.environment is Environment.PRODUCTION
+
+    @property
+    def market_data_configured(self) -> bool:
+        return bool(self.market_data_provider and self.market_data_api_key)
+
+    def summary(self) -> dict[str, object]:
+        """Non-secret configuration snapshot, safe for logs and status endpoints."""
+        return {
+            "app_name": self.app_name,
+            "environment": str(self.environment),
+            "host": self.host,
+            "port": self.port,
+            "log_level": self.log_level,
+            "database_url": mask_url_credentials(self.database_url),
+            "run_migrations": self.run_migrations,
+            "auth_required": self.auth_required,
+            "secret_key": "ephemeral (generated)" if self.secret_key_ephemeral else "configured",
+            "bootstrap_admin": "configured" if self.bootstrap_admin_token else "disabled",
+            "rate_limit": f"{self.rate_limit_requests}/{self.rate_limit_window_seconds:g}s",
+            "tool_timeout_seconds": self.tool_timeout_seconds,
+            "orchestrator_max_workers": self.orchestrator_max_workers,
+            "market_data_provider": self.market_data_provider or "unconfigured",
+            "real_trading_enabled": self.real_trading_enabled,
+        }

@@ -1,0 +1,405 @@
+"""Moneypulator relational schema.
+
+Design notes:
+- Every user-owned row carries ``user_id`` so cross-user isolation is enforced
+  by a single filter in every query, and cannot be bypassed accidentally.
+- Secrets (API key secrets, session tokens) are stored ONLY as SHA-256 hashes.
+- JSON columns use SQLAlchemy's portable ``JSON`` type (works on SQLite and
+  PostgreSQL alike).
+- Money/quantities use ``Numeric`` - never floats.
+"""
+
+from __future__ import annotations
+
+from datetime import datetime
+from typing import Any
+
+from sqlalchemy import (
+    JSON,
+    Boolean,
+    DateTime,
+    ForeignKey,
+    Index,
+    Integer,
+    Numeric,
+    String,
+    Text,
+    UniqueConstraint,
+)
+from sqlalchemy.orm import Mapped, mapped_column
+
+from ..common import new_id, utcnow
+from .base import Base, IdMixin, TimestampMixin
+
+
+def _id(prefix: str):
+    return mapped_column(String(44), primary_key=True, default=lambda: new_id(prefix))
+
+
+# --------------------------------------------------------------------------- #
+# Identity, authentication and authorization
+# --------------------------------------------------------------------------- #
+
+
+class User(IdMixin, TimestampMixin, Base):
+    __tablename__ = "users"
+
+    id: Mapped[str] = _id("usr")
+    username: Mapped[str] = mapped_column(String(64), unique=True, nullable=False)
+    display_name: Mapped[str] = mapped_column(String(128), default="", nullable=False)
+    role: Mapped[str] = mapped_column(String(16), default="user", nullable=False)
+    is_active: Mapped[bool] = mapped_column(Boolean, default=True, nullable=False)
+
+
+class AuthIdentity(IdMixin, Base):
+    """Links an external identity (google, ...) or local credential to a user."""
+
+    __tablename__ = "auth_identities"
+    __table_args__ = (
+        UniqueConstraint("provider", "provider_subject", name="uq_auth_identities_subject"),
+    )
+
+    id: Mapped[str] = _id("aid")
+    user_id: Mapped[str] = mapped_column(
+        ForeignKey("users.id", ondelete="CASCADE"), index=True, nullable=False
+    )
+    provider: Mapped[str] = mapped_column(String(32), nullable=False)
+    provider_subject: Mapped[str] = mapped_column(String(255), nullable=False)
+    created_at: Mapped[datetime] = mapped_column(DateTime(), default=utcnow, nullable=False)
+    last_used_at: Mapped[datetime | None] = mapped_column(DateTime(), nullable=True)
+
+
+class ApiKey(IdMixin, Base):
+    __tablename__ = "api_keys"
+
+    id: Mapped[str] = _id("key")
+    user_id: Mapped[str] = mapped_column(
+        ForeignKey("users.id", ondelete="CASCADE"), index=True, nullable=False
+    )
+    # Public, non-secret key identifier embedded in the token (``mpk_<key_id>``).
+    key_id: Mapped[str] = mapped_column(String(32), unique=True, nullable=False)
+    # SHA-256 of the secret half. The raw secret is NEVER stored.
+    secret_hash: Mapped[str] = mapped_column(String(64), nullable=False)
+    label: Mapped[str] = mapped_column(String(128), default="", nullable=False)
+    scopes: Mapped[list[Any] | None] = mapped_column(JSON(), nullable=True)
+    created_at: Mapped[datetime] = mapped_column(DateTime(), default=utcnow, nullable=False)
+    last_used_at: Mapped[datetime | None] = mapped_column(DateTime(), nullable=True)
+    revoked_at: Mapped[datetime | None] = mapped_column(DateTime(), nullable=True)
+
+
+class Session(IdMixin, Base):
+    __tablename__ = "sessions"
+
+    id: Mapped[str] = _id("ses")
+    user_id: Mapped[str] = mapped_column(
+        ForeignKey("users.id", ondelete="CASCADE"), index=True, nullable=False
+    )
+    token_hash: Mapped[str] = mapped_column(String(64), unique=True, nullable=False)
+    created_at: Mapped[datetime] = mapped_column(DateTime(), default=utcnow, nullable=False)
+    expires_at: Mapped[datetime] = mapped_column(DateTime(), nullable=False)
+    last_seen_at: Mapped[datetime | None] = mapped_column(DateTime(), nullable=True)
+    revoked_at: Mapped[datetime | None] = mapped_column(DateTime(), nullable=True)
+
+
+# --------------------------------------------------------------------------- #
+# Memory engine: conversations, messages, memories
+# --------------------------------------------------------------------------- #
+
+
+class Conversation(IdMixin, TimestampMixin, Base):
+    __tablename__ = "conversations"
+    __table_args__ = (Index("ix_conversations_user_created", "user_id", "created_at"),)
+
+    id: Mapped[str] = _id("cnv")
+    user_id: Mapped[str] = mapped_column(
+        ForeignKey("users.id", ondelete="CASCADE"), nullable=False
+    )
+    title: Mapped[str] = mapped_column(String(255), default="", nullable=False)
+    status: Mapped[str] = mapped_column(String(16), default="active", nullable=False)
+
+
+class Message(IdMixin, Base):
+    __tablename__ = "messages"
+    __table_args__ = (Index("ix_messages_conversation_created", "conversation_id", "created_at"),)
+
+    id: Mapped[str] = _id("msg")
+    conversation_id: Mapped[str] = mapped_column(
+        ForeignKey("conversations.id", ondelete="CASCADE"), nullable=False
+    )
+    # Denormalised for enforced isolation queries.
+    user_id: Mapped[str] = mapped_column(ForeignKey("users.id", ondelete="CASCADE"), nullable=False)
+    role: Mapped[str] = mapped_column(String(16), nullable=False)
+    content: Mapped[str] = mapped_column(Text(), nullable=False)
+    metadata_json: Mapped[dict[str, Any] | None] = mapped_column("metadata", JSON(), nullable=True)
+    created_at: Mapped[datetime] = mapped_column(DateTime(), default=utcnow, nullable=False)
+
+
+class Memory(IdMixin, TimestampMixin, Base):
+    __tablename__ = "memories"
+    __table_args__ = (Index("ix_memories_user_created", "user_id", "created_at"),)
+
+    id: Mapped[str] = _id("mem")
+    user_id: Mapped[str] = mapped_column(
+        ForeignKey("users.id", ondelete="CASCADE"), nullable=False
+    )
+    kind: Mapped[str] = mapped_column(String(32), default="note", nullable=False)
+    title: Mapped[str] = mapped_column(String(255), nullable=False)
+    content: Mapped[str] = mapped_column(Text(), nullable=False)
+    tags: Mapped[list[Any] | None] = mapped_column(JSON(), nullable=True)
+    importance: Mapped[int] = mapped_column(Integer, default=0, nullable=False)
+    source: Mapped[str] = mapped_column(String(64), default="user", nullable=False)
+    updated_by: Mapped[str | None] = mapped_column(String(44), nullable=True)
+
+
+# --------------------------------------------------------------------------- #
+# AI core: agents, tool executions, orchestration missions
+# --------------------------------------------------------------------------- #
+
+
+class AgentRecord(IdMixin, TimestampMixin, Base):
+    """Persisted snapshot of the agent registry (source of truth: the registry)."""
+
+    __tablename__ = "agents"
+
+    id: Mapped[str] = _id("agt")
+    name: Mapped[str] = mapped_column(String(128), nullable=False)
+    description: Mapped[str] = mapped_column(Text(), default="", nullable=False)
+    capabilities: Mapped[list[Any] | None] = mapped_column(JSON(), nullable=True)
+    version: Mapped[str] = mapped_column(String(32), default="1.0.0", nullable=False)
+    status: Mapped[str] = mapped_column(String(16), default="operational", nullable=False)
+    is_builtin: Mapped[bool] = mapped_column(Boolean, default=False, nullable=False)
+    last_heartbeat_at: Mapped[datetime | None] = mapped_column(DateTime(), nullable=True)
+
+
+class Mission(IdMixin, Base):
+    __tablename__ = "missions"
+
+    id: Mapped[str] = _id("msn")
+    trace_id: Mapped[str] = mapped_column(String(44), nullable=False, index=True)
+    workflow: Mapped[str] = mapped_column(String(64), nullable=False)
+    requested_by_user_id: Mapped[str] = mapped_column(
+        ForeignKey("users.id", ondelete="CASCADE"), nullable=False, index=True
+    )
+    status: Mapped[str] = mapped_column(String(16), default="running", nullable=False)
+    input: Mapped[dict[str, Any] | None] = mapped_column(JSON(), nullable=True)
+    summary: Mapped[dict[str, Any] | None] = mapped_column(JSON(), nullable=True)
+    error_count: Mapped[int] = mapped_column(Integer, default=0, nullable=False)
+    created_at: Mapped[datetime] = mapped_column(DateTime(), default=utcnow, nullable=False)
+    started_at: Mapped[datetime | None] = mapped_column(DateTime(), nullable=True)
+    finished_at: Mapped[datetime | None] = mapped_column(DateTime(), nullable=True)
+
+
+class MissionTask(IdMixin, Base):
+    __tablename__ = "mission_tasks"
+    __table_args__ = (Index("ix_mission_tasks_mission", "mission_id", "task_key"),)
+
+    id: Mapped[str] = _id("tsk")
+    mission_id: Mapped[str] = mapped_column(
+        ForeignKey("missions.id", ondelete="CASCADE"), nullable=False
+    )
+    task_key: Mapped[str] = mapped_column(String(64), nullable=False)
+    capability: Mapped[str] = mapped_column(String(32), nullable=False)
+    description: Mapped[str] = mapped_column(Text(), default="", nullable=False)
+    assigned_agent_id: Mapped[str | None] = mapped_column(String(44), nullable=True)
+    status: Mapped[str] = mapped_column(String(16), default="pending", nullable=False)
+    attempts: Mapped[int] = mapped_column(Integer, default=0, nullable=False)
+    input: Mapped[dict[str, Any] | None] = mapped_column(JSON(), nullable=True)
+    output: Mapped[dict[str, Any] | None] = mapped_column(JSON(), nullable=True)
+    error: Mapped[dict[str, Any] | None] = mapped_column(JSON(), nullable=True)
+    created_at: Mapped[datetime] = mapped_column(DateTime(), default=utcnow, nullable=False)
+    started_at: Mapped[datetime | None] = mapped_column(DateTime(), nullable=True)
+    finished_at: Mapped[datetime | None] = mapped_column(DateTime(), nullable=True)
+    duration_ms: Mapped[int | None] = mapped_column(Integer, nullable=True)
+
+
+class ToolExecution(IdMixin, Base):
+    __tablename__ = "tool_executions"
+    __table_args__ = (Index("ix_tool_executions_tool_created", "tool_name", "created_at"),)
+
+    id: Mapped[str] = _id("tex")
+    trace_id: Mapped[str] = mapped_column(String(44), nullable=False, index=True)
+    mission_id: Mapped[str | None] = mapped_column(String(44), nullable=True, index=True)
+    tool_name: Mapped[str] = mapped_column(String(64), nullable=False)
+    principal_user_id: Mapped[str | None] = mapped_column(String(44), nullable=True)
+    input: Mapped[dict[str, Any] | None] = mapped_column(JSON(), nullable=True)
+    status: Mapped[str] = mapped_column(String(16), nullable=False)
+    error: Mapped[dict[str, Any] | None] = mapped_column(JSON(), nullable=True)
+    output: Mapped[dict[str, Any] | None] = mapped_column(JSON(), nullable=True)
+    duration_ms: Mapped[int | None] = mapped_column(Integer, nullable=True)
+    created_at: Mapped[datetime] = mapped_column(DateTime(), default=utcnow, nullable=False)
+
+
+# --------------------------------------------------------------------------- #
+# Event infrastructure
+# --------------------------------------------------------------------------- #
+
+
+class EventRecord(IdMixin, Base):
+    __tablename__ = "events"
+    __table_args__ = (Index("ix_events_name_occurred", "name", "occurred_at"),)
+
+    id: Mapped[str] = _id("evt")
+    name: Mapped[str] = mapped_column(String(64), nullable=False)
+    version: Mapped[int] = mapped_column(Integer, default=1, nullable=False)
+    producer: Mapped[str] = mapped_column(String(64), nullable=False)
+    occurred_at: Mapped[datetime] = mapped_column(DateTime(), default=utcnow, nullable=False)
+    correlation_id: Mapped[str | None] = mapped_column(String(64), nullable=True)
+    causation_id: Mapped[str | None] = mapped_column(String(64), nullable=True)
+    actor_user_id: Mapped[str | None] = mapped_column(String(44), nullable=True)
+    payload: Mapped[dict[str, Any] | None] = mapped_column(JSON(), nullable=True)
+
+
+class AuditEvent(IdMixin, Base):
+    __tablename__ = "audit_events"
+    __table_args__ = (Index("ix_audit_events_occurred", "occurred_at"),)
+
+    id: Mapped[str] = _id("aud")
+    occurred_at: Mapped[datetime] = mapped_column(DateTime(), default=utcnow, nullable=False)
+    actor_user_id: Mapped[str | None] = mapped_column(String(44), nullable=True)
+    actor_kind: Mapped[str] = mapped_column(String(16), default="user", nullable=False)
+    action: Mapped[str] = mapped_column(String(64), nullable=False)
+    resource: Mapped[str] = mapped_column(String(128), nullable=False)
+    result: Mapped[str] = mapped_column(String(16), nullable=False)  # allowed | denied | failure
+    reason: Mapped[str | None] = mapped_column(String(255), nullable=True)
+    details: Mapped[dict[str, Any] | None] = mapped_column(JSON(), nullable=True)
+    correlation_id: Mapped[str | None] = mapped_column(String(64), nullable=True)
+
+
+class Notification(IdMixin, Base):
+    __tablename__ = "notifications"
+    __table_args__ = (Index("ix_notifications_user_created", "user_id", "created_at"),)
+
+    id: Mapped[str] = _id("ntf")
+    user_id: Mapped[str] = mapped_column(
+        ForeignKey("users.id", ondelete="CASCADE"), nullable=False
+    )
+    kind: Mapped[str] = mapped_column(String(32), nullable=False)
+    title: Mapped[str] = mapped_column(String(255), nullable=False)
+    body: Mapped[str] = mapped_column(Text(), default="", nullable=False)
+    data: Mapped[dict[str, Any] | None] = mapped_column(JSON(), nullable=True)
+    read_at: Mapped[datetime | None] = mapped_column(DateTime(), nullable=True)
+    created_at: Mapped[datetime] = mapped_column(DateTime(), default=utcnow, nullable=False)
+
+
+# --------------------------------------------------------------------------- #
+# Trading domain (schema established now; feature agents build on these)
+# --------------------------------------------------------------------------- #
+
+
+class MarketObservation(IdMixin, Base):
+    __tablename__ = "market_observations"
+    __table_args__ = (
+        Index("ix_market_observations_lookup", "provider", "instrument", "observed_at"),
+    )
+
+    id: Mapped[str] = _id("mob")
+    provider: Mapped[str] = mapped_column(String(64), nullable=False)
+    instrument: Mapped[str] = mapped_column(String(64), nullable=False)
+    timeframe: Mapped[str] = mapped_column(String(16), default="", nullable=False)
+    observed_at: Mapped[datetime] = mapped_column(DateTime(), nullable=False)
+    payload: Mapped[dict[str, Any] | None] = mapped_column(JSON(), nullable=True)
+    created_at: Mapped[datetime] = mapped_column(DateTime(), default=utcnow, nullable=False)
+
+
+class Strategy(IdMixin, TimestampMixin, Base):
+    __tablename__ = "strategies"
+
+    id: Mapped[str] = _id("str")
+    user_id: Mapped[str | None] = mapped_column(
+        ForeignKey("users.id", ondelete="CASCADE"), nullable=True
+    )
+    name: Mapped[str] = mapped_column(String(128), nullable=False)
+    description: Mapped[str] = mapped_column(Text(), default="", nullable=False)
+    kind: Mapped[str] = mapped_column(String(64), default="", nullable=False)
+    parameters: Mapped[dict[str, Any] | None] = mapped_column(JSON(), nullable=True)
+    status: Mapped[str] = mapped_column(String(16), default="draft", nullable=False)
+    evidence: Mapped[dict[str, Any] | None] = mapped_column(JSON(), nullable=True)
+
+
+class DemoAccount(IdMixin, TimestampMixin, Base):
+    __tablename__ = "demo_accounts"
+
+    id: Mapped[str] = _id("dac")
+    user_id: Mapped[str] = mapped_column(
+        ForeignKey("users.id", ondelete="CASCADE"), nullable=False
+    )
+    broker: Mapped[str] = mapped_column(String(64), nullable=False)
+    label: Mapped[str] = mapped_column(String(128), default="", nullable=False)
+    currency: Mapped[str] = mapped_column(String(8), default="USD", nullable=False)
+    starting_balance: Mapped[float] = mapped_column(Numeric(20, 8), nullable=False)
+    current_balance: Mapped[float] = mapped_column(Numeric(20, 8), nullable=False)
+    status: Mapped[str] = mapped_column(String(16), default="active", nullable=False)
+
+
+class Order(IdMixin, Base):
+    __tablename__ = "orders"
+
+    id: Mapped[str] = _id("ord")
+    demo_account_id: Mapped[str] = mapped_column(
+        ForeignKey("demo_accounts.id", ondelete="CASCADE"), nullable=False
+    )
+    user_id: Mapped[str] = mapped_column(
+        ForeignKey("users.id", ondelete="CASCADE"), nullable=False
+    )
+    instrument: Mapped[str] = mapped_column(String(64), nullable=False)
+    side: Mapped[str] = mapped_column(String(8), nullable=False)
+    order_type: Mapped[str] = mapped_column(String(16), default="market", nullable=False)
+    quantity: Mapped[float] = mapped_column(Numeric(20, 8), nullable=False)
+    limit_price: Mapped[float | None] = mapped_column(Numeric(20, 8), nullable=True)
+    status: Mapped[str] = mapped_column(String(16), default="pending", nullable=False)
+    broker_order_id: Mapped[str | None] = mapped_column(String(64), nullable=True)
+    submitted_at: Mapped[datetime | None] = mapped_column(DateTime(), nullable=True)
+    confirmed_at: Mapped[datetime | None] = mapped_column(DateTime(), nullable=True)
+    metadata_json: Mapped[dict[str, Any] | None] = mapped_column("metadata", JSON(), nullable=True)
+    created_at: Mapped[datetime] = mapped_column(DateTime(), default=utcnow, nullable=False)
+
+
+class Position(IdMixin, Base):
+    __tablename__ = "positions"
+
+    id: Mapped[str] = _id("pos")
+    demo_account_id: Mapped[str] = mapped_column(
+        ForeignKey("demo_accounts.id", ondelete="CASCADE"), nullable=False
+    )
+    user_id: Mapped[str] = mapped_column(
+        ForeignKey("users.id", ondelete="CASCADE"), nullable=False
+    )
+    instrument: Mapped[str] = mapped_column(String(64), nullable=False)
+    side: Mapped[str] = mapped_column(String(8), nullable=False)
+    quantity: Mapped[float] = mapped_column(Numeric(20, 8), nullable=False)
+    avg_price: Mapped[float | None] = mapped_column(Numeric(20, 8), nullable=True)
+    realized_pnl: Mapped[float | None] = mapped_column(Numeric(20, 8), nullable=True)
+    status: Mapped[str] = mapped_column(String(16), default="open", nullable=False)
+    opened_at: Mapped[datetime | None] = mapped_column(DateTime(), nullable=True)
+    closed_at: Mapped[datetime | None] = mapped_column(DateTime(), nullable=True)
+
+
+class JournalEntry(IdMixin, TimestampMixin, Base):
+    __tablename__ = "journal_entries"
+    __table_args__ = (Index("ix_journal_entries_user_occurred", "user_id", "occurred_at"),)
+
+    id: Mapped[str] = _id("jnl")
+    user_id: Mapped[str] = mapped_column(
+        ForeignKey("users.id", ondelete="CASCADE"), nullable=False
+    )
+    occurred_at: Mapped[datetime] = mapped_column(DateTime(), default=utcnow, nullable=False)
+    title: Mapped[str] = mapped_column(String(255), nullable=False)
+    content: Mapped[str] = mapped_column(Text(), default="", nullable=False)
+    tags: Mapped[list[Any] | None] = mapped_column(JSON(), nullable=True)
+    trade_refs: Mapped[list[Any] | None] = mapped_column(JSON(), nullable=True)
+
+
+class PerformanceMetric(IdMixin, Base):
+    __tablename__ = "performance_metrics"
+
+    id: Mapped[str] = _id("pmx")
+    user_id: Mapped[str] = mapped_column(
+        ForeignKey("users.id", ondelete="CASCADE"), nullable=False
+    )
+    metric_name: Mapped[str] = mapped_column(String(64), nullable=False)
+    period_start: Mapped[datetime | None] = mapped_column(DateTime(), nullable=True)
+    period_end: Mapped[datetime | None] = mapped_column(DateTime(), nullable=True)
+    value: Mapped[float] = mapped_column(Numeric(24, 8), nullable=False)
+    unit: Mapped[str] = mapped_column(String(16), default="", nullable=False)
+    source: Mapped[str] = mapped_column(String(64), default="", nullable=False)
+    computed_at: Mapped[datetime] = mapped_column(DateTime(), default=utcnow, nullable=False)
