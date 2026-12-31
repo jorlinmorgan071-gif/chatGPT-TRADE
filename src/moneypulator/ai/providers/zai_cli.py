@@ -110,6 +110,20 @@ class ZAICLIProvider:
             return ProviderStatus.UNAVAILABLE
         return ProviderStatus.OPERATIONAL
 
+    def probe(self, model: ModelDescriptor) -> None:
+        """One minimal REAL request (quota-bounded by the router's cooldown).
+
+        Raises the same classified errors as real completions - a probe
+        never fabricates health.
+        """
+        self.complete(
+            model,
+            CompletionRequest(
+                messages=[{"role": "user", "content": "ping"}],
+                timeout_seconds=min(15.0, self._settings.ai_default_timeout_seconds),
+            ),
+        )
+
     # ------------------------------------------------------------------ #
     # Completion
     # ------------------------------------------------------------------ #

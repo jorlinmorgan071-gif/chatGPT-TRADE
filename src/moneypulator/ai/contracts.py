@@ -61,6 +61,11 @@ class ModelDescriptor(BaseModel):
     source: str = Field(min_length=1)
     notes: str = ""
     priority: int = 100  # lower = preferred within equal capability matches
+    #: When the model was last VERIFIED live (stale-roster detection).
+    verified_at: datetime | None = None
+    #: Observed quota/rate-limit behaviour, as witnessed - never invented
+    #: or copied from marketing pages.
+    observed_quota: str | None = None
 
 
 class UsageMetadata(BaseModel):
@@ -79,10 +84,55 @@ class AIErrorCode:
 
     AI_UNCONFIGURED = "ai_unconfigured"
     AI_NO_FREE_MODEL = "ai_no_free_model"
+    #: Typed result when a task kind cannot be satisfied by any FREE
+    #: model (capabilities/context) - callers may fall back to local
+    #: extraction / deterministic tools only, never to a paid model.
+    AI_CAPABILITY_UNAVAILABLE = "ai_capability_unavailable"
     AI_PROVIDER_FAILURE = "ai_provider_failure"
     AI_TIMEOUT = "ai_timeout"
     AI_RATE_LIMITED = "ai_rate_limited"
     AI_INVALID_RESPONSE = "ai_invalid_response"
+
+
+class TaskKind(StrEnum):
+    """What a caller needs a model FOR (capability negotiation, §1).
+
+    Each kind maps to a deterministic minimum capability requirement;
+    long-context/document-synthesis additionally rely on the router's
+    verified-context-fit check rather than guessed limits.
+    """
+
+    PLANNER = "planner"
+    TOOL_CALLING = "tool_calling"
+    VISION = "vision"
+    LONG_CONTEXT = "long_context"
+    DOCUMENT_SYNTHESIS = "document_synthesis"
+
+
+#: Deterministic per-task minimum requirements (provider-independent).
+#: LONG_CONTEXT demands the explicit capability because context windows
+#: are otherwise UNVERIFIED for the current roster - claiming long-context
+#: support would be a guess, and negotiation says so honestly.
+TASK_REQUIREMENTS: dict[TaskKind, frozenset[ModelCapability]] = {
+    TaskKind.PLANNER: frozenset({ModelCapability.REASONING}),
+    TaskKind.TOOL_CALLING: frozenset({ModelCapability.TOOL_CALLING}),
+    TaskKind.VISION: frozenset({ModelCapability.VISION}),
+    TaskKind.LONG_CONTEXT: frozenset({ModelCapability.LONG_CONTEXT}),
+    TaskKind.DOCUMENT_SYNTHESIS: frozenset({ModelCapability.REASONING}),
+}
+
+
+class CapabilityNegotiation(BaseModel):
+    """Typed answer to 'can any FREE model do this task?' (§1)."""
+
+    task_kind: TaskKind
+    required_capabilities: list[str]
+    satisfied: bool
+    candidate_model_ids: list[str] = Field(default_factory=list)
+    #: When unsatisfied: the only sanctioned fallback - local
+    #: extraction / deterministic tools. Never a paid model.
+    fallback: str | None = None
+    reason: str = ""
 
 
 class CompletionRequest(BaseModel):

@@ -82,6 +82,21 @@ class Settings(BaseSettings):
     ai_max_parallel_agents: int = Field(default=4, ge=1, le=8)
     ai_per_user_concurrency: int = Field(default=2, ge=1, le=8)
     ai_max_prompt_chars: int = Field(default=120_000, ge=1000)
+    # Model governance (Mission 05 §1): circuit breaking, bounded probes,
+    # stale-roster detection. Passive health (real traffic) is primary;
+    # active probes are operator-triggered and cooldown-bounded so they
+    # cannot consume quota excessively.
+    #: Consecutive failures before a model's circuit opens.
+    ai_circuit_failure_threshold: int = Field(default=3, ge=1, le=20)
+    #: How long a generic-failure circuit stays open (seconds).
+    ai_circuit_open_seconds: float = Field(default=60.0, gt=0)
+    #: Rate-limited models stay open longer (no official reset window is
+    #: documented; this is a conservative observed backoff, not a claim).
+    ai_rate_limit_cooldown_seconds: float = Field(default=120.0, gt=0)
+    #: Minimum seconds between ACTIVE provider probes per provider.
+    ai_probe_cooldown_seconds: float = Field(default=300.0, ge=0)
+    #: Roster entries not live-verified for this many days show `stale`.
+    ai_roster_stale_days: int = Field(default=30, ge=1, le=3650)
 
     # File intake (Mission 04 §4): signature-validated secure storage.
     files_root: str = "/tmp/moneypulator-files"

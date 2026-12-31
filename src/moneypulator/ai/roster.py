@@ -15,6 +15,7 @@ add models from their own verified free OpenAI-compatible endpoint.
 from __future__ import annotations
 
 import json
+from datetime import UTC, datetime
 from pathlib import Path
 
 from pydantic import BaseModel, Field
@@ -26,6 +27,20 @@ _ZAI_SOURCE = (
     "observed live via z-ai CLI (z-ai-web-dev-sdk) in the deployment "
     "environment 2026-12-31: response.model field plus real usage metadata; "
     "environment-provided inference with no API key and no per-call billing"
+)
+
+#: Both models verified live on this date (response.model + usage fields).
+_VERIFIED_AT = datetime(2026, 12, 31, tzinfo=UTC)
+
+#: OBSERVED rate-limit behaviour (witnessed, not documented claims):
+#: repeated bursts on 2026-12-31 returned HTTP 429 "Too many requests"
+#: from the shared z-ai service; single spaced calls succeeded. No
+#: official quota document exists for the environment CLI - numbers are
+#: deliberately absent rather than invented.
+_OBSERVED_QUOTA = (
+    "observed 2026-12-31: repeated bursts trigger 429 'Too many requests' "
+    "from the shared z-ai service; single spaced calls succeed; no official "
+    "quota documentation exists for the environment CLI"
 )
 
 
@@ -52,6 +67,8 @@ DEFAULT_ROSTER = Roster(
                   "protocol (validated by live e2e test), not a native "
                   "function-calling API.",
             priority=10,
+            verified_at=_VERIFIED_AT,
+            observed_quota=_OBSERVED_QUOTA,
         ),
         ModelDescriptor(
             model_id="glm-5.3-flash",
@@ -67,6 +84,8 @@ DEFAULT_ROSTER = Roster(
                   "image/document visual analysis with anti-hallucination "
                   "prompting and OCR cross-checks.",
             priority=20,
+            verified_at=_VERIFIED_AT,
+            observed_quota=_OBSERVED_QUOTA,
         ),
     ]
 )

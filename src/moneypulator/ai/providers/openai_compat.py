@@ -50,6 +50,21 @@ class OpenAICompatProvider:
             return ProviderStatus.UNCONFIGURED
         return ProviderStatus.OPERATIONAL
 
+    def probe(self, model: ModelDescriptor) -> None:
+        """Active probe: honest - unconfigured raises, configured pings."""
+        if not self._settings.ai_openai_compat_base_url:
+            raise OpenAICompatError(
+                ErrorCode.UNAVAILABLE,
+                "no OpenAI-compatible endpoint configured - probe cannot run",
+            )
+        self.complete(
+            model,
+            CompletionRequest(
+                messages=[{"role": "user", "content": "ping"}],
+                timeout_seconds=min(15.0, self._settings.ai_default_timeout_seconds),
+            ),
+        )
+
     def complete(
         self, model: ModelDescriptor, request: CompletionRequest
     ) -> CompletionResult:

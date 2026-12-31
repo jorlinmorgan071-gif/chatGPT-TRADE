@@ -34,7 +34,7 @@ from typing import TYPE_CHECKING, Any
 
 from pydantic import BaseModel, ConfigDict, Field, ValidationError, field_validator
 
-from ..ai.contracts import ModelCapability
+from ..ai.contracts import ModelCapability, TaskKind
 from ..errors import AppError, InvalidInputError
 from ..tools.types import ToolContext
 
@@ -396,6 +396,7 @@ class AgentRuntime:
                     agent_id="mission_operator:plan",
                     messages=[{"role": "user", "content": prompt}],
                     capabilities=frozenset({ModelCapability.REASONING}),
+                    task_kind=TaskKind.PLANNER,
                 )
                 parsed = _parse_json_block(result.text)
                 return PlanOutput.model_validate(parsed), record.trace_id
@@ -474,6 +475,7 @@ class AgentRuntime:
                 messages=transcript,
                 capabilities=frozenset({ModelCapability.TOOL_CALLING}),
                 timeout_seconds=self._settings.ai_default_timeout_seconds,
+                task_kind=TaskKind.TOOL_CALLING,
             )
             model_id, provider = record.model_id, record.provider
             text = result.text.strip()
@@ -581,6 +583,7 @@ class AgentRuntime:
                     {"role": "user", "content": message},
                 ],
                 capabilities=frozenset({ModelCapability.REASONING}),
+                task_kind=TaskKind.DOCUMENT_SYNTHESIS,
             )
             return result.text.strip(), record.trace_id
 

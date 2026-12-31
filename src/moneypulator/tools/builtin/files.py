@@ -13,6 +13,7 @@ from typing import TYPE_CHECKING, Any
 
 from pydantic import BaseModel, Field
 
+from ...ai.contracts import TaskKind
 from ...errors import InvalidInputError
 from ...files.extract import (
     extract_docx,
@@ -170,6 +171,7 @@ class ImageAnalyzeTool(_FileToolMixin, Tool[ImageAnalyzeInput]):
                         {"role": "user", "content": _vision_user_prompt(result)},
                     ],
                     capabilities=frozenset({"vision"}),
+                    task_kind=TaskKind.VISION,
                     timeout_seconds=ctx.settings.ai_default_timeout_seconds,
                 )
                 result["visual_analysis"] = analysis.text

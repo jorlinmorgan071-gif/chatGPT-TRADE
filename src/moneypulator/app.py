@@ -143,7 +143,11 @@ def build_platform(settings: Settings) -> PlatformServices:
     event_store = EventStore(session_factory)
 
     # ---- Registries & services -------------------------------------------- #
-    ai_router = AIRouter(load_roster(settings.ai_roster_file), build_providers(settings))
+    ai_router = AIRouter(
+        load_roster(settings.ai_roster_file),
+        build_providers(settings),
+        settings=settings,
+    )
     ai_service = AIService(ai_router, bus)
 
     file_intake = FileIntake(settings, bus)

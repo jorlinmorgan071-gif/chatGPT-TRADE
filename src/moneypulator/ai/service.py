@@ -17,11 +17,14 @@ from ..errors import AppError
 from ..events.ambient import bind_session
 from ..events.contracts import EventName
 from .contracts import (
+    TASK_REQUIREMENTS,
+    AIErrorCode,
     AITurnRecord,
     CompletionRequest,
     CompletionResult,
     ModelCapability,
     RoutingDecision,
+    TaskKind,
 )
 
 if TYPE_CHECKING:
@@ -29,6 +32,23 @@ if TYPE_CHECKING:
 
     from ..events.bus import EventBus
     from .router import AIRouter
+
+
+def _capability_unavailable(negotiation) -> AppError:
+    """Typed capability-unavailable error (Mission 05 §1)."""
+    from .router import AIUnavailableError
+
+    return AIUnavailableError(
+        AIErrorCode.AI_CAPABILITY_UNAVAILABLE,
+        (
+            f"no free model can satisfy task kind '{negotiation.task_kind}': "
+            f"{negotiation.reason}; sanctioned fallback: {negotiation.fallback}"
+        ),
+        details={
+            "negotiation": negotiation.model_dump(mode="json"),
+            "fallback": negotiation.fallback,
+        },
+    )
 
 
 class AIService:
@@ -50,8 +70,25 @@ class AIService:
         conversation_id: str | None = None,
         agent_id: str | None = None,
         timeout_seconds: float | None = None,
+        task_kind: TaskKind | None = None,
     ) -> tuple[CompletionResult, AITurnRecord]:
-        """Execute one AI turn; persist provenance either way."""
+        """Execute one AI turn; persist provenance either way.
+
+        With ``task_kind`` set, capability negotiation runs FIRST and an
+        unsatisfiable task fails fast with the typed
+        ``ai_capability_unavailable`` code (details carry the
+        negotiation record incl. the sanctioned local-only fallback).
+        """
+        if task_kind is not None:
+            required = TASK_REQUIREMENTS[task_kind]
+            if not required.issubset(capabilities):
+                capabilities = capabilities | required
+            negotiation = self._router.negotiate(
+                task_kind,
+                estimated_prompt_tokens=_estimate_tokens(messages),
+            )
+            if not negotiation.satisfied:
+                raise _capability_unavailable(negotiation)
         trace_id = new_trace_id()
         record = AITurnRecord(
             trace_id=trace_id,

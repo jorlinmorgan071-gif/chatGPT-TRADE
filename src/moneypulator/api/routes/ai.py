@@ -23,6 +23,29 @@ def list_models(request: Request) -> list[dict[str, Any]]:
     return request.app.state.ai_router.list_models()
 
 
+class ProbeOut(BaseModel):
+    providers: dict[str, Any]
+    note: str = (
+        "Active probes are cooldown-bounded (MONEYPULATOR_AI_PROBE_COOLDOWN_"
+        "SECONDS); within the window the cached result is returned and no "
+        "quota-consuming call is made. Passive health from real traffic "
+        "remains the primary signal."
+    )
+
+
+@router.post(
+    "/probe",
+    response_model=ProbeOut,
+    dependencies=[Depends(require(Permission.TOOLS_INVOKE))],
+    summary=(
+        "Operator-triggered active provider probe (bounded: one minimal "
+        "real request per provider, cooldown-enforced server-side)."
+    ),
+)
+def probe_providers(request: Request, force: bool = Query(default=False)) -> ProbeOut:
+    return ProbeOut(providers=request.app.state.ai_router.probe_providers(force=force))
+
+
 @router.get(
     "/turns",
     dependencies=[Depends(require(Permission.TOOLS_READ))],
