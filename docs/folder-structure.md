@@ -59,6 +59,15 @@ moneypulator/
 │   │   ├── models.py             TaskSpec/TaskOutcome/MissionRecord
 │   │   ├── workflows.py          workflow definitions + planning/aggregation
 │   │   └── engine.py             parallel execution, per-task transactions
+│   ├── ai/                       free-model core
+│   │   ├── contracts.py           model/provider/routing contracts
+│   │   ├── roster.py              data-driven model roster (verified only)
+│   │   ├── router.py              free-only selection + deterministic fallback
+│   │   ├── service.py             turn lifecycle + provenance persistence
+│   │   └── providers/             zai_cli.py (verified) + openai_compat.py
+│   ├── files/                     secure intake + extraction engines
+│   │   ├── intake.py              signature validation, storage, lifecycle
+│   │   └── extract.py             PDF(+OCR)/TXT/MD/CSV/DOCX/XLSX/images
 │   ├── worker/                   mission job queue + worker process
 │   │   ├── queue.py              enqueue/claim/lease/retry/dead-letter
 │   │   ├── runner.py             poll loop, heartbeat, graceful shutdown, CLI

@@ -221,6 +221,32 @@ ALERT_TRIGGERED + notification with cooldown dedup.
 
 ---
 
+## AI core and file tools (Mission 04 additions)
+
+Free-model routing (all agents): route inference through the
+AIService contract - never paid APIs. Capabilities are requested per
+call (reasoning, tool_calling, vision); the router selects eligible
+FREE models by capability, verified context fit and health, with
+deterministic fallback among free models only. Roster additions go
+through MONEYPULATOR_AI_ROSTER_FILE with primary-source provenance.
+Every call persists provenance (provider/model, routing attempts,
+usage) to ai_turns - read via GET /api/v1/ai/turns.
+
+Agent runtime: specialist roles live in
+src/moneypulator/agents/ai_runtime.py (SPECIALIST_ROLES). Extend a
+role for your scope with a charter (anti-hallucination rules
+mandatory) and a tool allowlist - model tool calls execute ONLY
+through ToolRegistry, so permissions, audit and events are enforced
+automatically. Consume turns via
+POST /api/v1/ai/conversations/{id}/agent-turn (201): the response
+carries per-specialist answers, tool-call evidence, disagreement notes
+and partial failures - render them honestly.
+
+File intelligence: upload via POST /api/v1/files, then extract via
+the file.* tools (PDF incl. scanned-page OCR, DOCX/XLSX/CSV/TXT,
+image analysis with OCR + optional free vision). All outputs carry
+source anchors (page/line/sheet/row) - cite them in agent answers.
+
 ## Mutual rules for all three agents
 
 1. **Branch discipline:** work only on your assigned branch; never merge

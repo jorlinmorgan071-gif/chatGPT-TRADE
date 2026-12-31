@@ -31,6 +31,8 @@ that the migrated database equals the models.
 | `missions` | One orchestration run: `trace_id`, `workflow`, `requested_by_user_id`, `status` (running/succeeded/partial/failed), `input`/`summary` JSON, `error_count`, timings. |
 | `mission_tasks` | Per-task record: `task_key`, `capability`, `assigned_agent_id`, `status`, `attempts`, `input`/`output`/`error` JSON, `duration_ms`. |
 | `mission_jobs` | Durable async queue (Mission 03 worker): `user_id`, `workflow`, `input`, per-user unique `idempotency_key`, `status` (queued/running/succeeded/partial/failed/cancelled/dead), `attempts`/`max_attempts`, `leased_by`/`lease_expires_at`, `next_run_at`, `trace_id`, `mission_id`, structured `failure`, timestamps. Claims are conditional UPDATEs (exactly-once). |
+| `ai_turns` | Per-AI-turn provenance (Mission 04): provider/model, full routing decision JSON (requested capabilities, attempts, fallback history), REAL usage tokens (NULL when the provider sends none), latency, status, classified error, provider request id, trace/conversation/agent refs. |
+| `stored_files` | Secure intake (Mission 04): per-user storage key (random, never client names), SIGNATURE-verified mime type, size, sha256, TTL expiry, purge state. |
 | `tool_executions` | Every invocation: `trace_id`, `mission_id?`, `tool_name`, `principal_user_id`, `input`, `status` (succeeded/failed/timed_out/unconfigured), `error`, `output`, `duration_ms`. |
 
 ## Events, audit, notifications

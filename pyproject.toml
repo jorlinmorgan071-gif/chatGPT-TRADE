@@ -57,6 +57,7 @@ filterwarnings = [
 ]
 markers = [
     "live: hits a real external provider; opt-in via MONEYPULATOR_LIVE_TESTS=1 (never part of the default gate)",
+    "integration: needs optional infra (e.g. embedded PostgreSQL via pgserver); auto-skips when absent",
 ]
 
 [tool.mypy]

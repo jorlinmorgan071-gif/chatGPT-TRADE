@@ -95,6 +95,67 @@ Circuit breaking: after repeated provider failures the market tools go
 `degraded`/`unavailable` with the reason until a successful probe
 recovers them; tool listings (`GET /api/v1/tools`) show the same truth.
 
+## AI providers and agent turns (Mission 04)
+
+The platform routes AI through a free-model router with a hard
+`free_tier` gate - paid models cannot be routed and no paid fallback
+exists. The default roster contains the two models OBSERVED LIVE via
+the environment's z-ai CLI (chat: glm-4-plus, vision: glm-5.3-flash).
+
+- Health: GET /health/ready reports ai_providers
+  (operational/degraded/unconfigured). A dead provider degrades AI
+  turns honestly - it never takes the API down.
+- Provenance: every AI turn persists provider/model, the routing
+  decision with full fallback history, REAL usage tokens and the
+  provider request id to ai_turns; users inspect their own via
+  GET /api/v1/ai/turns.
+- Adding models: point MONEYPULATOR_AI_ROSTER_FILE at a JSON roster
+  with entries you have VERIFIED as free from primary sources. The
+  router still refuses anything declared non-free.
+- Rate limits: the z-ai service can return 429 under load; the
+  platform classifies it as rate_limited and the router falls back to
+  the next free model or fails honestly - never fabrication.
+- Agent turns: POST /api/v1/ai/conversations/{id}/agent-turn (201)
+  runs plan -> specialists -> tools -> evidence-aware answer with
+  per-user concurrency limits (429 above the configured cap).
+
+## File intake (Mission 04)
+
+POST /api/v1/files (multipart) validates by magic-byte signature -
+extensions are never trusted (text bytes named .png are rejected as a
+disguise; PNG bytes named .txt are detected as PNG). Files live in
+per-user directories under MONEYPULATOR_FILES_ROOT with a TTL
+(default 24h, lazy purge). Extraction tools (file.pdf.extract,
+file.document.extract, file.image.analyze, file.list) enforce
+ownership and permissions; scanned PDFs are OCR'd (pypdfium2 +
+tesseract) and explicitly marked ocr_used; image vision analysis uses
+the free vision model with anti-hallucination prompting and disclosed
+uncertainty when unavailable.
+
+## Database concurrency: SQLite limits and the PostgreSQL path
+
+SQLite (default) is single-writer: after the Mission 04 deadlock fix,
+write transactions commit inside the route (before response send) and
+all DB work runs in the threadpool, so correctness holds and health
+never freezes - measured 32 concurrent writers completing in 0.30s.
+Sustained multi-WORKER throughput is still bounded by that single
+writer: for production multi-worker deployments point
+MONEYPULATOR_DATABASE_URL at PostgreSQL. The full Alembic chain, the
+mission queue's exactly-once claim (3 workers, 10/10 unique claims)
+and concurrent cross-session writes are verified against real
+PostgreSQL by tests/test_postgres.py (opt-in via
+pip install pgserver "psycopg[binary]").
+
+## Incident response quick reference
+
+| Symptom | First response |
+|---|---|
+| Health freezes under load | confirm the M04 deadlock fix is deployed (sync routes + committing writes); tests/test_concurrency.py must pass |
+| ai_provider_failure bursts | check ai_providers in /health/ready; provider may be rate-limiting or down - turns fail honestly |
+| Agent turns 429 for one user | per-user concurrency cap reached; finish in-flight turns first |
+| File upload 422 signature mismatch | content does not match its declared type - by design |
+| tool_budget_exhausted in answers | specialist exceeded its per-turn tool budget; the partial failure is already exposed in the response |
+
 ## Demo trading and the real-money boundary
 
 - Demo accounts, orders, positions and risk limits work WITHOUT a broker

@@ -62,6 +62,8 @@ Exceeded ⇒ `429 rate_limited` with `Retry-After` and
 | Orchestrator | `GET /missions/workflows` · `POST /missions` (synchronous, unchanged) · `GET /missions` · `GET /missions/{id}` |
 | Mission jobs (async) | `POST /mission-jobs` (202, non-blocking; `idempotency_key`?, `max_attempts`?) · `GET /mission-jobs` · `GET /mission-jobs/{job_id}` (includes linked mission) · `POST /mission-jobs/{job_id}/cancel` (queued only) |
 | Telemetry | `GET /events?name=&limit=` (events:read) · `GET /audit-events` (admin:audit) · `GET /notifications` · `POST /notifications/{id}/read` |
+| Files | `POST /api/v1/files` (multipart; files:write; signature-validated intake) · `GET /api/v1/files` (files:read) · `DELETE /api/v1/files/{id}` (files:write) — extraction happens via the `file.*` TOOLS |
+| AI core | `GET /api/v1/ai/models` (tools:read; honest roster + provider statuses) · `GET /api/v1/ai/turns` (tools:read; user-scoped provenance) · `POST /api/v1/ai/conversations/{id}/agent-turn` (conversations:write; 201; multi-agent turn with specialist evidence, disagreement and per-turn trace ids) |
 
 ## Example: run a mission
 

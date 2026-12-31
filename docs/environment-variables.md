@@ -33,6 +33,18 @@ invalid configuration refuses to boot with a precise error.
 | `MONEYPULATOR_DEMO_BROKER_API_KEY` | *(empty)* | Demo-broker credential. Never logged. |
 | `MONEYPULATOR_DEMO_BROKER_API_SECRET` | *(empty)* | Demo-broker secret. Never logged. |
 | `MONEYPULATOR_REAL_TRADING_ENABLED` | `false` | Real-money trading switch. **Requires acknowledgement.** |
+| `MONEYPULATOR_AI_ENABLED` | `true` | Master switch for AI conversation turns (`false` ⇒ honest refusal). |
+| `MONEYPULATOR_AI_DEFAULT_TIMEOUT_SECONDS` | `60` | Per-turn provider timeout. |
+| `MONEYPULATOR_AI_ROSTER_FILE` | *(empty)* | Optional JSON roster override (adds operator-VERIFIED free models; the router still hard-gates on `free_tier`). |
+| `MONEYPULATOR_AI_OPENAI_COMPAT_BASE_URL` | *(empty)* | Operator-wired OpenAI-compatible endpoint — must be a VERIFIED FREE service; empty ⇒ provider honestly `unconfigured`. |
+| `MONEYPULATOR_AI_OPENAI_COMPAT_API_KEY` | *(empty)* | Endpoint credential. Never logged. |
+| `MONEYPULATOR_AI_MAX_TOOL_CALLS_PER_TURN` | `6` | Per-specialist tool-call budget per turn. |
+| `MONEYPULATOR_AI_MAX_PARALLEL_AGENTS` | `4` | Bound on parallel specialists per turn. |
+| `MONEYPULATOR_AI_PER_USER_CONCURRENCY` | `2` | Concurrent agent turns per user (429 above). |
+| `MONEYPULATOR_FILES_ROOT` | `/tmp/moneypulator-files` | Secure file-intake storage root (per-user dirs, random keys). |
+| `MONEYPULATOR_FILES_MAX_BYTES` | `10485760` | Upload size limit (10 MiB). |
+| `MONEYPULATOR_FILES_MAX_PAGES` | `200` | PDF page limit at extraction. |
+| `MONEYPULATOR_FILES_TTL_SECONDS` | `86400` | Stored-file lifetime before automatic purge (24h). |
 | `MONEYPULATOR_REAL_TRADING_ACK` | *(empty)* | Must equal `REAL-TRADING-ENABLED-I-ACCEPT-RISK` when the switch above is `true`, or startup fails. |
 
 ## Security-relevant behaviour

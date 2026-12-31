@@ -33,6 +33,11 @@ moneypulator-worker                    # or: python -m moneypulator.worker
 open http://127.0.0.1:8000/docs
 ```
 
+AI agent turns (free models only, per-turn provenance) run via
+`POST /api/v1/ai/conversations/{id}/agent-turn`; file intelligence
+(PDF incl. OCR, DOCX/XLSX/CSV, images with OCR + free vision) starts
+at `POST /api/v1/files`. See `docs/runbook.md`.
+
 Long-running missions are enqueued non-blocking via
 `POST /api/v1/mission-jobs` (202) and executed by the worker; short
 workflows stay synchronous on `POST /api/v1/missions`. Full operations
