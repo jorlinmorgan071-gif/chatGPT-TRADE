@@ -1,0 +1,75 @@
+# Moneypulator dependency constraints (Mission 08 Phase 0).
+#
+# A COMPLETE transitive-closure pin set (54 pins - not a partial lock),
+# generated from a clean venv whose full backend suite passed green
+# (918 passed + 4 skipped, including the real-peer contract probes).
+# Rationale: unconstrained `fastapi>=0.115` resolves to 0.170.9 today,
+# under which Lin's app (merge-base FastAPI surface) fails to import -
+# the recycled-environment class of failure the doctor guards against.
+#
+# Usage: pip install -c constraints.txt ... (scripts/bootstrap.sh does
+# this automatically when the file exists).
+#
+# POLICY (proposal to the lead architect, not a unilateral decision):
+# - This file is ADDITIVE: the shared pyproject.toml is untouched and
+#   remains the source of declared dependencies; constraints only pin.
+# - It should be REGENERATED repo-wide at integration (one resolver run
+#   over the merged dependency set) and then gated in CI; adopting it
+#   across branches is a repository-wide decision for the lead.
+# - Renovating pins requires re-running the full suite + contract probes
+#   from a clean install (scripts/verify_clean_install.sh).
+
+alembic==1.20.1
+annotated-doc==0.0.7
+annotated-types==0.9.0
+anyio==4.17.0
+ast_serialize==0.13.1
+certifi==2026.11.20
+charset-normalizer==3.5.3
+click==8.5.1
+contourpy==1.4.0
+cycler==0.12.1
+et_xmlfile==2.0.0
+fastapi==0.128.0
+fonttools==4.69.1
+h11==0.16.0
+httpcore==1.0.9
+httpx==0.29.0
+idna==3.22
+iniconfig==2.3.1
+kiwisolver==1.5.1
+librt==0.17.0
+lxml==6.2.1
+Mako==1.4.3
+MarkupSafe==3.0.4
+matplotlib==3.11.2
+mypy==2.5.0
+mypy_extensions==1.2.0
+numpy==2.6.0
+openpyxl==3.1.5
+opentelemetry-api==1.46.2
+packaging==26.4
+pathspec==1.1.1
+pillow==13.0.0
+pluggy==1.7.0
+pydantic==2.12.5
+pydantic-settings==2.13.1
+pydantic_core==2.41.5
+Pygments==2.21.1
+pyparsing==3.3.4
+pypdf==7.4.2
+pypdfium2==5.16.1
+pytesseract==0.3.13
+pytest==9.2.0
+python-dateutil==4.0.0
+python-docx==1.2.0
+python-dotenv==1.2.5
+python-multipart==0.0.37
+reportlab==5.2.0
+ruff==0.17.8
+SQLAlchemy==2.1.10
+starlette==0.50.0
+typing-inspection==0.4.5
+typing_extensions==4.16.0
+tzdata==2026.6
+uvicorn==0.58.0

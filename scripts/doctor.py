@@ -60,6 +60,8 @@ OPTIONAL_INTAKE = [
     ("pypdfium2", "pypdfium2", "scanned-PDF OCR rendering"),
     ("matplotlib", "matplotlib", "test chart rendering"),
     ("PIL", "pillow", "image handling"),
+    ("multipart", "python-multipart",
+     "peer-contract probe: Lin's files upload endpoint requires it"),
 ]
 
 INTAKE_PIP_NAMES = {
