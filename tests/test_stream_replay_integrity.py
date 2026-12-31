@@ -381,3 +381,35 @@ class TestDataQualityLabelling:
 DataQuality_DELAYED = __import__(
     "moneypulator.market_data.contracts", fromlist=["DataQuality"]
 ).DataQuality.DELAYED
+
+
+class TestSSEFramingContract:
+    def test_heartbeat_connected_flag_is_lowercase_per_contract(self, replay_app):
+        # The published frontend parser (morgaen marketStream.ts) matches
+        # connected=(true|false) - lowercase. Python's default bool repr
+        # (True/False) would silently break the upstream-state indicator.
+        client, stub = replay_app
+        invoke_ok(client, "replay-admin", "market.stream.subscribe",
+                   {"instrument": "BTCUSDT"})
+        assert wait_for(lambda: len(stub.handshakes) == 1)
+        import re
+
+        from moneypulator.api.routes import market_stream as route_module
+
+        route_module.HEARTBEAT_SECONDS_ORIG = route_module.HEARTBEAT_SECONDS
+        route_module.HEARTBEAT_SECONDS = 0.2
+        try:
+            with client.stream(
+                "GET", "/api/v1/market/stream",
+                params={"instrument": "BTCUSDT"},
+                headers={"Authorization": "Bearer replay-admin"},
+            ) as response:
+                assert response.status_code == 200
+                for line in response.iter_lines():
+                    if line.startswith(":"):
+                        match = re.search(r"connected=(true|false)", line)
+                        assert match is not None, line
+                        assert match.group(1) in ("true", "false")
+                        break
+        finally:
+            route_module.HEARTBEAT_SECONDS = route_module.HEARTBEAT_SECONDS_ORIG

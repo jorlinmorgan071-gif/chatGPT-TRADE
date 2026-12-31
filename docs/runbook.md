@@ -144,18 +144,24 @@ capability matrix (quote semantics, executable pricing, intraday,
 streaming per provider) and — with `--live` — one honest connectivity
 attempt per surface. Exit code 0/1.
 
-### Market + stream health dashboard (Mission 05)
+### Market + stream health dashboard (Mission 05/06)
 
 `market.health` is one honest view of BOTH layers:
 
 - **provider**: state, last success/attempt, consecutive failures,
-  circuit breaker, clock drift, capability matrix, failover count +
-  candidate list (visible substitutions);
+  circuit breaker, clock drift, **request latency of the last successful
+  call** (`last_latency_seconds`), capability matrix, **credential state
+  split by access class** (`credential_state`: market_data connectivity
+  vs account access vs order execution — presence truth only, never
+  values), failover count + candidate list (visible substitutions);
 - **stream** (when the stream layer runs): connection status,
   `last_message_at` (quote age), message/quotes/candles counters,
   `sequence_gaps`, `reconnects`, `backfills`, `dropped_events` (queue
   backpressure) and `listener_drops` (slow consumers), plus the last
   error.
+
+The versioned contract for all these fields is
+`docs/market-stream-contracts.md` (market-v1.2 / stream-sse-v2).
 
 Failover note: with `MONEYPULATOR_MARKET_DATA_FAILOVER_PROVIDERS`
 configured, a primary transport/HTTP failure is served by the first

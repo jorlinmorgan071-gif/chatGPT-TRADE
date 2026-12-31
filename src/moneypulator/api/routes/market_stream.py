@@ -117,10 +117,16 @@ async def market_stream(
                     )
                 except queue.Empty:
                     # Heartbeat comment: liveness + honest upstream state.
+                    # `connected` is emitted lowercase true/false - the
+                    # documented SSE contract (docs/market-stream-contracts.md
+                    # §3) and exactly what the published frontend parser
+                    # (morgaen marketStream.ts) matches; Python's bool repr
+                    # (True/False) would break it.
+                    connected = "true" if manager.health.connected else "false"
                     last_message = manager.health.last_message_at or ""
                     yield (
                         f": heartbeat {subscription.get('stream', '')} "
-                        f"connected={manager.health.connected} "
+                        f"connected={connected} "
                         f"provider=binance last_message_at={last_message}\n\n"
                     ).encode()
                     continue
