@@ -257,7 +257,14 @@ class TestLinContractCurrentSha:
     """The real-implementation probe re-run against Lin's CURRENT remote
     SHA (not the stale M06 pin)."""
 
-    LIN_SHA = "99cf7e141ced0b57029a82b317c3efaaba558b0c"
+    #: Env-overridable (LIN_SHA) so the suite can be re-run against a
+    #: future AUTHORISED integration candidate; default = the recorded
+    #: verified SHA.
+    import os
+
+    LIN_SHA = os.environ.get(
+        "LIN_SHA", "99cf7e141ced0b57029a82b317c3efaaba558b0c"
+    )
 
     @pytest.fixture(scope="class")
     def lin_worktree(self, tmp_path_factory):

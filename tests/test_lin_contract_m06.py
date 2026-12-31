@@ -31,7 +31,12 @@ from .conftest import auth, eurusd_spec  # noqa: F401  (fixture availability)
 
 #: Lin's branch, pinned at the exact SHA these tests exercise
 #: (verified via git ls-remote; read-only worktree, never merged).
-LIN_SHA = "7a33d94e61a62769f979c2542e22340a9b3cb549"
+#: Override with the LIN_SHA environment variable to re-run this suite
+#: against a future AUTHORISED integration candidate; the default is the
+#: recorded, verified SHA (mission boundary: never a peer tip assumed
+#: current without re-verification).
+
+LIN_SHA = os.environ.get("LIN_SHA", "7a33d94e61a62769f979c2542e22340a9b3cb549")
 LIN_BRANCH = "origin/agent/lin-platform"
 PROBE = Path(__file__).parent / "lin_contract_probe.py"
 

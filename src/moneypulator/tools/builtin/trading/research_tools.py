@@ -892,11 +892,23 @@ class ResearchStrategiesTool(Tool[ResearchStrategiesInput]):
             )
             sensitivity = None
             if base_pnl is not None and worst_pnl is not None:
+                stress_trades = sum(
+                    int(run.get("trade_count", 0)) for run in stress["runs"]
+                )
                 spreads = [
                     float(run["costs"].get("spread", 0)) or 0.0
                     for run in stress["runs"]
                 ]
-                if len(spreads) >= 2 and spreads[-1] > spreads[0]:
+                if stress_trades == 0:
+                    # Audit fix (Mission 08 §2): with zero trades the
+                    # cost sensitivity is UNDEFINED, not zero - a 0.0
+                    # delta would read as "cost-insensitive" evidence.
+                    sensitivity = {
+                        "unavailable": True,
+                        "note": "cost sensitivity undefined: the strategy "
+                                "took no trades under the stress scenarios",
+                    }
+                elif len(spreads) >= 2 and spreads[-1] > spreads[0]:
                     sensitivity = {
                         "note": "net P&L change from cheapest to costliest "
                                 "scenario (descriptive, not optimisation)",

@@ -260,8 +260,14 @@ class TestSpreadWideningThroughReport:
                 costliest = float(runs[-1]["net_pnl_total"])
                 assert costliest <= cheapest
             sensitivity = entry["cost_stress"]["sensitivity"]
-            if sensitivity:
+            if sensitivity and not sensitivity.get("unavailable"):
+                # available sensitivity: higher spread never helps
                 assert sensitivity["delta"] <= 0
+            elif sensitivity:
+                # unavailable (zero-trade) sensitivity is the honest
+                # state - explicitly no delta, never a 0.0 fake
+                assert sensitivity["unavailable"] is True
+                assert "delta" not in sensitivity
 
     def test_report_deterministic_same_input_same_output(self):
         from moneypulator.tools.builtin.trading.research_tools import (

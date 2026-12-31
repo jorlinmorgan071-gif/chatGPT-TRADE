@@ -33,10 +33,12 @@ import pytest
 from moneypulator.config import Settings
 from moneypulator.tools.registry import ToolRegistry
 
-#: Exported read-only from agent/lin-platform @ 99cf7e141ced0b57029a82b
-#: 317c3efaaba558b0c (docs/schemas/tools-v1.json); regenerated only by
-#: re-running the same git show - never edited by hand.
-CATALOGUE_SOURCE_SHA = "99cf7e141ced0b57029a82b317c3efaaba558b0c"
+#: Exported read-only from agent/lin-platform @ 5c5b7687a673c6f1bda0a
+#: 07044ca8e0c77ffb85f (docs/schemas/tools-v1.json); regenerated only by
+#: re-running the same git show - never edited by hand. Override for a
+#: future authorised integration candidate: LIN_CATALOGUE_SHA env var
+#: (defaults to the recorded verified SHA).
+CATALOGUE_SOURCE_SHA = "5c5b7687a673c6f1bda0a07044ca8e0c77ffb85f"
 CATALOGUE = Path(__file__).parent / "lin_tools_catalogue.json"
 
 #: Tools in the catalogue owned by Zhimski (the trading-intelligence
