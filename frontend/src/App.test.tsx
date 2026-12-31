@@ -24,9 +24,24 @@ vi.mock("@/api/endpoints", () => ({
   agents: { list: vi.fn() },
   notifications: { list: vi.fn(), markRead: vi.fn() },
   health: { readiness: vi.fn() },
+  market: { quote: vi.fn(), candles: vi.fn(), health: vi.fn() },
+  strategy: { catalog: vi.fn() },
+  alertRules: { set: vi.fn(), list: vi.fn(), evaluate: vi.fn() },
+  missionJobs: { list: vi.fn(), get: vi.fn(), enqueue: vi.fn(), cancel: vi.fn() },
 }));
 
-import { auth, conversations, missions, notifications, tools } from "@/api/endpoints";
+import {
+  alertRules,
+  auth,
+  conversations,
+  market,
+  missionJobs,
+  missions,
+  notifications,
+  strategy,
+  tools,
+} from "@/api/endpoints";
+import { ApiError } from "@/api/client";
 
 beforeEach(() => {
   clearSessionStorage();
@@ -49,6 +64,42 @@ function seedActiveApp() {
   vi.mocked(conversations.list).mockResolvedValue({ items: [], limit: 50, offset: 0 });
   vi.mocked(missions.list).mockResolvedValue({ items: [], limit: 5, offset: 0 });
   vi.mocked(tools.list).mockResolvedValue([]);
+  vi.mocked(market.health).mockResolvedValue({
+    tool: "market.health",
+    status: "succeeded",
+    output: {
+      provider: "binance",
+      status: "operational",
+      detail: "provider 'binance' active (REST polling; not a stream)",
+      streaming: false,
+      polling_only: true,
+    },
+  });
+  vi.mocked(market.candles).mockResolvedValue({
+    tool: "market.candles",
+    status: "succeeded",
+    output: {
+      instrument: "BTCUSDT",
+      timeframe: "1h",
+      provider: "binance",
+      candles: [],
+      freshness: { count: 0, inserted_count: 0, skipped_count: 0, latest_opened_at: null, latest_complete: null },
+    },
+  });
+  vi.mocked(market.quote).mockRejectedValue(
+    new ApiError({ status: 503, code: "tool_unconfigured", message: "not configured" }),
+  );
+  vi.mocked(alertRules.list).mockResolvedValue({
+    tool: "alerts.rules.list",
+    status: "succeeded",
+    output: { rules: [], count: 0 },
+  });
+  vi.mocked(missionJobs.list).mockResolvedValue({ items: [], limit: 20, offset: 0 });
+  vi.mocked(strategy.catalog).mockResolvedValue({
+    tool: "strategy.list",
+    status: "succeeded",
+    output: { count: 0, strategies: [], note: "" },
+  });
 }
 
 describe("App routing and auth gate", () => {
@@ -80,10 +131,10 @@ describe("App routing and auth gate", () => {
     await userEvent.keyboard("{Enter}");
     expect(await screen.findByText("Your long-term memory store", { exact: false })).toBeTruthy();
 
-    const workspaceLink = screen.getByRole("link", { name: /workspace/i });
-    workspaceLink.focus();
+    const marketLink = screen.getByRole("link", { name: /market/i });
+    marketLink.focus();
     await userEvent.keyboard("{Enter}");
-    expect(await screen.findByText("Market data")).toBeInTheDocument();
+    expect(await screen.findByText("REST polling · not a stream")).toBeInTheDocument();
 
     const settingsLink = screen.getByRole("link", { name: /settings/i });
     settingsLink.focus();
@@ -119,6 +170,11 @@ describe("App routing and auth gate", () => {
       offset: 0,
     });
     vi.mocked(conversations.list).mockResolvedValue({ items: [], limit: 50, offset: 0 });
+    vi.mocked(strategy.catalog).mockResolvedValue({
+      tool: "strategy.list",
+      status: "succeeded",
+      output: { count: 0, strategies: [], note: "" },
+    });
 
     render(<App />);
     await waitFor(() =>

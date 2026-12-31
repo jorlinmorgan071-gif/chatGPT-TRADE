@@ -6,18 +6,30 @@
 import { ApiError, apiFetch, healthFetch } from "./client";
 import type {
   AgentStatus,
+  AlertRule,
+  AlertsEvaluation,
   ApiKeyOut,
+  CandlesResult,
   Conversation,
+  DemoAccount,
+  DemoMission,
+  DemoOrder,
   ListEnvelope,
+  MarketHealth,
   Memory,
   MemoryExport,
   Message,
   MessageRole,
   Mission,
+  MissionJob,
   Notification,
+  QuoteResult,
   Readiness,
+  RiskLimits,
   SessionCreated,
   SessionOut,
+  StrategyCatalog,
+  StrategyResearchSummary,
   ToolInvocation,
   ToolStatus,
   WhoAmI,
@@ -183,4 +195,176 @@ export const notifications = {
 
 export const health = {
   readiness: () => healthFetch<Readiness>("/health/ready"),
+};
+
+// ---------------------- Mission 03: market data ------------------------ //
+
+export const market = {
+  quote: (instrument: string) =>
+    tools.invoke("market.quote", { instrument }) as Promise<
+      ToolInvocation & { output: QuoteResult }
+    >,
+  candles: (instrument: string, timeframe: string, limit = 200) =>
+    tools.invoke("market.candles", { instrument, timeframe, limit }) as Promise<
+      ToolInvocation & { output: CandlesResult }
+    >,
+  health: () =>
+    tools.invoke("market.health", {}) as Promise<
+      ToolInvocation & { output: MarketHealth }
+    >,
+};
+
+// ------------------- Mission 03: strategy research --------------------- //
+
+export const strategy = {
+  catalog: () =>
+    tools.invoke("strategy.list", {}) as Promise<
+      ToolInvocation & { output: StrategyCatalog }
+    >,
+};
+
+/** Caller-supplied instrument contract (the platform validates it). */
+export interface InstrumentSpecInput {
+  symbol: string;
+  asset_class: string;
+  base: string | null;
+  quote: string | null;
+  contract_size: string;
+  tick_size: string;
+  pip_size: string;
+  lot_step: string;
+  min_volume: string;
+  max_volume: string;
+  price_precision: number;
+  volume_precision: number;
+  account_currency: string;
+  quote_to_account_rate: string | null;
+}
+
+/** Run the real strategy_research workflow over caller-fetched candles. */
+export function runStrategyResearch(input: {
+  kind: string;
+  candles: { opened_at: string; open: number; high: number; low: number; close: number; volume: number; complete: boolean }[];
+  instrument: InstrumentSpecInput;
+  params?: Record<string, number>;
+  initial_equity?: string;
+  risk_pct?: string;
+  cross_check?: boolean;
+}): Promise<StrategyResearchMission> {
+  return missions.run(
+    "strategy_research",
+    input as unknown as Record<string, unknown>,
+  ) as unknown as Promise<StrategyResearchMission>;
+}
+
+/** A Mission whose summary is the strategy_research aggregate. */
+export type StrategyResearchMission = Omit<Mission, "summary"> & {
+  summary: StrategyResearchSummary | null;
+};
+
+// -------------------- Mission 03: paper trading ------------------------ //
+
+export const paper = {
+  createAccount: (starting_balance: number, currency: string, label: string) =>
+    tools.invoke("demo.account.create", { starting_balance, currency, label }) as Promise<
+      ToolInvocation & { output: DemoAccount }
+    >,
+  listAccounts: () =>
+    tools.invoke("demo.account.list", {}) as Promise<
+      ToolInvocation & { output: { accounts: DemoAccount[]; count: number } }
+    >,
+  listOrders: (demo_account_id?: string) =>
+    tools.invoke("demo.orders.list", demo_account_id ? { demo_account_id } : {}) as Promise<
+      ToolInvocation & { output: { orders: DemoOrder[]; [k: string]: unknown } }
+    >,
+  listPositions: (demo_account_id?: string) =>
+    tools.invoke("demo.positions.list", demo_account_id ? { demo_account_id } : {}) as Promise<
+      ToolInvocation & { output: { positions: DemoOrder[]; [k: string]: unknown } }
+    >,
+  getRiskLimits: () =>
+    tools.invoke("risk.limits.get", {}) as Promise<
+      ToolInvocation & { output: RiskLimits }
+    >,
+  setRiskLimits: (limits: Record<string, unknown>) =>
+    tools.invoke("risk.limits.set", limits) as Promise<
+      ToolInvocation & { output: RiskLimits }
+    >,
+  emergencyStop: (activate: boolean, reason: string) =>
+    tools.invoke("risk.emergency_stop", { activate, reason }) as Promise<
+      ToolInvocation & { output: Record<string, unknown> }
+    >,
+};
+
+export const demoMissions = {
+  create: (input: {
+    demo_account_id: string;
+    name: string;
+    strategy_name: string;
+    strategy_version?: string;
+    config?: Record<string, unknown>;
+  }) => tools.invoke("demo.mission.create", input) as Promise<
+    ToolInvocation & { output: DemoMission }
+  >,
+  get: (mission_id: string, include_events = true) =>
+    tools.invoke("demo.mission.get", { mission_id, include_events }) as Promise<
+      ToolInvocation & { output: DemoMission }
+    >,
+  list: (limit = 100) =>
+    tools.invoke("demo.mission.list", { limit }) as Promise<
+      ToolInvocation & { output: { missions: DemoMission[]; count: number } }
+    >,
+  pause: (mission_id: string, reason = "") =>
+    tools.invoke("demo.mission.pause", { mission_id, reason }) as Promise<
+      ToolInvocation & { output: DemoMission }
+    >,
+  resume: (mission_id: string, reason = "") =>
+    tools.invoke("demo.mission.resume", { mission_id, reason }) as Promise<
+      ToolInvocation & { output: DemoMission }
+    >,
+  cancel: (mission_id: string, reason = "") =>
+    tools.invoke("demo.mission.cancel", { mission_id, reason }) as Promise<
+      ToolInvocation & { output: DemoMission }
+    >,
+  tick: (mission_id: string) =>
+    tools.invoke("demo.mission.tick", { mission_id }) as Promise<
+      ToolInvocation & { output: DemoMission & Record<string, unknown> }
+    >,
+};
+
+// ------------------- Mission 03: price alert rules --------------------- //
+
+export const alertRules = {
+  set: (input: {
+    instrument: string;
+    kind: string;
+    threshold: number;
+    window_minutes?: number;
+    cooldown_seconds?: number;
+  }) => tools.invoke("alerts.rule.set", input) as Promise<
+    ToolInvocation & { output: AlertRule }
+  >,
+  list: () =>
+    tools.invoke("alerts.rules.list", {}) as Promise<
+      ToolInvocation & { output: { rules: AlertRule[]; count: number } }
+    >,
+  evaluate: () =>
+    tools.invoke("alerts.evaluate", {}) as Promise<
+      ToolInvocation & { output: AlertsEvaluation }
+    >,
+};
+
+// ------------------- Mission 03: async mission jobs -------------------- //
+
+export const missionJobs = {
+  enqueue: (workflow: string, input: Record<string, unknown>) =>
+    apiFetch<MissionJob>("/mission-jobs", { method: "POST", body: { workflow, input } }),
+  list: (limit = 50) =>
+    apiFetch<{ items: MissionJob[]; limit: number; offset: number }>(
+      `/mission-jobs?limit=${limit}`,
+    ),
+  get: (jobId: string) => apiFetch<MissionJob>(`/mission-jobs/${encodeURIComponent(jobId)}`),
+  cancel: (jobId: string) =>
+    apiFetch<MissionJob>(`/mission-jobs/${encodeURIComponent(jobId)}/cancel`, {
+      method: "POST",
+    }),
 };

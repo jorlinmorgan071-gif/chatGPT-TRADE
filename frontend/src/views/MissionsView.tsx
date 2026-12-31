@@ -3,7 +3,8 @@
  * GET /missions and GET /missions/{id}.
  */
 import { useCallback, useEffect, useState } from "react";
-import { missions as missionsApi } from "@/api/endpoints";
+import { missionJobs, missions as missionsApi } from "@/api/endpoints";
+import type { MissionJob } from "@/api/types";
 import type { Mission } from "@/api/types";
 import { MissionResultCard } from "@/components/MissionCard";
 import { ErrorBanner } from "@/components/ErrorBanner";
@@ -16,13 +17,18 @@ export function MissionsView() {
   const [list, setList] = useState<Mission[] | null>(null);
   const [detail, setDetail] = useState<Mission | null>(null);
   const [detailLoading, setDetailLoading] = useState(false);
+  const [jobs, setJobs] = useState<MissionJob[] | null>(null);
 
   const active = stage === "active";
 
   const load = useCallback(async () => {
     try {
-      const result = await missionsApi.list(100);
+      const [result, jobResult] = await Promise.all([
+        missionsApi.list(100),
+        missionJobs.list(20).catch(() => null),
+      ]);
       setList(result.items);
+      if (jobResult) setJobs(jobResult.items);
       clear();
     } catch (err) {
       capture(err);
@@ -60,12 +66,58 @@ export function MissionsView() {
         </div>
       ) : null}
 
+      <section className="panel panel-pad" style={{ marginBottom: "var(--space-5)" }} aria-label="Async mission jobs">
+        <h3>Async jobs</h3>
+        <p className="faint" style={{ marginBottom: "var(--space-3)" }}>
+          Long missions can be enqueued non-blocking and executed by a worker
+          process (poll these resources; the API serves them — execution needs
+          the worker running).
+        </p>
+        {jobs === null ? (
+          <Loading>Loading jobs…</Loading>
+        ) : jobs.length === 0 ? (
+          <p className="faint">No async jobs enqueued.</p>
+        ) : (
+          <div style={{ overflowX: "auto" }} className="jobs-table">
+            <table className="table">
+              <thead>
+                <tr>
+                  <th>Job</th>
+                  <th>Workflow</th>
+                  <th>Status</th>
+                  <th>Attempts</th>
+                  <th>Enqueued</th>
+                </tr>
+              </thead>
+              <tbody>
+                {jobs.map((j) => (
+                  <tr key={j.job_id}>
+                    <td className="mono">{j.job_id}</td>
+                    <td className="mono">{j.workflow}</td>
+                    <td>
+                      <StatusChip status={j.status} />
+                      {j.failure ? (
+                        <div className="faint" style={{ maxWidth: "32ch" }}>
+                          {String(j.failure.message ?? "failed")}
+                        </div>
+                      ) : null}
+                    </td>
+                    <td className="tnum">{j.attempts}/{j.max_attempts}</td>
+                    <td>{formatTime(j.created_at)}</td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        )}
+      </section>
+
       {list === null ? (
         <Loading>Loading missions…</Loading>
       ) : list.length === 0 ? (
         <EmptyState
           title="No missions yet"
-          hint="Run one from the Conversation view in Research mode."
+          hint="Run one from the Conversation view (Math or Strategy mode) or the Research view."
         />
       ) : (
         <div className="panel" style={{ overflowX: "auto" }}>

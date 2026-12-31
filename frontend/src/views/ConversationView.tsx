@@ -13,11 +13,20 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { conversations, missions } from "@/api/endpoints";
 import type { Conversation, Mission, Message } from "@/api/types";
 import { MissionResultCard } from "@/components/MissionCard";
+import { ResearchResultCard } from "@/components/ResearchResultCard";
+import {
+  market,
+  runStrategyResearch,
+  strategy as strategyApi,
+  type StrategyResearchMission,
+} from "@/api/endpoints";
+import { TIMEFRAMES, type StrategyDescriptor } from "@/api/types";
 import { ErrorBanner } from "@/components/ErrorBanner";
 import { EmptyState, Loading, Modal, formatTime, relativeTime } from "@/components/ui";
+import { ApiError } from "@/api/client";
 import { useApiError, useSession } from "@/state/session";
 
-type ComposerMode = "note" | "research";
+type ComposerMode = "note" | "research" | "strategy";
 
 const MATH_WORDS = new Set([
   "sqrt", "ln", "log", "exp", "min", "max", "pow", "abs", "pi", "tau", "e",
@@ -56,6 +65,15 @@ function parseMissionMessage(m: Message): Mission | null {
   }
 }
 
+function parseStrategyMissionMessage(m: Message): StrategyResearchMission | null {
+  if (m.role !== "tool" || m.metadata?.kind !== "strategy_mission") return null;
+  try {
+    return JSON.parse(m.content) as StrategyResearchMission;
+  } catch {
+    return null;
+  }
+}
+
 export function ConversationView() {
   const { stage } = useSession();
   const { error, capture, clear } = useApiError();
@@ -72,6 +90,12 @@ export function ConversationView() {
   const [missionRunning, setMissionRunning] = useState(false);
   // Auto-detected expressions sync with the draft until the user edits them.
   const [expressionsDirty, setExpressionsDirty] = useState(false);
+  // Strategy mode: catalog + compact form + running state.
+  const [catalog, setCatalog] = useState<StrategyDescriptor[] | null>(null);
+  const [stratKind, setStratKind] = useState("");
+  const [stratSymbol, setStratSymbol] = useState("BTCUSDT");
+  const [stratTimeframe, setStratTimeframe] = useState("1h");
+  const [strategyRunning, setStrategyRunning] = useState(false);
   const threadRef = useRef<HTMLDivElement>(null);
 
   const active = stage === "active";
@@ -95,6 +119,20 @@ export function ConversationView() {
       setSelectedId((current) => current ?? items[0]?.id ?? null);
     });
   }, [active, loadConversations]);
+
+  // Strategy catalog for the strategy composer mode (real strategy.list).
+  useEffect(() => {
+    if (!active || catalog !== null) return;
+    strategyApi
+      .catalog()
+      .then((result) => {
+        setCatalog(result.output.strategies);
+        setStratKind((k) => k || result.output.strategies[0]?.kind || "");
+      })
+      .catch(() => {
+        // Surfaced when the user actually tries to run a strategy mission.
+      });
+  }, [active, catalog]);
 
   useEffect(() => {
     if (!selectedId) {
@@ -214,6 +252,75 @@ export function ConversationView() {
     }
   }
 
+  /** Strategy mode: fetch real candles, run the real strategy_research
+   *  workflow, persist both question and result into the thread. */
+  async function sendStrategy() {
+    if (!selectedId || !draft.trim() || sending || strategyRunning) return;
+    if (!stratKind) return;
+    const question = draft.trim();
+    setSending(true);
+    setStrategyRunning(true);
+    clear();
+    try {
+      const stored = await conversations.addMessage(selectedId, "user", question);
+      setMessages((current) => [...(current ?? []), stored]);
+      setDraft("");
+
+      const candleResult = await market.candles(stratSymbol.trim(), stratTimeframe, 120);
+      const completed = candleResult.output.candles.filter((c) => c.complete);
+      if (completed.length < 2) {
+        throw new ApiError({
+          status: 422,
+          code: "validation_failed",
+          message: "The provider returned fewer than 2 completed candles.",
+        });
+      }
+      const mission = await runStrategyResearch({
+        kind: stratKind,
+        candles: completed.slice(-400).map((c) => ({
+          opened_at: c.opened_at,
+          open: c.open,
+          high: c.high,
+          low: c.low,
+          close: c.close,
+          volume: c.volume,
+          complete: c.complete,
+        })),
+        instrument: {
+          symbol: stratSymbol.trim(),
+          asset_class: "crypto",
+          base: null,
+          quote: null,
+          contract_size: "1",
+          tick_size: "0.01",
+          pip_size: "0.01",
+          lot_step: "0.00001",
+          min_volume: "0.00001",
+          max_volume: "1000",
+          price_precision: 2,
+          volume_precision: 5,
+          account_currency: "USDT",
+          quote_to_account_rate: null,
+        },
+        cross_check: true,
+      });
+      const persisted = await conversations.addMessage(
+        selectedId,
+        "tool",
+        JSON.stringify(mission),
+        { kind: "strategy_mission", mission_id: mission.mission_id },
+      );
+      setMessages((current) => [...(current ?? []), persisted]);
+    } catch (err) {
+      // The question may already be stored while the fetch/mission failed —
+      // both states are real; the error is surfaced, nothing retried silently.
+      capture(err);
+    } finally {
+      setStrategyRunning(false);
+      setSending(false);
+    }
+  }
+
   const canSendResearch =
     mode === "research" &&
     draft.trim().length > 0 &&
@@ -309,6 +416,16 @@ export function ConversationView() {
                         </div>
                       );
                     }
+                    const strategyMission = parseStrategyMissionMessage(m);
+                    if (strategyMission) {
+                      return (
+                        <div className="msg" key={m.id}>
+                          <div style={{ width: "100%" }}>
+                            <ResearchResultCard mission={strategyMission} />
+                          </div>
+                        </div>
+                      );
+                    }
                     return (
                       <div className={`msg ${m.role === "user" ? "user" : ""}`} key={m.id}>
                         <div>
@@ -333,6 +450,17 @@ export function ConversationView() {
                     </div>
                   </div>
                 ) : null}
+                {strategyRunning ? (
+                  <div className="msg">
+                    <div>
+                      <div className="msg-role">strategy research workflow</div>
+                      <div className="msg-body" style={{ display: "flex", gap: "var(--space-3)", alignItems: "center" }}>
+                        <span className="spinner" aria-hidden="true" />
+                        Fetching candles and running strategy_research on the platform…
+                      </div>
+                    </div>
+                  </div>
+                ) : null}
               </div>
 
               <div className="composer">
@@ -349,9 +477,67 @@ export function ConversationView() {
                     aria-pressed={mode === "research"}
                     onClick={() => setMode("research")}
                   >
-                    Research
+                    Math
+                  </button>
+                  <button
+                    className="mode-toggle"
+                    aria-pressed={mode === "strategy"}
+                    onClick={() => setMode("strategy")}
+                  >
+                    Strategy
                   </button>
                 </div>
+
+                {mode === "strategy" ? (
+                  <div className="expr-preview">
+                    <div className="section-title">Will run on the platform</div>
+                    <div className="market-controls" style={{ marginBottom: 0 }}>
+                      <div className="field" style={{ minWidth: 200 }}>
+                        <label className="label" htmlFor="strat-kind">Strategy</label>
+                        <select
+                          id="strat-kind"
+                          className="select"
+                          value={stratKind}
+                          onChange={(e) => setStratKind(e.target.value)}
+                        >
+                          {(catalog ?? []).map((c) => (
+                            <option key={c.kind} value={c.kind}>
+                              {c.name} ({c.kind})
+                            </option>
+                          ))}
+                        </select>
+                      </div>
+                      <div className="field">
+                        <label className="label" htmlFor="strat-symbol">Instrument</label>
+                        <input
+                          id="strat-symbol"
+                          className="input mono"
+                          value={stratSymbol}
+                          maxLength={32}
+                          onChange={(e) => setStratSymbol(e.target.value.toUpperCase())}
+                        />
+                      </div>
+                      <div className="field">
+                        <label className="label" htmlFor="strat-tf">Timeframe</label>
+                        <select
+                          id="strat-tf"
+                          className="select"
+                          value={stratTimeframe}
+                          onChange={(e) => setStratTimeframe(e.target.value)}
+                        >
+                          {TIMEFRAMES.map((tf) => (
+                            <option key={tf} value={tf}>{tf}</option>
+                          ))}
+                        </select>
+                      </div>
+                    </div>
+                    <p className="composer-note" style={{ marginTop: "var(--space-2)" }}>
+                      Fetches real candles via the platform provider, then runs the
+                      deterministic strategy_research mission (signal + backtest,
+                      cross-checked). Analysis only — never an order.
+                    </p>
+                  </div>
+                ) : null}
 
                 {mode === "research" ? (
                   <div className="expr-preview">
@@ -392,13 +578,16 @@ export function ConversationView() {
                     placeholder={
                       mode === "note"
                         ? "Write a note to your future self…"
-                        : "Ask a research question. Arithmetic lines are detected as expressions — edit them above before running."
+                        : mode === "strategy"
+                          ? "Ask a research question — it is saved with the strategy result."
+                          : "Ask a research question. Arithmetic lines are detected as expressions — edit them above before running."
                     }
                     onChange={(e) => setDraft(e.target.value)}
                     onKeyDown={(e) => {
                       if (e.key === "Enter" && (e.metaKey || e.ctrlKey)) {
                         e.preventDefault();
                         if (mode === "note") void sendNote();
+                        else if (mode === "strategy") void sendStrategy();
                         else void sendResearch();
                       }
                     }}
@@ -407,8 +596,19 @@ export function ConversationView() {
                   />
                   <button
                     className="btn btn-primary"
-                    disabled={sending || !draft.trim() || (mode === "research" && !canSendResearch)}
-                    onClick={() => (mode === "note" ? void sendNote() : void sendResearch())}
+                    disabled={
+                      sending ||
+                      !draft.trim() ||
+                      (mode === "research" && !canSendResearch) ||
+                      (mode === "strategy" && !stratKind)
+                    }
+                    onClick={() =>
+                      mode === "note"
+                        ? void sendNote()
+                        : mode === "strategy"
+                          ? void sendStrategy()
+                          : void sendResearch()
+                    }
                   >
                     {sending ? <span className="spinner" aria-hidden="true" /> : null}
                     {mode === "note" ? "Save note" : "Run research"}
@@ -417,7 +617,9 @@ export function ConversationView() {
                 <p className="composer-note">
                   {mode === "note"
                     ? "Conversational AI replies are not connected yet — notes are saved to your history via the platform API."
-                    : "Runs the real research_question workflow: deterministic math (cross-checked) and memory recall. Results are saved to this thread."}
+                    : mode === "strategy"
+                      ? "Runs the real strategy_research workflow on fetched candles: deterministic signal + backtest. Results are saved to this thread."
+                      : "Runs the real research_question workflow: deterministic math (cross-checked) and memory recall. Results are saved to this thread."}
                   {" "}⌘/Ctrl+Enter to send.
                 </p>
               </div>

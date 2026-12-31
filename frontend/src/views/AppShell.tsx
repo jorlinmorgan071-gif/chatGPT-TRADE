@@ -9,10 +9,12 @@ import { useUnreadNotifications } from "@/state/notifications";
 
 const NAV = [
   { to: "/", label: "Conversation", icon: "◇", end: true },
-  { to: "/workspace", label: "Workspace", icon: "▤", end: false },
+  { to: "/market", label: "Market", icon: "▤", end: false },
+  { to: "/research", label: "Research", icon: "◈", end: false },
+  { to: "/paper", label: "Paper", icon: "◍", end: false },
   { to: "/missions", label: "Missions", icon: "◎", end: false },
   { to: "/memory", label: "Memory", icon: "❑", end: false },
-  { to: "/notifications", label: "Alerts", icon: "◔", end: false },
+  { to: "/notifications", label: "Notifications", icon: "◔", end: false },
   { to: "/system", label: "System", icon: "⚙", end: false },
   { to: "/settings", label: "Settings", icon: "☰", end: false },
 ];

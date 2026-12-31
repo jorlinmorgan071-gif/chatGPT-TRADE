@@ -2,12 +2,14 @@ import { BrowserRouter, Navigate, Route, Routes } from "react-router-dom";
 import { AppShell } from "@/views/AppShell";
 import { ConversationView } from "@/views/ConversationView";
 import { LoginView } from "@/views/LoginView";
+import { MarketView } from "@/views/MarketView";
 import { MemoryView } from "@/views/MemoryView";
 import { MissionsView } from "@/views/MissionsView";
 import { NotificationsView } from "@/views/NotificationsView";
+import { PaperView } from "@/views/PaperView";
+import { ResearchView } from "@/views/ResearchView";
 import { SettingsView } from "@/views/SettingsView";
 import { SystemView } from "@/views/SystemView";
-import { WorkspaceView } from "@/views/WorkspaceView";
 import { SessionProvider, useSession } from "@/state/session";
 
 function AuthenticatedApp() {
@@ -34,7 +36,9 @@ function AuthenticatedApp() {
     <AppShell>
       <Routes>
         <Route path="/" element={<ConversationView />} />
-        <Route path="/workspace" element={<WorkspaceView />} />
+        <Route path="/market" element={<MarketView />} />
+        <Route path="/research" element={<ResearchView />} />
+        <Route path="/paper" element={<PaperView />} />
         <Route path="/missions" element={<MissionsView />} />
         <Route path="/memory" element={<MemoryView />} />
         <Route path="/notifications" element={<NotificationsView />} />

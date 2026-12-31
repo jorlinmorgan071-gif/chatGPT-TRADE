@@ -39,9 +39,22 @@ vi.mock("@/api/endpoints", () => ({
   agents: { list: vi.fn() },
   notifications: { list: vi.fn(), markRead: vi.fn() },
   health: { readiness: vi.fn() },
+  market: { quote: vi.fn(), candles: vi.fn(), health: vi.fn() },
+  strategy: { catalog: vi.fn() },
+  runStrategyResearch: vi.fn(),
+  alertRules: { set: vi.fn(), list: vi.fn(), evaluate: vi.fn() },
+  missionJobs: { list: vi.fn(), get: vi.fn(), enqueue: vi.fn(), cancel: vi.fn() },
 }));
 
-import { auth as authMod, conversations, missions, notifications } from "@/api/endpoints";
+import {
+  auth as authMod,
+  conversations,
+  market,
+  missions,
+  notifications,
+  runStrategyResearch,
+  strategy as strategyApi,
+} from "@/api/endpoints";
 import { ApiError } from "@/api/client";
 
 const authWhoami = authMod.whoami;
@@ -61,6 +74,86 @@ beforeEach(() => {
   });
   vi.mocked(conversations.listMessages).mockResolvedValue({ items: [], limit: 200, offset: 0 });
   vi.mocked(notifications.list).mockResolvedValue({ items: [], limit: 50, offset: 0 });
+  vi.mocked(strategyApi.catalog).mockResolvedValue({
+    tool: "strategy.list",
+    status: "succeeded",
+    output: {
+      count: 1,
+      strategies: [
+        {
+          kind: "trend_following",
+          name: "Trend Following",
+          version: "1.2.0",
+          description: "Follows confirmed trends",
+          regime_fit: ["trending"],
+          data_requirements: ["20+ candles"],
+          parameters: {},
+        },
+      ],
+      note: "",
+    },
+  });
+});
+
+const strategyMissionFixture = () => ({
+  mission_id: "msn_strat",
+  workflow: "strategy_research",
+  status: "succeeded",
+  trace_id: "trc_s1",
+  input: null,
+  summary: {
+    kind: "trend_following",
+    signal: {
+      action: "WAIT",
+      strategy_kind: "trend_following",
+      strategy_version: "1.2.0",
+      regime_assessment: "insufficient structure",
+      entry: null,
+      stop: null,
+      target: null,
+      parameters: {},
+      window: {
+        closed_candles: 9,
+        first_opened_at: "2026-01-01T00:00:00Z",
+        last_opened_at: "2026-01-01T09:00:00Z",
+        incomplete_last_excluded: true,
+      },
+      evidence: {
+        observed_facts: ["10 candles loaded"],
+        calculations: [],
+        interpretations: [],
+        hypotheses: [],
+        missing_inputs: ["more candles needed"],
+        conflicting_evidence: [],
+        evidence_strength: "weak",
+        evidence_strength_reason: "data requirements not met",
+        probability: null,
+        probability_note:
+          "no calibrated probability is available: evidence strength is qualitative only",
+      },
+      limitations: ["candles are caller-supplied"],
+      invalidation: "",
+      notes: [],
+      deterministic: true,
+    },
+    deterministic_consistency: true,
+    backtest: {
+      trade_count: 0,
+      rejected_orders: 0,
+      final_equity: 10000,
+      initial_equity: 10000,
+      metrics: {},
+      benchmark_buy_hold_pct: 0,
+      catalog_version: "1.2.0",
+    },
+    task_failures: [],
+    limitations: ["candles are caller-supplied"],
+    completed_at: "2026-01-05T01:00:00Z",
+  },
+  error_count: 0,
+  created_at: "2026-01-05T01:00:00Z",
+  finished_at: "2026-01-05T01:00:01Z",
+  tasks: [],
 });
 
 afterEach(() => {
@@ -156,7 +249,7 @@ describe("ConversationView", () => {
     renderWithProviders(<ConversationView />);
     await waitFor(() => expect(screen.getAllByText("EURUSD research").length).toBeGreaterThan(0));
 
-    await userEvent.click(screen.getByText("Research"));
+    await userEvent.click(screen.getByText("Math"));
     const composer = screen.getByLabelText("Message");
     await userEvent.type(composer, "What is my position size?\n100000 * 0.01");
 
@@ -199,7 +292,7 @@ describe("ConversationView", () => {
     renderWithProviders(<ConversationView />);
     await waitFor(() => expect(screen.getAllByText("EURUSD research").length).toBeGreaterThan(0));
 
-    await userEvent.click(screen.getByText("Research"));
+    await userEvent.click(screen.getByText("Math"));
     await userEvent.type(screen.getByLabelText("Message"), "sqrt(2)**2");
     await waitFor(() =>
       expect(screen.getByLabelText(/Expressions \(one per line/)).toHaveValue("sqrt(2)**2"),
@@ -232,6 +325,116 @@ describe("ConversationView", () => {
     vi.mocked(conversations.list).mockResolvedValue({ items: [convoA], limit: 50, offset: 0 });
     await userEvent.click(screen.getByText("Retry"));
     await waitFor(() => expect(screen.getAllByText("EURUSD research").length).toBeGreaterThan(0));
+  });
+});
+
+describe("ConversationView strategy mode", () => {
+  it("runs a strategy mission end-to-end and persists the result into the thread", async () => {
+    const mission = strategyMissionFixture();
+    vi.mocked(market.candles).mockResolvedValue({
+      tool: "market.candles",
+      status: "succeeded",
+      output: {
+        instrument: "BTCUSDT",
+        timeframe: "1h",
+        provider: "binance",
+        candles: Array.from({ length: 10 }, (_, i) => ({
+          opened_at: new Date(Date.UTC(2026, 0, 1, i)).toISOString(),
+          open: 100 + i,
+          high: 101 + i,
+          low: 99 + i,
+          close: 100.5 + i,
+          volume: 10,
+          complete: i < 9,
+        })),
+        freshness: { count: 10, inserted_count: 10, skipped_count: 0, latest_opened_at: "x", latest_complete: false },
+      },
+    });
+    vi.mocked(runStrategyResearch).mockResolvedValue(mission as never);
+    const calls: unknown[][] = [];
+    vi.mocked(conversations.addMessage).mockImplementation(
+      async (
+        id: string,
+        role: "user" | "assistant" | "system" | "tool",
+        content: string,
+        metadata?: Record<string, unknown>,
+      ) => {
+        calls.push([id, role, content, metadata]);
+        return messageFixture(`msg_${calls.length}`, id, role, content, metadata ?? null) as never;
+      },
+    );
+
+    renderWithProviders(<ConversationView />);
+    await waitFor(() => expect(screen.getAllByText("EURUSD research").length).toBeGreaterThan(0));
+
+    await userEvent.click(screen.getByRole("button", { name: "Strategy" }));
+    await userEvent.type(screen.getByLabelText("Message"), "Should I be long BTC?");
+    await userEvent.click(screen.getByRole("button", { name: "Run research" }));
+
+    await waitFor(() => expect(runStrategyResearch).toHaveBeenCalled());
+    const input = vi.mocked(runStrategyResearch).mock.calls[0][0];
+    expect(input.kind).toBe("trend_following");
+    expect(input.candles.length).toBe(9); // forming candle excluded
+    expect(input.cross_check).toBe(true);
+
+    // Question + tool result both persisted; result carries strategy metadata.
+    await waitFor(() => expect(calls.length).toBe(2));
+    expect(calls[0][1]).toBe("user");
+    expect(calls[1][1]).toBe("tool");
+    expect(calls[1][3]).toMatchObject({ kind: "strategy_mission", mission_id: "msn_strat" });
+
+    // The rendered evidence card shows the real WAIT decision.
+    await waitFor(() => expect(screen.getByText("WAIT")).toBeInTheDocument());
+    expect(screen.getByText(/no calibrated probability is available/i)).toBeInTheDocument();
+    expect(screen.getByText(/data requirements not met/)).toBeInTheDocument();
+  });
+
+  it("surfaces provider failures without fabricating an analysis", async () => {
+    vi.mocked(market.candles).mockRejectedValue(
+      new ApiError({
+        status: 503,
+        code: "tool_unconfigured",
+        message: "market data provider not configured",
+        traceId: "req_sm",
+      }),
+    );
+    vi.mocked(conversations.addMessage).mockResolvedValue(
+      messageFixture("msg_q", "cnv_a", "user", "BTC view?") as never,
+    );
+    renderWithProviders(<ConversationView />);
+    await waitFor(() => expect(screen.getAllByText("EURUSD research").length).toBeGreaterThan(0));
+
+    await userEvent.click(screen.getByRole("button", { name: "Strategy" }));
+    await userEvent.type(screen.getByLabelText("Message"), "BTC view?");
+    await userEvent.click(screen.getByRole("button", { name: "Run research" }));
+
+    await waitFor(() => expect(screen.getByRole("alert")).toBeInTheDocument());
+    expect(screen.getByText(/not connected on the server yet/)).toBeInTheDocument();
+    expect(screen.getByText(/trace req_sm/)).toBeInTheDocument();
+    // The question itself was stored; no mission ran.
+    expect(runStrategyResearch).not.toHaveBeenCalled();
+  });
+
+  it("restores persisted strategy missions from history as evidence cards", async () => {
+    const mission = strategyMissionFixture();
+    vi.mocked(conversations.listMessages).mockResolvedValue({
+      items: [
+        messageFixture("msg_1", "cnv_a", "user", "Should I be long BTC?"),
+        messageFixture(
+          "msg_2",
+          "cnv_a",
+          "tool",
+          JSON.stringify(mission),
+          { kind: "strategy_mission", mission_id: mission.mission_id },
+        ),
+      ],
+      limit: 200,
+      offset: 0,
+    });
+    renderWithProviders(<ConversationView />);
+    await waitFor(() => expect(screen.getByText("Should I be long BTC?")).toBeInTheDocument());
+    expect(screen.getByText("WAIT")).toBeInTheDocument();
+    expect(screen.getByText("strategy_research")).toBeInTheDocument();
   });
 });
 
