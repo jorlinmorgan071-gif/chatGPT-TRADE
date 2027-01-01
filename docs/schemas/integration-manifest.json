@@ -2,7 +2,7 @@
   "component": {
     "api_version": "0.1.0",
     "branch": "agent/lin-platform",
-    "commit": "075fd59951a245a4dd9770aee665dd6b1b2a24fa",
+    "commit": "9cb2e8543f6e8b62066c8102c5670169fdcb0f12",
     "migration_heads": [
       "a7c94e2bd301"
     ],
@@ -28,29 +28,29 @@
       "expected_compatible_contract": "consumer reads observed_facts; per-producer second field as documented in docs/contract-catalogue.md",
       "id": "F1-evidence-field-naming",
       "owner": "agent/morgaen-experience",
-      "recheck": "re-verified 2027-01-01 at a4e8911: ai.ts evidence interface still uses 'observed' - unchanged; blocker register entry B8",
       "resolution": "MORG\u00c6N renames observed -> observed_facts in ai.ts (frontend-only change; no producer change needed). Lin does NOT add speculative aliases: both producers are consistent on observed_facts and the mismatch is a consumer typo.",
+      "resolution_evidence": "MORG\u00c6N commit 810e616 (ancestor of remote tip 5490df5, verified 2027-01-01): ai.ts SpecialistTurn.evidence renamed observed -> observed_facts and calculations -> deterministic_calculations on THIS contract, matching the canonical rule; Zhimski's 'calculations' consumers deliberately NOT aliased (correct); no speculative aliases added by any producer.",
       "severity": "contract-mismatch",
-      "status": "open-request-to-owner"
+      "status": "resolved-by-peer"
     }
   ],
   "generated_by": "scripts/export_manifest.py",
   "manifest_version": "1.0",
-  "peer_verification_note": "All three peer SHAs re-verified read-only on 2027-01-01 at the new tips; every recorded contract fact re-inspected at those SHAs (research.chart/documents.research/dataset tools + consent default; SSE v1.2 machine schema_version 2 + lowercase connected; MORG\u00c6N AI consumption incl. five-state mirror, additive).",
+  "peer_verification_note": "All three peer SHAs re-verified read-only on 2027-01-01 (Mission 09 freeze): Zhimski 94da667 (research/dataset/consent facts hold, vision_consent default False), Eurelia 42c011c (SSE machine schema_version 2 + lowercase connected; B7 independently fixed - sync threadpool routes at f42bff5), MORG\u00c6N 5490df5 (AI consumption holds; B8 FIXED at 810e616 with canonical observed_facts/deterministic_calculations; R3 fixed - strategy_name now required).",
   "peers": {
     "agent/eurelia-market": {
       "role": "market infrastructure: SSE stream, providers, PaperBroker, runner",
-      "sha": "48607a082462915558fcd0e808ff70274d14f205",
+      "sha": "42c011c5eb4856ca16923e80a2e3b7c3c25906c7",
       "verified_read_only": true
     },
     "agent/morgaen-experience": {
       "role": "frontend workstation + e2e",
-      "sha": "a4e89113713d2b6553fd9b453fa075ceda41ccc5",
+      "sha": "5490df5acd37fab2d3db97ed106c1f07ba9dc284",
       "verified_read_only": true
     },
     "agent/zhimski-intelligence": {
       "role": "intelligence: chart/documents/dataset/research tools, quant engines",
-      "sha": "e9d5d86931beeb974cf54b59be8e5f91b83ff7ee",
+      "sha": "94da6675a53eea9fe6307b36bfe9b42b9e2c8262",
       "verified_read_only": true
     }
   },

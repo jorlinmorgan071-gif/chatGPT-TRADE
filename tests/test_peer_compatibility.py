@@ -211,13 +211,16 @@ class TestFindingF1:
         )
 
     def test_finding_names_the_outlier_not_the_producers(self, manifest):
+        """Historical record: the finding preserved the accurate defect
+        description and is now RESOLVED-BY-PEER with evidence."""
         finding = next(
             f for f in manifest["findings"]
             if f["id"] == "F1-evidence-field-naming"
         )
         assert finding["owner"] == "agent/morgaen-experience"
         assert "'observed' key matches NEITHER producer" in finding["description"]
-        assert finding["status"] == "open-request-to-owner"
+        assert finding["status"] == "resolved-by-peer"
+        assert "810e616" in finding["resolution_evidence"]
 
 
 # --------------------------------------------------------------------------- #
@@ -278,5 +281,12 @@ class TestPeerSourceVerification:
         assert source
         for route in ("/ai/models", "/ai/turns", "agent-turn"):
             assert route in source
-        # and the F1 outlier key is still what the finding says
-        assert "observed?: string[]" in source
+        # B8 RESOLVED BY PEER (verified at his recorded SHA): the
+        # consumer now uses the CANONICAL producer keys.
+        assert "observed_facts?: string[]" in source, (
+            "the consumer must use the canonical observed_facts key"
+        )
+        assert "deterministic_calculations?: string[]" in source
+        assert "observed?: string[]" not in source, (
+            "the old outlier key must not return"
+        )

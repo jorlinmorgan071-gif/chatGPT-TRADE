@@ -1,0 +1,232 @@
+# Integration Branch Proposal — `integration/mission-09`
+
+**Status: PROPOSAL — AWAITING EXPLICIT OWNER APPROVAL.**
+No branch has been created. No merge, cherry-pick, rebase, push of any
+new branch, main change or destructive Git operation has been
+performed. Per the Mission 09 directive, none may occur until the
+repository owner explicitly approves **this exact branch name and this
+exact operation sequence in writing**.
+
+**Proposed integration captain:** Lin (`agent/lin-platform`).
+**Prepared:** 2027-01-01, from `agent/lin-platform@9cb2e85…`
+(read-only analysis only).
+
+---
+
+## 1. Frozen input tips (all remote-verified 2027-01-01 via `git ls-remote`)
+
+| Branch | Full SHA (frozen tip) | Verified | Clean-tree statement |
+|---|---|---|---|
+| `main` | `667a7a53966e8aae8847cb0856a1cefedeec502e` | remote = the only reference; untouched by any agent | n/a (frozen base, never an input) |
+| `agent/lin-platform` | `9cb2e8543f6e8b62066c8102c5670169fdcb0f12` | local = remote, `git status` clean | YES (verified locally by Lin) |
+| `agent/zhimski-intelligence` | `94da6675a53eea9fe6307b36bfe9b42b9e2c8262` | remote tip; his report omitted an unambiguous final SHA — **resolved from remote** per the directive; tip commit is his M08 report (docs) | REQUESTED — Zhimski to confirm freeze + clean state |
+| `agent/eurelia-market` | `42c011c5eb4856ca16923e80a2e3b7c3c25906c7` | **matches the Mission 09 directive anchor exactly** | REQUESTED — Eurelia to confirm freeze + clean state |
+| `agent/morgaen-experience` | `5490df5acd37fab2d3db97ed106c1f07ba9dc284` | remote tip; his reported content commit `cc91301105af24f3e9aa8d0c34b8e64e1dd07d55` verified as an ANCESTOR (two docs-only commits on top) | REQUESTED — MORGÆN to confirm freeze + clean state |
+
+**Freeze requests:** each agent is asked (via this proposal, relayed by
+the lead) to freeze feature commits and reply with their final SHA +
+clean-state confirmation. **Invalidation rule:** if ANY of the four
+tips changes after this freeze, this candidate plan is INVALID —
+re-verify with the §7 freeze-check command and regenerate this
+proposal before any approval is acted on.
+
+**Blocker status at the frozen tips** (register:
+`docs/schemas/blocker-register.json`): B7 fixed on BOTH backend
+branches (Lin M04 fix; Eurelia `f42bff5` sync-route fix, verified from
+source) · **B8 CLOSED BY PEER** (MORGÆN `810e616`: canonical
+`observed_facts`/`deterministic_calculations`, pinned by
+`tests/test_peer_compatibility.py` at his recorded SHA) · **R3 CLOSED
+BY PEER** (`strategy_name` now required in his types) · R2
+proven-not-a-blocker · R1 design-only (no migration exists).
+**Remaining open blocker: B0 — the unified candidate itself, which is
+exactly what this proposal requests approval to build.**
+
+## 2. Proposed branch and ancestry
+
+```
+main 667a7a5 ────────────────────────────────────────── (NEVER touched)
+                                                       
+agent/lin-platform 9cb2e85 ──┐
+                             ├──► integration/mission-09   (NEW branch, ONLY after approval)
+agent/zhimski-intel 94da667 ─┤        created FROM 9cb2e85, then peers merged IN ORDER
+agent/eurelia-market 42c011c ┤        (see §4); final tip = ONE full candidate SHA
+agent/morgaen-exp 5490df5 ───┘
+```
+
+- **Base:** `agent/lin-platform@9cb2e85` (the platform spine and the
+  merge-base of all three peers — verified: merge-base of every peer
+  with Lin is `0f9b89c`).
+- **Name:** `integration/mission-09` (exactly as the directive names it).
+- **One candidate = one full SHA + one database** (the B0 rule): after
+  assembly the branch tip is THE candidate SHA; every acceptance gate
+  runs against that SHA with its own throwaway database.
+
+## 3. Protection from accidental main changes (how the branch is pushed)
+
+```bash
+# ONLY after the owner's written approval of THIS proposal:
+git checkout -b integration/mission-09 9cb2e8543f6e8b62066c8102c5670169fdcb0f12
+git push -u origin integration/mission-09
+```
+
+Protections (all structural, none requiring GitHub settings I cannot
+set from here):
+
+1. **`main` is never a merge destination in any command below** — the
+   sequence contains no `git checkout main`, no `git push origin main`,
+   no `git merge` while on main. The commands are copy-paste-auditable
+   for this.
+2. The candidate branch is pushed under its own ref
+   (`refs/heads/integration/mission-09`); `git ls-remote origin main`
+   before AND after the whole sequence must return
+   `667a7a53966e8aae8847cb0856a1cefedeec502e` (recorded as a
+   pre/post check in §7).
+3. **No force-push, no rebase, no history rewrite, no deletion** —
+   every step is additive (`git merge --no-ff` from the peer tips).
+4. Recommended (owner action, optional): protect `main` on GitHub
+   (require PR + review) and protect
+   `integration/mission-09` against force-pushes. This is a GitHub
+   settings action only the owner can perform; the command sequence
+   above is safe without it, since it never touches those refs'
+   histories destructively.
+
+## 4. Exact assembly sequence (only after approval; SHAs are the frozen tips)
+
+Each step: record source+destination SHAs → merge → inspect EVERY
+conflict (resolve with evidence, both intents preserved) → run the
+listed gates. **"Git reports no conflicts" alone is NOT acceptance.**
+
+### Step 0 — pre-flight (read-only)
+
+```bash
+git fetch origin
+git ls-remote origin | grep -v refs/pull      # MUST match §1 exactly, else INVALIDATE
+python scripts/doctor.py                       # exit 0 required
+python scripts/migration_map.py                # heads (3): 55a0b68f279a, a7c94e2bd301, be943b9f6cd8;
+                                               # content conflicts: 0; ddl conflicts: 0
+git ls-remote origin main                      # record: 667a7a53966e8aae8847cb0856a1cefedeec502e (pre-check)
+```
+
+### Step 1 — create the branch from the verified base
+
+```bash
+git checkout -b integration/mission-09 9cb2e8543f6e8b62066c8102c5670169fdcb0f12
+```
+
+Gates: `ruff check src tests alembic scripts && mypy && python -m pytest tests/ -q`
+(the base must be green before anything is added).
+
+### Step 2 — merge Zhimski (research/quant)
+
+```bash
+git merge --no-ff 94da6675a53eea9fe6307b36bfe9b42b9e2c8262 -m "merge: Zhimski research/quant (frozen tip 94da667)"
+```
+
+Expected conflict surface (from the M06 map, union-resolvable):
+`db/models.py`, `pyproject.toml`, docs. **Post-merge gates:**
+`alembic heads` (still 2 heads — Zhimski's `55a0b68f279a` now in-tree
+alongside mine), `ruff && mypy && pytest tests/ -q`, contract drift
+tests (`pytest tests/test_integration_contracts.py
+tests/test_peer_compatibility.py -q`), `python
+scripts/export_contracts.py` + commit refreshed artifacts if the tool
+count changed.
+
+### Step 3 — merge Eurelia (market/paper/SSE)
+
+```bash
+git merge --no-ff 42c011c5eb4856ca16923e80a2e3b7c3c25906c7 -m "merge: Eurelia market/paper (frozen tip 42c011c)"
+```
+
+Expected conflict surface: `app.py`, `api/routes/__init__.py`,
+`tools/builtin/__init__.py`, `config.py`, `db/models.py`, docs.
+**Post-merge gates:** same battery; the integration harness's
+`stream_surface` check must flip from `absent` to EXERCISED (her SSE
+route now in-tree) — `python scripts/integration_harness.py` must show
+it passing, not absent.
+
+### Step 4 — the pure migration merge revision
+
+```bash
+python scripts/migration_map.py --emit-reconciliation alembic/versions
+# expected file: alembic/versions/mrg9c0b7de2e3b2heads_integration_head_merge.py
+# (deterministic: sha256 of the sorted heads 55a0b68f279a, a7c94e2bd301, be943b9f6cd8)
+git add alembic/versions/mrg9c0b7de2e3b2heads_integration_head_merge.py
+git commit -m "merge: single migration head (pure merge revision mrg9c0b7de2e3b2heads)"
+```
+
+**Post-merge gates (the migration safety acceptance):**
+`alembic heads` → **exactly one head** (`mrg9c0b7de2e3b2heads`) ·
+`alembic upgrade head` on a FRESH throwaway DB · `alembic check`
+(zero drift) · `python -m pytest tests/test_postgres.py -q` (real
+PostgreSQL: clean upgrade + one-intended-head + prior-schema
+round-trip) · the merge body must contain no `op.*`/SQL (the
+generator enforces it; rehearsed 24/24 in
+`tests/test_migration_map.py::TestIsolatedReconciliationRehearsal`).
+**Never downgrade casually** — §7 of the lead packet documents that
+any downgrade below the merge point is data-destroying and requires
+the backup restore.
+
+### Step 5 — merge MORGÆN (workstation, LAST)
+
+```bash
+git merge --no-ff 5490df5acd37fab2d3db97ed106c1f07ba9dc284 -m "merge: MORGÆN workstation (frozen tip 5490df5)"
+```
+
+Expected conflict surface: frontend, e2e, docs, CI workflow.
+**Post-merge gates:** frontend `npm run lint && npm run typecheck &&
+npx vitest run && npm run build` (inside `frontend/`) · full backend
+battery · `python scripts/integration_gates.py` (candidate-aware,
+twice).
+
+### Step 6 — publish the candidate
+
+```bash
+python scripts/integration_gates.py && python scripts/integration_gates.py   # twice, GREEN
+git push -u origin integration/mission-09
+git ls-remote origin integration/mission-09    # record THE one full candidate SHA
+git ls-remote origin main                      # post-check: STILL 667a7a53966e8aae8847cb0856a1cefedeec502e
+```
+
+The candidate is published ONLY after all required backend/frontend
+modules coexist in one checkout and one database, identified by one
+full SHA + the exact migration head (`mrg9c0b7de2e3b2heads`).
+
+## 5. Candidate acceptance gate (post-approval, on the published candidate)
+
+- `python scripts/doctor.py` (exit 0)
+- `python scripts/integration_gates.py` **twice consecutively** (GREEN,
+  identical summaries)
+- Backend: `ruff check src tests alembic scripts`; `mypy`;
+  `python -m pytest tests/ -q` **twice**
+- PostgreSQL suite on real PostgreSQL (when pgserver available; skips
+  reported with reason, never counted as passes)
+- Frontend: eslint / tsc / vitest / build
+- **Unified E2E profile** (`npm run e2e` inside `frontend/`, MORGÆN's
+  single-candidate profile — his e2e boots ONE backend process + ONE
+  DB): must exercise AI tool call + specialist evidence, file intake,
+  chart research, PDF/documents, CSV/XLSX, strategy research, quote
+  AND candle SSE connections, paper mission lifecycle, risk refusal,
+  outage/recovery, two-account isolation. **Run twice consecutively on
+  the same candidate; supplemental peer runs are not counted.**
+- Live provider checks stay OPT-IN and separately labelled; z-ai
+  throttling is REPORTED honestly — never switched to paid models or
+  fixtures.
+
+## 6. What this proposal deliberately does NOT do
+
+- No branch creation, merge, cherry-pick, rebase, push of new refs,
+  main changes or deletions — before written approval, nothing in §3–§5
+  has been executed (verifiable: `git ls-remote origin` shows only the
+  five existing refs; my branch tip is unchanged at `9cb2e85`).
+- No downgrade is ever run against integrated data (backup/restore
+  only, per the lead packet §7).
+- The R1 watchlist proposal remains design-only — not smuggled into
+  the candidate.
+
+## 7. Freeze re-verification command (run before acting on approval)
+
+```bash
+git fetch origin && git ls-remote origin | grep -v refs/pull
+# MUST equal §1. Any difference => this proposal is INVALID; re-verify
+# facts (manifest export + compatibility tests), regenerate, re-approve.
+```

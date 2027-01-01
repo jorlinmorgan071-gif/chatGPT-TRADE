@@ -83,6 +83,89 @@ class TestBlockerRegister:
         assert "observed_facts is the canonical field" in b8["canonical_rule"]
 
 
+class TestIntegrationProposal:
+    """Mission 09: the integration/mission-09 candidate proposal is
+    published, approval-gated and BOUNDARY-ENFORCED - no integration
+    branch may exist on the remote, and the proposal's frozen SHAs must
+    match the actual remote tips."""
+
+    PROPOSAL = ROOT / "docs" / "integration-branch-proposal.md"
+
+    def test_proposal_exists_and_states_the_approval_gate(self):
+        text = self.PROPOSAL.read_text()
+        assert "PROPOSAL — AWAITING EXPLICIT OWNER APPROVAL" in text
+        assert "integration/mission-09" in text
+        # the boundary is explicit in the document itself
+        assert "No branch has been created" in text
+
+    def test_proposal_frozen_shas_match_actual_remote_tips(self):
+        """The freeze table must equal the real refs - if a peer moves,
+        this fails and the proposal is invalid (the invalidation rule)."""
+        text = self.PROPOSAL.read_text()
+        proc = subprocess.run(  # noqa: S603 - fixed args, read-only
+            ["git", "ls-remote", "origin"],
+            capture_output=True, text=True, check=True, cwd=str(ROOT),
+        )
+        for line in proc.stdout.splitlines():
+            _sha, ref = line.split()
+            if ref in (
+                "refs/heads/agent/lin-platform",
+                "refs/heads/agent/zhimski-intelligence",
+                "refs/heads/agent/eurelia-market",
+                "refs/heads/agent/morgaen-experience",
+                "refs/heads/main",
+            ):
+                assert _sha in text, (
+                    f"{ref} tip {_sha} missing from the proposal freeze "
+                    "table - the proposal is stale/invalid"
+                )
+
+    def test_no_integration_branch_exists_on_the_remote(self):
+        """Hard boundary: until the owner approves, the candidate branch
+        must NOT exist. (Read-only ls-remote; creation is forbidden.)"""
+        proc = subprocess.run(  # noqa: S603 - fixed args, read-only
+            ["git", "ls-remote", "--heads", "origin"],
+            capture_output=True, text=True, check=True, cwd=str(ROOT),
+        )
+        refs = [line.split()[1] for line in proc.stdout.splitlines()]
+        assert "refs/heads/integration/mission-09" not in refs, (
+            "integration/mission-09 EXISTS on the remote - created "
+            "without documented owner approval"
+        )
+        assert "refs/heads/main" in refs
+
+    def test_proposal_merge_id_matches_the_deterministic_id(self):
+        """The proposal's merge revision id must equal the deterministic
+        sha256 id for the frozen three heads."""
+        from scripts.migration_map import _deterministic_merge_id
+
+        text = self.PROPOSAL.read_text()
+        expected = _deterministic_merge_id(
+            ["55a0b68f279a", "a7c94e2bd301", "be943b9f6cd8"]
+        )
+        assert expected in text, (
+            f"proposal must name the deterministic merge id {expected}"
+        )
+
+    def test_b0_state_is_awaiting_owner_approval(self, register):
+        b0 = next(b for b in register["blockers"] if b["id"] == "B0")
+        assert b0["state"] == "proposal-published-awaiting-owner-approval"
+        assert "integration-branch-proposal.md" in b0["remedy"]
+
+    def test_all_tracked_blockers_resolved_or_design_only(self, register):
+        """At the frozen tips, every blocker except B0 is closed or
+        design-only - the candidate request is unobstructed."""
+        by_id = {b["id"]: b for b in register["blockers"]}
+        assert by_id["B7"]["state"] == "closed-on-lin-branch"
+        assert "f42bff5" in by_id["B7"]["evidence"], (
+            "Eurelia's independent B7 fix must be recorded"
+        )
+        assert by_id["B8"]["state"] == "closed-by-peer"
+        assert by_id["R3"]["state"] == "closed-by-peer"
+        assert by_id["R2"]["state"] == "proven-not-a-blocker"
+        assert by_id["R1"]["state"] == "proposal-published"
+
+
 class TestCandidateAwareGates:
     def test_valid_candidate_is_identified_by_one_full_sha(self):
         """One candidate = one full SHA + one database per gate. Uses the

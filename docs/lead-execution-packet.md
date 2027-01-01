@@ -5,7 +5,11 @@ four branches remain independent (Mission 08 boundary). This packet
 consolidates everything the lead needs to execute the reconciliation
 on the authorised merged candidate, with evidence from this branch.
 
-**Prepared by:** Lin, `agent/lin-platform@1faef5f` · 2027-01-01.
+**Prepared by:** Lin, `agent/lin-platform@9cb2e85…` · 2027-01-01.
+**Mission 09 status:** peer tips re-frozen and re-verified; the
+assembly sequence now lives in the APPROVAL-GATED proposal
+`docs/integration-branch-proposal.md` (this packet remains the
+migration-safety authority for it).
 **Companion documents:** `docs/integration-runbook.md` (step-by-step
 procedure) · `docs/migration-map.md` (graph snapshot) ·
 `docs/schemas/blocker-register.json` (blockers) ·
@@ -21,9 +25,9 @@ procedure) · `docs/migration-map.md` (graph snapshot) ·
 
 | Divergent head | Owner branch | Owner branch SHA at preparation |
 |---|---|---|
-| `55a0b68f279a` (forward_decisions/evaluations) | `agent/zhimski-intelligence` | `e9d5d86931beeb974cf54b59be8e5f91b83ff7ee` |
-| `a7c94e2bd301` (ai_turns/stored_files + mime widen) | `agent/lin-platform` | `1faef5f…` (current) |
-| `be943b9f6cd8` (paper_fills) | `agent/eurelia-market` | `48607a082462915558fcd0e808ff70274d14f205` |
+| `55a0b68f279a` (forward_decisions/evaluations) | `agent/zhimski-intelligence` | `94da6675a53eea9fe6307b36bfe9b42b9e2c8262` (frozen tip) |
+| `a7c94e2bd301` (ai_turns/stored_files + mime widen) | `agent/lin-platform` | `9cb2e8543f6e8b62066c8102c5670169fdcb0f12` (frozen tip) |
+| `be943b9f6cd8` (paper_fills) | `agent/eurelia-market` | `42c011c5eb4856ca16923e80a2e3b7c3c25906c7` (frozen tip, matches the Mission 09 directive anchor) |
 
 Shared prefix byte-identical across branches · **zero content
 conflicts · zero DDL conflicts** (hard precondition — the map asserts
@@ -129,8 +133,11 @@ downgrade (`a7c94e2bd301`) refuses when long mime rows exist (guarded
 ## 8. Blockers to clear BEFORE integration (see the machine register)
 
 The blocker register (`docs/schemas/blocker-register.json`) is the
-authoritative list with owners, evidence and acceptance tests. B0
-(unified candidate) is the lead's own gate; B7 is closed on this
-branch (regression-proven) and closes platform-wide when this branch
-lands; F1/B8 (`observed` vs `observed_facts`) is an open MORGÆN
-frontend request with the canonical name published.
+authoritative list with owners, evidence and acceptance tests.
+Mission 09 freeze verification (2027-01-01): B7 is fixed on BOTH
+backend branches (Lin M04; Eurelia f42bff5 — verified sync route);
+B8 and R3 are CLOSED BY PEER (MORGÆN 810e616 canonical keys;
+strategy_name required — both pinned by executable tests). The only
+remaining blocker is B0 itself — the unified candidate, whose
+assembly requires the owner's written approval of
+`docs/integration-branch-proposal.md`.
