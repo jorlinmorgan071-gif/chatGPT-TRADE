@@ -242,12 +242,26 @@ class TestDependencyInventory:
         for group in ("runtime_direct", "dev_direct"):
             for entry in data[group]:
                 assert entry["reason"].strip(), entry["name"]
-        # the recorded SHA is the actual repo HEAD at write time
+        # the recorded SHA is a real commit that is an ancestor of (or
+        # equal to) HEAD - artifacts are written BEFORE a commit lands,
+        # so the recorded SHA is typically the parent, never a foreign SHA
         sha = subprocess.run(
             ["git", "rev-parse", "HEAD"], capture_output=True, text=True,
         ).stdout.strip()
-        assert data["verified_at_sha"] == sha or data["verified_at_sha"] == \
-            "RESOLVED_AT_RUNTIME_FROM_GIT"
+        recorded = data["verified_at_sha"]
+        if recorded != "RESOLVED_AT_RUNTIME_FROM_GIT":
+            known = subprocess.run(
+                ["git", "rev-parse", "--verify", f"{recorded}^{{commit}}"],
+                capture_output=True, text=True,
+            )
+            ancestor = subprocess.run(
+                ["git", "merge-base", "--is-ancestor", recorded, "HEAD"],
+                capture_output=True,
+            )
+            assert known.returncode == 0, f"unknown SHA recorded: {recorded}"
+            assert ancestor.returncode == 0, (
+                f"recorded SHA {recorded} is not an ancestor of HEAD {sha}"
+            )
         # 54-pin clean-install guarantee recorded
         assert data["constraints_file_pins"] == 54
         # duplicate/conflict analysis present
