@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { cleanup, screen, waitFor } from "@testing-library/react";
+import { act, cleanup, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { ConversationView, extractExpressions } from "./ConversationView";
 import {
@@ -63,7 +63,7 @@ import {
   runStrategyResearch,
   strategy as strategyApi,
 } from "@/api/endpoints";
-import { ApiError } from "@/api/client";
+import { ApiError, enqueueWrite } from "@/api/client";
 import { ai as aiApi, type AIModel, type AgentTurnResponse } from "@/api/ai";
 
 const authWhoami = authMod.whoami;
@@ -1227,6 +1227,89 @@ describe("ConversationView conversational AI (real agent turns)", () => {
     expect(screen.queryByRole("alert")).not.toBeInTheDocument();
     expect((screen.getByLabelText("Message") as HTMLTextAreaElement).value).toBe("slow question");
     expect(aiApi.agentTurn).toHaveBeenCalledWith("cnv_a", "slow question", expect.any(AbortSignal));
+  });
+
+  it("Mission 10 §4: a stalled turn auto-cancels at the bound — composer released, queue unblocked, honest notice + live roster state", async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    try {
+      renderWithProviders(<ConversationView />);
+      await waitFor(() => expect(screen.getAllByText("EURUSD research").length).toBeGreaterThan(0));
+
+      await userEvent.click(screen.getByRole("button", { name: "✦ Ask AI" }));
+      await userEvent.type(screen.getByLabelText("Message"), "stalled question");
+      // A turn that NEVER resolves on its own (the quota-stalled platform
+      // retrying internally) — it only ends when the client aborts.
+      vi.mocked(aiApi.agentTurn).mockImplementation(
+        (_id, _msg, signal) =>
+          new Promise((_resolve, reject) => {
+            signal?.addEventListener("abort", () =>
+              reject(new DOMException("aborted", "AbortError")),
+            );
+          }),
+      );
+      await userEvent.click(screen.getByRole("button", { name: "Ask AI" }));
+      await waitFor(() =>
+        expect(screen.getByText(/Planner and specialists are working/i)).toBeInTheDocument(),
+      );
+      // Advance past the bound (5 minutes): the auto-abort fires.
+      await vi.advanceTimersByTimeAsync(300_500);
+
+      // Composer released; the honest timeout notice is visible.
+      await waitFor(() =>
+        expect(screen.getByText(/did not complete within 5 minutes/i)).toBeInTheDocument(),
+      );
+      expect(screen.queryByText(/Planner and specialists are working/i)).not.toBeInTheDocument();
+      // The thread refreshed (the server may still have completed it).
+      await waitFor(() => expect(conversations.listMessages).toHaveBeenCalled());
+      // Draft preserved for retry.
+      expect((screen.getByLabelText("Message") as HTMLTextAreaElement).value).toBe("stalled question");
+      // The write queue is RELEASED (the M09 cascade root cause): a new
+      // write enqueued after the abort runs immediately instead of
+      // starving behind the stalled turn's FIFO entry.
+      let queueReleased = false;
+      await act(async () => {
+        void enqueueWrite(async () => {
+          queueReleased = true;
+        }).catch(() => undefined);
+        await vi.advanceTimersByTimeAsync(10);
+      });
+      expect(queueReleased).toBe(true);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it("Mission 10 §4: a provider failure refreshes the roster so the live governance state shows", async () => {
+    // The roster chain is armed BEFORE render: the mount consumes the
+    // healthy roster; the post-failure refresh consumes the degraded one
+    // (the circuit opened by the real failure). Both are consumed in-test
+    // so no once-implementation leaks into later tests.
+    vi.mocked(aiApi.models)
+      .mockResolvedValueOnce([freeModel()])
+      .mockResolvedValueOnce([
+        freeModel({
+          governance_state: "degraded",
+          circuit_state: "open",
+          provider_status: "operational",
+        }),
+      ]);
+    renderWithProviders(<ConversationView />);
+    await waitFor(() => expect(screen.getAllByText("EURUSD research").length).toBeGreaterThan(0));
+
+    await userEvent.click(screen.getByRole("button", { name: "✦ Ask AI" }));
+    await userEvent.type(screen.getByLabelText("Message"), "failing question");
+    vi.mocked(aiApi.agentTurn).mockRejectedValueOnce(
+      new ApiError({ status: 503, code: "ai_rate_limited", message: "all eligible free models failed", retryAfter: 120 }),
+    );
+    await userEvent.click(screen.getByRole("button", { name: "Ask AI" }));
+
+    // The failure surfaces with the platform's own message...
+    await waitFor(() =>
+      expect(screen.getByText(/all eligible free models failed/i)).toBeInTheDocument(),
+    );
+    // ...and the roster was re-fetched: the degraded state now renders.
+    await waitFor(() => expect(screen.getByText("circuit open")).toBeInTheDocument());
+    expect(vi.mocked(aiApi.models).mock.calls.length).toBeGreaterThanOrEqual(2);
   });
 
   it("surfaces agent-turn failures with their platform error code and keeps the draft", async () => {

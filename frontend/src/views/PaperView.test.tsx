@@ -303,6 +303,28 @@ describe("PaperView", () => {
     expect(screen.getByText(/not an error/i)).toBeInTheDocument();
   });
 
+  it("emergency-stop dialog: focus moves to the reason field, Escape closes (keyboard-safe)", async () => {
+    vi.mocked(paper.getRiskLimits).mockResolvedValue({
+      tool: "risk.limits.get",
+      status: "succeeded",
+      output: {
+        max_open_positions: 5,
+        emergency_stop: { active: false, activated_at: null, reason: null },
+      },
+    });
+    renderWithProviders(<PaperView />);
+    await waitFor(() => expect(screen.getByRole("button", { name: /Activate emergency stop/i })).toBeInTheDocument());
+    await userEvent.click(screen.getByRole("button", { name: /Activate emergency stop/i }));
+    // Focus lands on the FIRST FORM FIELD (the reason input) — never a
+    // button — so keyboard users land in the form, not on a destructive
+    // control.
+    const reason = screen.getByLabelText(/Reason \(required\)/i);
+    await waitFor(() => expect(reason).toHaveFocus());
+    // Escape closes the dialog (standard keyboard dismissal).
+    await userEvent.keyboard("{Escape}");
+    expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
+  });
+
   it("shows the worker-Start button only when demo.mission.start is registered (Eurelia)", async () => {
     vi.mocked(tools.list).mockResolvedValue([
       { name: "demo.mission.start", status: "operational" },

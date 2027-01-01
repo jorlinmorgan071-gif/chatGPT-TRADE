@@ -28,6 +28,10 @@ export interface AIStatus {
    *  unavailable, unconfigured) — for the honest "blocked" message, which
    *  is distinct from "no free model exists" and from "unknown". */
   blockedFree: AIModel[];
+  /** Re-fetch the roster on demand — e.g. after a turn failure, so the
+   *  governance chips show the platform's LIVE state (a circuit opened by
+   *  real failures flips the model to degraded). */
+  refresh: () => void;
 }
 
 const AIStatusContext = createContext<AIStatus | null>(null);
@@ -35,6 +39,7 @@ const AIStatusContext = createContext<AIStatus | null>(null);
 export function AIStatusProvider({ children }: { children: ReactNode }) {
   const [models, setModels] = useState<AIModel[] | null>(null);
   const [error, setError] = useState<string | null>(null);
+  const [reloadCount, setReloadCount] = useState(0);
 
   useEffect(() => {
     let cancelled = false;
@@ -50,7 +55,7 @@ export function AIStatusProvider({ children }: { children: ReactNode }) {
     return () => {
       cancelled = true;
     };
-  }, []);
+  }, [reloadCount]);
 
   const { usable, blockedFree } = useMemo(() => {
     const free = (models ?? []).filter((m) => m.free_tier);
@@ -61,7 +66,14 @@ export function AIStatusProvider({ children }: { children: ReactNode }) {
   }, [models]);
 
   const value = useMemo(
-    () => ({ models, error, usable, aiAvailable: usable.length > 0, blockedFree }),
+    () => ({
+      models,
+      error,
+      usable,
+      aiAvailable: usable.length > 0,
+      blockedFree,
+      refresh: () => setReloadCount((n) => n + 1),
+    }),
     [models, error, usable, blockedFree],
   );
 

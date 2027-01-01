@@ -89,6 +89,16 @@ interface AssistantMeta {
   specialist_evidence?: Record<string, import("@/components/ai/AgentTurnCard").PersistedEvidence | null>;
 }
 
+/**
+ * Bounded cancellation for one agent turn (Mission 10 §4). Observed live:
+ * legitimate turns complete in 90–160 s; a quota-stalled platform retries
+ * internally for many minutes while holding the client's shared write
+ * queue. The bound is deliberately generous (5 minutes) so real provider
+ * latency is NEVER hidden — it exists to guarantee the composer and the
+ * write queue are eventually released, not to shorten waits.
+ */
+const TURN_TIMEOUT_MS = 300_000;
+
 function isAssistantWithProvenance(m: Message): boolean {
   return m.role === "assistant" && m.metadata != null;
 }
@@ -156,8 +166,11 @@ function ConversationViewInner() {
   // Background (worker-executed) jobs started from this conversation.
   const [background, setBackground] = useState(false);
   // AI turn state (real agent-turn API; one in flight at a time).
-  const { aiAvailable, error: rosterError, blockedFree } = useAIStatus();
+  const { aiAvailable, error: rosterError, blockedFree, refresh: refreshRoster } = useAIStatus();
   const [aiRunning, setAiRunning] = useState(false);
+  /** True when the last turn hit the bounded cancellation (stalled
+   *  provider) — an honest, visible notice replaces the silent wait. */
+  const [turnTimeout, setTurnTimeout] = useState(false);
   // §6 evidence comparison: up to two strategy runs, side by side.
   const [comparePool, setComparePool] = useState<
     { id: string; mission: StrategyResearchMission }[]
@@ -324,14 +337,31 @@ function ConversationViewInner() {
    * One real multi-agent AI turn. The backend persists BOTH messages, so on
    * success we simply refresh the thread from the server (source of truth).
    * On failure the draft is preserved for retry; nothing is fabricated.
+   *
+   * BOUNDED CANCELLATION (Mission 10 §4): a stalled turn (observed live:
+   * both free models rate-limited, the platform retrying internally for
+   * minutes) must never hold the shared write queue — and the composer —
+   * indefinitely. The turn auto-aborts after TURN_TIMEOUT_MS (longer than
+   * any observed legitimate turn, so real latency is never hidden); the
+   * abort releases the queue and the composer, refreshes the thread (the
+   * server may still have completed the turn), refreshes the roster so the
+   * governance chips show the provider's LIVE state, and surfaces an honest
+   * timeout notice. The user may also cancel explicitly at any time
+   * ("Stop waiting") — same recovery path.
    */
   async function sendAI() {
     if (!selectedId || !draft.trim() || aiRunning) return;
     const message = draft.trim();
     setAiRunning(true);
+    setTurnTimeout(false);
     clear();
     const controller = new AbortController();
     aiAbortRef.current = controller;
+    const timer = setTimeout(() => {
+      timedOut = true;
+      controller.abort();
+    }, TURN_TIMEOUT_MS);
+    let timedOut = false;
     try {
       const turn = await aiApi.agentTurn(selectedId, message, controller.signal);
       // Keep the LIVE response for its full provenance (specialists, typed
@@ -343,9 +373,13 @@ function ConversationViewInner() {
       setMessages(result.items);
       setDraft("");
     } catch (err) {
+      // Provider failures and stalls flip the roster's live state —
+      // refresh it so the governance chips tell the truth.
+      refreshRoster();
       if (err instanceof DOMException && err.name === "AbortError") {
-        // Deliberate cancel: the turn may still complete server-side; the
-        // honest recovery is a thread refresh.
+        if (timedOut) setTurnTimeout(true);
+        // Deliberate cancel (user or bound): the turn may still complete
+        // server-side; the honest recovery is a thread refresh.
         try {
           const result = await conversations.listMessages(selectedId);
           setMessages(result.items);
@@ -356,6 +390,7 @@ function ConversationViewInner() {
         capture(err); // draft preserved for retry
       }
     } finally {
+      clearTimeout(timer);
       setAiRunning(false);
       aiAbortRef.current = null;
     }
@@ -619,6 +654,18 @@ function ConversationViewInner() {
                       hint="Write a note, or switch to Math / Strategy mode to run deterministic research."
                     />
                     {!aiAvailable ? <InferenceNotice rosterUnreachable={rosterError != null} freeModelsBlocked={blockedFree.length} /> : null}
+                    {turnTimeout ? (
+                      <div className="banner banner-warn" role="status" style={{ marginTop: "var(--space-2)" }}>
+                        <div className="banner-body">
+                          <strong>The turn did not complete within 5 minutes.</strong>
+                          <div>
+                            The free provider is likely throttled — the roster below shows its
+                            live state. Your draft is preserved; the write queue is released, so
+                            deterministic research keeps working. Retry when a model is reachable.
+                          </div>
+                        </div>
+                      </div>
+                    ) : null}
                   </div>
                 ) : (
                   <>
