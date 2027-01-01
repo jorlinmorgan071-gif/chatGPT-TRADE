@@ -382,6 +382,12 @@ async function main() {
       MONEYPULATOR_DATABASE_URL: dbUrl,
       MONEYPULATOR_LOG_LEVEL: "warning",
       MONEYPULATOR_WORKER_POLL_INTERVAL_SECONDS: "0.5",
+      // The worker executes the SAME workloads as the API — including
+      // market-data mission ticks (demo.mission.start schedules them).
+      // Without the provider config its ticks pause missions with the
+      // platform's honest "market data is unconfigured" error.
+      MONEYPULATOR_MARKET_DATA_PROVIDER: "binance",
+      MONEYPULATOR_MARKET_DATA_BASE_URL: `http://127.0.0.1:${mirrorPort}`,
       ...brokerEnv,
     },
     BACKEND_DIR,
@@ -913,12 +919,16 @@ async function main() {
         .getByRole("combobox", { name: /Stream type/i })
         .selectOption("quotes");
       await page.getByRole("button", { name: "Start live stream" }).click();
-      // Real quote events from the live Binance bookTicker.
+      // Real quote events from the live Binance bookTicker: the quote grid
+      // with its labelled cells (scoped — "bid" also appears in the mode
+      // note and the currency converter).
       await page
         .getByRole("group", { name: "Live quote" })
         .waitFor({ timeout: 30_000 });
-      await page.getByText("bid").waitFor();
-      await page.getByText("ask").waitFor();
+      await page
+        .getByRole("group", { name: "Live quote" })
+        .getByText("mid")
+        .waitFor();
       // The honest mode note — no misleading "waiting for candles".
       await page
         .getByText(/Quotes-only subscription — the platform streams bookTicker/i)
@@ -1340,7 +1350,6 @@ async function main() {
   },
       "simulated (paper venue)");
   await shot(page, "07-paper-paused");
-  await page.getByRole("button", { name: "Resume" }).click();
   // Start vs resume (Mission 09 §3): on builds with demo.mission.start
   // (Eurelia), START transitions to running AND schedules the first worker
   // tick; Lin's build has resume + manual ticks.
@@ -1358,10 +1367,14 @@ async function main() {
     "simulated (paper venue)",
   );
 
-  // Emergency stop: the honest fail-closed refusal (Mission 09 §3). Only
-  // meaningful where orders actually route (the internal PAPER venue) — on
-  // builds without it the tick outcome honestly reports the venue/engine
-  // gap instead and this journey is skipped with its reason.
+  // Emergency stop: the honest fail-closed halt (Mission 09 §3). Platform
+  // semantics (Eurelia 42c011c runner): with the stop active, the mission
+  // runner HALTS at the next continuation point — the mission pauses with
+  // "emergency stop active: mission runner halted by the risk guardian"
+  // and a paused mission's tick is a no-op with a recorded reason. Only
+  // meaningful where the runner exists (the venue build); elsewhere the
+  // tick outcome honestly reports the engine/venue gap and this journey
+  // is skipped with its reason.
   if (paperVenueLive) {
     await check("emergency stop: activated with a reason through the real tool", async () => {
       await page.getByRole("button", { name: /Activate emergency stop/i }).click();
@@ -1369,38 +1382,47 @@ async function main() {
       // Reason is required — the control refuses to arm without one.
       await confirm.waitFor();
       if (await confirm.isEnabled()) throw new Error("activate must require a reason");
-      await page.getByLabel(/Reason \(required\)/i).fill("e2e: verify refusal honesty");
+      await page.getByLabel(/Reason \(required\)/i).fill("e2e: verify the fail-closed halt");
       await confirm.click();
       await page
         .getByText(/ACTIVE — all demo order submission refused/i)
         .waitFor({ timeout: 15_000 });
     },
       "simulated (paper venue)");
+    // Drive the continuation: the tick completes and the runner HALTS the
+    // mission (or the worker's scheduled tick already did — both are the
+    // platform's own halt; the state + reason are asserted either way).
     await page.getByRole("button", { name: "Tick once" }).click();
-    await check("emergency stop refusal: tick reports the honest skipped_reason, mission keeps cadence", async () => {
+    await check("emergency stop halt: mission paused BY the risk guardian with its exact reason", async () => {
+      // The mission card shows the halted state and the guardian's reason.
+      await page
+        .getByText(/emergency stop active: mission runner halted by the risk guardian/i)
+        .waitFor({ timeout: 30_000 });
+      await page.getByText("paused", { exact: true }).first().waitFor({ timeout: 10_000 });
+      // The tick's own outcome is rendered honestly (skipped: mission is
+      // paused, a duplicate, or the pre-halt decision — all truthful).
       await page.getByText(/Last tick outcome/i).waitFor({ timeout: 20_000 });
-      await page.getByText("skipped_reason").waitFor();
-      await page.getByText(/risk limit/i).waitFor();
-      // The refusal is a RESULT, not an error — and the mission is still
-      // running (cadence kept).
-      await page.getByText("running", { exact: true }).first().waitFor();
     },
       "simulated (paper venue)");
-    await shot(page, "07b-emergency-stop-refusal");
+    await shot(page, "07b-emergency-stop-halt");
     await check("emergency stop: cleared through the real tool", async () => {
       await page.getByRole("button", { name: /Clear emergency stop/i }).click();
       await page.getByText("inactive").waitFor({ timeout: 15_000 });
     },
       "simulated (paper venue)");
-    // Post-clear tick: the honest outcome WITHOUT the stop — a real paper
-    // order (or the platform's own honest skip reason), never fabricated.
+    // The halt paused the mission — resume it (the safety control is not
+    // a cancel) and take one honest post-clear tick.
+    await page.getByRole("button", { name: "Resume" }).click();
+    await page.getByText("running", { exact: true }).first().waitFor({ timeout: 10_000 });
     await page.getByRole("button", { name: "Tick once" }).click();
     await check("post-clear tick: honest outcome from the venue", async () => {
       await page.getByText(/Last tick outcome/i).waitFor({ timeout: 20_000 });
-      // Either an order_id was produced or the platform's honest
-      // skipped_reason is shown — both are truthful tick results.
+      // Honest outcomes, all truthful: an order_id was produced, the
+      // platform's skipped_reason, OR the idempotent duplicate (the same
+      // closed candle — the platform returns the recorded outcome instead
+      // of double-executing).
       await page
-        .getByText(/^order_id$|skipped_reason$/)
+        .getByText(/^order_id$|skipped_reason$|duplicate$/)
         .first()
         .waitFor();
     },
