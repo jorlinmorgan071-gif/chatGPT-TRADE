@@ -905,6 +905,27 @@ async function main() {
     await page.getByRole("button", { name: "Stop stream" }).click();
     await check("SSE: explicit stop ends the subscription", () =>
       page.getByRole("button", { name: "Start live stream" }).waitFor());
+
+    // Quote-only subscription (Mission 09 §3): the platform's
+    // subscribe(instrument, None) — bookTicker events, no klines by design.
+    await check("SSE quote-only: bookTicker stream without a timeframe", async () => {
+      await page
+        .getByRole("combobox", { name: /Stream type/i })
+        .selectOption("quotes");
+      await page.getByRole("button", { name: "Start live stream" }).click();
+      // Real quote events from the live Binance bookTicker.
+      await page
+        .getByRole("group", { name: "Live quote" })
+        .waitFor({ timeout: 30_000 });
+      await page.getByText("bid").waitFor();
+      await page.getByText("ask").waitFor();
+      // The honest mode note — no misleading "waiting for candles".
+      await page
+        .getByText(/Quotes-only subscription — the platform streams bookTicker/i)
+        .waitFor();
+      await page.getByRole("button", { name: "Stop stream" }).click();
+      await page.getByRole("button", { name: "Start live stream" }).waitFor();
+    });
     // Watchlist is a local-only draft.
     await check("SSE: watchlist is an explicitly local-only draft", async () => {
       await page.getByText("local-only draft").waitFor();
@@ -1320,11 +1341,74 @@ async function main() {
       "simulated (paper venue)");
   await shot(page, "07-paper-paused");
   await page.getByRole("button", { name: "Resume" }).click();
-  await check("mission resumed (running)", () =>
-    page.getByText("running", { exact: true }).first().waitFor(),
+  // Start vs resume (Mission 09 §3): on builds with demo.mission.start
+  // (Eurelia), START transitions to running AND schedules the first worker
+  // tick; Lin's build has resume + manual ticks.
+  const missionStartLive = toolStatus("demo.mission.start") === "operational";
+  if (missionStartLive) {
+    await page.getByRole("button", { name: /Start \(worker\)/i }).click();
+  } else {
+    await page.getByRole("button", { name: "Resume" }).click();
+  }
+  await check(
+    missionStartLive
+      ? "mission started (running, worker-scheduled ticks)"
+      : "mission resumed (running)",
+    () => page.getByText("running", { exact: true }).first().waitFor(),
+    "simulated (paper venue)",
+  );
+
+  // Emergency stop: the honest fail-closed refusal (Mission 09 §3). Only
+  // meaningful where orders actually route (the internal PAPER venue) — on
+  // builds without it the tick outcome honestly reports the venue/engine
+  // gap instead and this journey is skipped with its reason.
+  if (paperVenueLive) {
+    await check("emergency stop: activated with a reason through the real tool", async () => {
+      await page.getByRole("button", { name: /Activate emergency stop/i }).click();
+      const confirm = page.getByRole("button", { name: /Activate — refuse all demo orders/i });
+      // Reason is required — the control refuses to arm without one.
+      await confirm.waitFor();
+      if (await confirm.isEnabled()) throw new Error("activate must require a reason");
+      await page.getByLabel(/Reason \(required\)/i).fill("e2e: verify refusal honesty");
+      await confirm.click();
+      await page
+        .getByText(/ACTIVE — all demo order submission refused/i)
+        .waitFor({ timeout: 15_000 });
+    },
       "simulated (paper venue)");
-  await page.getByRole("button", { name: "Tick once" }).click();
-  await page.waitForTimeout(600);
+    await page.getByRole("button", { name: "Tick once" }).click();
+    await check("emergency stop refusal: tick reports the honest skipped_reason, mission keeps cadence", async () => {
+      await page.getByText(/Last tick outcome/i).waitFor({ timeout: 20_000 });
+      await page.getByText("skipped_reason").waitFor();
+      await page.getByText(/risk limit/i).waitFor();
+      // The refusal is a RESULT, not an error — and the mission is still
+      // running (cadence kept).
+      await page.getByText("running", { exact: true }).first().waitFor();
+    },
+      "simulated (paper venue)");
+    await shot(page, "07b-emergency-stop-refusal");
+    await check("emergency stop: cleared through the real tool", async () => {
+      await page.getByRole("button", { name: /Clear emergency stop/i }).click();
+      await page.getByText("inactive").waitFor({ timeout: 15_000 });
+    },
+      "simulated (paper venue)");
+    // Post-clear tick: the honest outcome WITHOUT the stop — a real paper
+    // order (or the platform's own honest skip reason), never fabricated.
+    await page.getByRole("button", { name: "Tick once" }).click();
+    await check("post-clear tick: honest outcome from the venue", async () => {
+      await page.getByText(/Last tick outcome/i).waitFor({ timeout: 20_000 });
+      // Either an order_id was produced or the platform's honest
+      // skipped_reason is shown — both are truthful tick results.
+      await page
+        .getByText(/^order_id$|skipped_reason$/)
+        .first()
+        .waitFor();
+    },
+      "simulated (paper venue)");
+  } else {
+    await page.getByRole("button", { name: "Tick once" }).click();
+    await page.waitForTimeout(600);
+  }
   await page.getByRole("button", { name: "Pause" }).click();
   await check("mission paused again", () =>
     page.getByText("paused", { exact: true }).first().waitFor(),

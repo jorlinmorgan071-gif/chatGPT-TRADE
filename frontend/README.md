@@ -239,6 +239,22 @@ says so. `strategy_name` is required by the platform's
 `demo.mission.create` contract (min_length=1 on both Lin's and Eurelia's
 input models) and validated before any request leaves the browser.
 
+### Paper safety: emergency stop + honest tick outcomes (Mission 09 §3)
+
+The Paper view renders the platform's server-enforced emergency stop
+(`risk.emergency_stop`) as a first-class fail-closed control: activation
+requires a reason, the ACTIVE state is shown with its timestamp/reason, and
+while active every demo order attempt — including mission BUY/SELL ticks —
+is refused by the platform's risk guardian (missions keep their cadence and
+each tick reports the honest `skipped_reason`). Every explicit tick renders
+its honest outcome (action / order id / skipped_reason) straight from the
+tool's output. On builds with `demo.mission.start` (Eurelia), a probe-gated
+**Start (worker)** button transitions a mission to running AND schedules
+the first worker tick — distinct from Resume (manual ticks), which stays
+available everywhere. The live-stream panel additionally offers a
+**quotes-only (bookTicker)** subscription — no timeframe, quote events
+only, with an explicit no-klines-by-design note.
+
 ### Provider labels (Mission 08 §5)
 
 The provider bar renders a friendly qualifier derived ONLY from the

@@ -46,10 +46,11 @@ vi.mock("@/api/endpoints", () => ({
     resume: vi.fn(),
     cancel: vi.fn(),
     tick: vi.fn(),
+    start: vi.fn(),
   },
 }));
 
-import { auth, demoMissions, paper } from "@/api/endpoints";
+import { auth, demoMissions, paper, tools } from "@/api/endpoints";
 import { ApiError } from "@/api/client";
 
 const ACCOUNT = {
@@ -99,6 +100,7 @@ beforeEach(() => {
     status: "succeeded",
     output: { missions: [MISSION], count: 1 },
   });
+  vi.mocked(tools.list).mockResolvedValue([]);
   vi.mocked(paper.getRiskLimits).mockResolvedValue({
     tool: "risk.limits.get",
     status: "succeeded",
@@ -206,11 +208,129 @@ describe("PaperView", () => {
     expect(screen.getByText(/invalid transition/i)).toBeInTheDocument();
   });
 
+  it("renders the emergency stop state honestly (inactive)", async () => {
+    vi.mocked(paper.getRiskLimits).mockResolvedValue({
+      tool: "risk.limits.get",
+      status: "succeeded",
+      output: {
+        max_open_positions: 5,
+        emergency_stop: { active: false, activated_at: null, reason: null },
+      },
+    });
+    renderWithProviders(<PaperView />);
+    await waitFor(() =>
+      expect(screen.getAllByText(/Emergency stop/i).length).toBeGreaterThan(0),
+    );
+    expect(screen.getByText("inactive")).toBeInTheDocument();
+    expect(screen.getAllByText(/Server-enforced fail-closed control/i).length).toBeGreaterThan(0);
+    expect(screen.getByRole("button", { name: /Activate emergency stop/i })).toBeInTheDocument();
+  });
+
+  it("activates the emergency stop through the real tool with a required reason", async () => {
+    vi.mocked(paper.getRiskLimits).mockResolvedValue({
+      tool: "risk.limits.get",
+      status: "succeeded",
+      output: {
+        max_open_positions: 5,
+        emergency_stop: { active: false, activated_at: null, reason: null },
+      },
+    });
+    vi.mocked(paper.emergencyStop).mockResolvedValue({
+      tool: "risk.emergency_stop",
+      status: "succeeded",
+      output: { emergency_stop: { active: true, activated_at: "2027-01-01T00:00:00", reason: "reviewing" } },
+    });
+    renderWithProviders(<PaperView />);
+    await waitFor(() => expect(screen.getByRole("button", { name: /Activate emergency stop/i })).toBeInTheDocument());
+    await userEvent.click(screen.getByRole("button", { name: /Activate emergency stop/i }));
+    // Reason is required — the confirm button stays disabled without one.
+    expect(screen.getByRole("button", { name: /Activate — refuse all demo orders/i })).toBeDisabled();
+    await userEvent.type(screen.getByLabelText(/Reason \(required\)/i), "reviewing behaviour");
+    await userEvent.click(screen.getByRole("button", { name: /Activate — refuse all demo orders/i }));
+    await waitFor(() => expect(paper.emergencyStop).toHaveBeenCalledWith(true, "reviewing behaviour"));
+  });
+
+  it("shows ACTIVE refusal state and clears through the real tool", async () => {
+    vi.mocked(paper.getRiskLimits).mockResolvedValue({
+      tool: "risk.limits.get",
+      status: "succeeded",
+      output: {
+        max_open_positions: 5,
+        emergency_stop: {
+          active: true,
+          activated_at: "2027-01-01T00:00:00",
+          reason: "halt for review",
+        },
+      },
+    });
+    vi.mocked(paper.emergencyStop).mockResolvedValue({
+      tool: "risk.emergency_stop",
+      status: "succeeded",
+      output: { emergency_stop: { active: false, activated_at: null, reason: null } },
+    });
+    renderWithProviders(<PaperView />);
+    await waitFor(() =>
+      expect(screen.getByText(/ACTIVE — all demo order submission refused/i)).toBeInTheDocument(),
+    );
+    expect(screen.getByText(/“halt for review”/i)).toBeInTheDocument();
+    expect(screen.getByText(/refused by the platform's risk guardian/i)).toBeInTheDocument();
+    await userEvent.click(screen.getByRole("button", { name: /Clear emergency stop/i }));
+    await waitFor(() => expect(paper.emergencyStop).toHaveBeenCalledWith(false, ""));
+  });
+
+  it("renders the honest tick outcome incl. a risk-refusal skipped_reason", async () => {
+    vi.mocked(demoMissions.tick).mockResolvedValue({
+      tool: "demo.mission.tick",
+      status: "succeeded",
+      output: {
+        ...MISSION,
+        tick_id: "2026-01-01T00:00:00",
+        duplicate: false,
+        action: "BUY",
+        order_id: null,
+        skipped_reason: "risk limit emergency_stop: emergency stop is active",
+      },
+    });
+    renderWithProviders(<PaperView />);
+    await waitFor(() => expect(screen.getByText("Tick once")).toBeInTheDocument());
+    await userEvent.click(screen.getByText("Tick once"));
+    await waitFor(() => expect(screen.getByText(/Last tick outcome/i)).toBeInTheDocument());
+    expect(screen.getByText("skipped_reason")).toBeInTheDocument();
+    expect(
+      screen.getByText(/risk limit emergency_stop: emergency stop is active/i),
+    ).toBeInTheDocument();
+    // The honest framing: a refusal is a tick RESULT, not an error.
+    expect(screen.getByText(/not an error/i)).toBeInTheDocument();
+  });
+
+  it("shows the worker-Start button only when demo.mission.start is registered (Eurelia)", async () => {
+    vi.mocked(tools.list).mockResolvedValue([
+      { name: "demo.mission.start", status: "operational" },
+    ] as never);
+    vi.mocked(demoMissions.start).mockResolvedValue({
+      tool: "demo.mission.start",
+      status: "succeeded",
+      output: { ...MISSION, state: "running" },
+    });
+    renderWithProviders(<PaperView />);
+    const startBtn = await screen.findByRole("button", { name: /Start \(worker\)/i });
+    await userEvent.click(startBtn);
+    await waitFor(() => expect(demoMissions.start).toHaveBeenCalledWith("dmi_1"));
+  });
+
+  it("hides the worker-Start button when the tool is absent (Lin build: resume + manual ticks)", async () => {
+    renderWithProviders(<PaperView />);
+    await waitFor(() => expect(screen.getByText("Resume")).toBeInTheDocument());
+    expect(screen.queryByRole("button", { name: /Start \(worker\)/i })).not.toBeInTheDocument();
+  });
+
   it("displays server-side risk limits", async () => {
     renderWithProviders(<PaperView />);
-    await waitFor(() => expect(screen.getByText(/max_risk_per_trade_pct/)).toBeInTheDocument());
+    await waitFor(() =>
+      expect(screen.getAllByText(/max_risk_per_trade_pct/).length).toBeGreaterThan(0),
+    );
     expect(screen.getByText(/max_open_positions/)).toBeInTheDocument();
-    expect(screen.getByText(/server-enforced/i)).toBeInTheDocument();
+    expect(screen.getAllByText(/server-enforced/i).length).toBeGreaterThan(0);
   });
 
   it("contract: strategy_name is required — empty is refused before any request (platform: min_length=1)", async () => {

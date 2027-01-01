@@ -292,11 +292,20 @@ function StrategiesCompareView({ result }: { result: ResearchStrategiesResponse 
                   {run.trade_count} trades
                 </li>
               ))}
-              {r.cost_stress.sensitivity ? (
-                <li>
-                  cheapest → costliest: {fmt(r.cost_stress.sensitivity.delta)} net P&amp;L
-                </li>
-              ) : null}
+              {(() => {
+                const sens = r.cost_stress.sensitivity;
+                if (!sens) return null;
+                if (sens.unavailable === true) {
+                  // Zero trades: sensitivity is UNDEFINED (Zhimski 25af18b)
+                  // — the note says so; never a misleading 0.0 delta.
+                  return <li>{sens.note}</li>;
+                }
+                return (
+                  <li>
+                    cheapest → costliest: {fmt(sens.delta)} net P&amp;L
+                  </li>
+                );
+              })()}
             </ul>
           </div>
           <p className="faint" style={{ marginTop: "var(--space-3)" }}>verdict: {r.verdict}</p>

@@ -18,7 +18,7 @@
  */
 import { useCallback, useEffect, useState } from "react";
 import { ApiError } from "@/api/client";
-import { demoMissions, paper } from "@/api/endpoints";
+import { demoMissions, paper, tools } from "@/api/endpoints";
 import type { DemoAccount, DemoMission, RiskLimits } from "@/api/types";
 import { ErrorBanner, InfoBanner } from "@/components/ErrorBanner";
 import { EmptyState, Loading, Modal, StatusChip, formatTime, relativeTime } from "@/components/ui";
@@ -292,6 +292,16 @@ export function PaperView() {
   const [mSpec, setMSpec] = useState<SpecDraft>(SPEC_PRESETS.BTCUSDT);
   const [formError, setFormError] = useState<string | null>(null);
   const [localError, setLocalError] = useState<ApiError | null>(null);
+  /** The honest outcome of the last explicit tick (action / skipped_reason
+   *  / order id) — from the tool's real output, never summarised away. */
+  const [lastTick, setLastTick] = useState<Record<string, unknown> | null>(null);
+  /** Emergency-stop control state (the real risk.emergency_stop tool). */
+  const [estopOpen, setEstopOpen] = useState(false);
+  const [estopReason, setEstopReason] = useState("");
+  const [estopBusy, setEstopBusy] = useState(false);
+  /** Eurelia's demo.mission.start (running + worker-scheduled ticks) —
+   *  probed; Lin's build has resume + manual ticks instead. */
+  const [startAvailable, setStartAvailable] = useState<boolean | null>(null);
 
   const active = stage === "active";
 
@@ -314,6 +324,23 @@ export function PaperView() {
   useEffect(() => {
     if (active) void load();
   }, [active, load]);
+
+  useEffect(() => {
+    if (!active) return;
+    let cancelled = false;
+    tools
+      .list()
+      .then((list) => {
+        if (cancelled) return;
+        setStartAvailable(list.some((t) => t.name === "demo.mission.start" && t.status === "operational"));
+      })
+      .catch(() => {
+        if (!cancelled) setStartAvailable(false);
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [active]);
 
   async function createAccount() {
     setBusy(true);
@@ -372,6 +399,25 @@ export function PaperView() {
     }
   }
 
+  /** Activate/clear the SERVER-enforced emergency stop (risk.emergency_stop).
+   *  While active, every demo order attempt is refused by the platform's
+   *  risk guardian — an honest fail-closed control, rendered as such. */
+  async function toggleEmergencyStop(activate: boolean) {
+    setEstopBusy(true);
+    setLocalError(null);
+    try {
+      await paper.emergencyStop(activate, estopReason.trim() || (activate ? "activated from workstation" : ""));
+      setEstopOpen(false);
+      setEstopReason("");
+      await load();
+    } catch (err) {
+      if (err instanceof ApiError) setLocalError(err);
+      else capture(err);
+    } finally {
+      setEstopBusy(false);
+    }
+  }
+
   function applyPreset(preset: string) {
     setMPreset(preset);
     if (preset === "BTCUSDT" || preset === "EURUSD") {
@@ -380,11 +426,22 @@ export function PaperView() {
     }
   }
 
-  async function transition(mission: DemoMission, action: "pause" | "resume" | "cancel" | "tick") {
+  async function transition(
+    mission: DemoMission,
+    action: "pause" | "resume" | "cancel" | "tick" | "start",
+  ) {
     setBusy(true);
     setLocalError(null);
+    setLastTick(null);
     try {
-      if (action === "tick") await demoMissions.tick(mission.id);
+      if (action === "start") await demoMissions.start(mission.id);
+      // The tick's honest outcome (action, order id, skipped_reason — a
+      // risk refusal or sizing rejection is an honest RESULT, not an
+      // error) is shown to the user, never summarised away.
+      if (action === "tick") {
+        const outcome = await demoMissions.tick(mission.id);
+        setLastTick((outcome.output ?? null) as Record<string, unknown> | null);
+      }
       if (action === "pause") await demoMissions.pause(mission.id, "paused from workstation");
       if (action === "resume") await demoMissions.resume(mission.id, "resumed from workstation");
       if (action === "cancel") await demoMissions.cancel(mission.id, "cancelled from workstation");
@@ -527,6 +584,16 @@ export function PaperView() {
                     <button className="btn btn-sm" disabled={busy || m.state !== "paused"} onClick={() => void transition(m, "resume")}>
                       Resume
                     </button>
+                    {startAvailable ? (
+                      <button
+                        className="btn btn-sm"
+                        disabled={busy || m.state !== "paused"}
+                        title="Transition to running AND schedule the first worker tick — the mission then advances via the mission worker's scheduled jobs (resume = manual ticks only)."
+                        onClick={() => void transition(m, "start")}
+                      >
+                        Start (worker)
+                      </button>
+                    ) : null}
                     <button className="btn btn-sm" disabled={busy || m.state === "completed"} onClick={() => void transition(m, "tick")}>
                       Tick once
                     </button>
@@ -549,29 +616,119 @@ export function PaperView() {
         )}
       </section>
 
+  {/* Last tick outcome: the honest result of the last explicit tick. */}
+  {lastTick ? (
+    <section className="panel panel-pad" style={{ marginBottom: "var(--space-5)" }} aria-label="Last tick outcome" role="status">
+      <h3>Last tick outcome</h3>
+      <p className="faint" style={{ marginTop: "var(--space-2)" }}>
+        The honest result of the tick you ran — straight from the platform.
+        A skipped order (risk refusal, sizing rejection, missing levels or
+        an unavailable venue) is an honest tick RESULT, not an error: the
+        mission keeps its cadence.
+      </p>
+      <div style={{ overflowX: "auto", marginTop: "var(--space-3)" }}>
+        <table className="table">
+          <tbody>
+            {Object.entries(lastTick)
+              .filter(([, v]) => v !== null && v !== undefined)
+              .map(([k, v]) => (
+                <tr key={k}>
+                  <td className="mono">{k}</td>
+                  <td className="mono">{typeof v === "object" ? JSON.stringify(v) : String(v)}</td>
+                </tr>
+              ))}
+          </tbody>
+        </table>
+      </div>
+    </section>
+  ) : null}
+
       {/* Risk limits */}
       <section className="panel panel-pad" aria-label="Risk limits">
         <h3>Risk limits (server-enforced)</h3>
         {limits === null ? (
           <Loading>Loading limits…</Loading>
         ) : (
+          <>
           <div style={{ overflowX: "auto", marginTop: "var(--space-4)" }}>
             <table className="table">
               <tbody>
                 {Object.entries(limits).map(([k, v]) => (
                   <tr key={k}>
                     <td className="mono">{k}</td>
-                    <td className="tnum">{v == null ? "—" : String(v)}</td>
+                    <td className="tnum" style={{ whiteSpace: "pre-wrap" }}>
+                      {v == null
+                        ? "—"
+                        : typeof v === "object"
+                          ? JSON.stringify(v, null, 1)
+                          : String(v)}
+                    </td>
                   </tr>
                 ))}
               </tbody>
             </table>
             <p className="faint" style={{ marginTop: "var(--space-3)" }}>
-              Limits are enforced by the platform on every paper order. The
-              emergency stop and limit editing are available through the
-              platform tools; this view displays the active configuration.
+              Limits are enforced by the platform on every paper order.
+              Nested values are shown as the platform returns them.
             </p>
           </div>
+          {(() => {
+            const estop = limits.emergency_stop as
+              | { active?: boolean; activated_at?: string | null; reason?: string | null }
+              | undefined;
+            const active = estop?.active === true;
+            return (
+              <div
+                className="panel"
+                style={{
+                  marginTop: "var(--space-4)",
+                  padding: "var(--space-4)",
+                  borderColor: active ? "var(--danger)" : undefined,
+                }}
+                aria-label="Emergency stop"
+              >
+                <div className="memory-card-head">
+                  <div>
+                    <div className="memory-title">
+                      Emergency stop{" "}
+                      {active ? (
+                        <span className="chip chip-danger" style={{ marginLeft: 0 }}>
+                          ACTIVE — all demo order submission refused
+                        </span>
+                      ) : (
+                        <span className="chip chip-ok" style={{ marginLeft: 0 }}>inactive</span>
+                      )}
+                    </div>
+                    <div className="faint">
+                      {active
+                        ? `activated ${estop?.activated_at ? formatTime(estop.activated_at) : ""}${
+                            estop?.reason ? ` — “${estop.reason}”` : ""
+                          } — every order attempt (including mission ticks) is refused by the platform's risk guardian`
+                        : "Server-enforced fail-closed control (risk.emergency_stop): while active, every demo order attempt is refused by the risk guardian; missions keep their cadence and report the refusal honestly."}
+                    </div>
+                  </div>
+                  {active ? (
+                    <button
+                      className="btn btn-sm"
+                      disabled={estopBusy}
+                      onClick={() => void toggleEmergencyStop(false)}
+                    >
+                      {estopBusy ? <span className="spinner" aria-hidden="true" /> : null}
+                      Clear emergency stop
+                    </button>
+                  ) : (
+                    <button
+                      className="btn btn-sm btn-danger"
+                      onClick={() => setEstopOpen(true)}
+                    >
+                      Activate emergency stop…
+                    </button>
+                  )}
+                </div>
+              </div>
+            );
+          })()}
+          </>
         )}
       </section>
 
@@ -626,6 +783,44 @@ export function PaperView() {
               maxLength={128}
               onChange={(e) => setNewLabel(e.target.value)}
               placeholder="e.g. trend practice"
+            />
+          </div>
+        </Modal>
+      ) : null}
+
+      {estopOpen ? (
+        <Modal
+          title="Activate emergency stop (server-enforced)"
+          onClose={() => setEstopOpen(false)}
+          footer={
+            <>
+              <button className="btn" onClick={() => setEstopOpen(false)}>Cancel</button>
+              <button
+                className="btn btn-danger"
+                disabled={estopBusy || !estopReason.trim()}
+                onClick={() => void toggleEmergencyStop(true)}
+              >
+                {estopBusy ? <span className="spinner" aria-hidden="true" /> : null}
+                Activate — refuse all demo orders
+              </button>
+            </>
+          }
+        >
+          <p className="faint">
+            While active, the platform's risk guardian refuses <strong>every</strong>{" "}
+            demo order attempt for your account — including BUY/SELL decisions in
+            paper missions (each tick then reports an honest skipped_reason and the
+            mission keeps its cadence). This is a safety control, not a delete.
+          </p>
+          <div className="field">
+            <label className="label" htmlFor="estop-reason">Reason (required)</label>
+            <input
+              id="estop-reason"
+              className="input"
+              value={estopReason}
+              maxLength={200}
+              onChange={(e) => setEstopReason(e.target.value)}
+              placeholder="e.g. reviewing strategy behaviour"
             />
           </div>
         </Modal>

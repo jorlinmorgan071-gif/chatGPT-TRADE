@@ -146,6 +146,50 @@ describe("LiveMarketPanel", () => {
     expect(screen.getAllByText("12:00:00 UTC").length).toBeGreaterThan(0);
   });
 
+  it("quotes-only mode subscribes WITHOUT a timeframe (bookTicker) and states no klines by design", async () => {
+    let handler: Handler | null = null;
+    vi.mocked(openMarketStream).mockImplementation((opts) => {
+      handler = opts as unknown as Handler;
+      return { close: () => opts.onStatus({ phase: "stopped", detail: "stopped by the user", lastActivityAt: null, upstreamConnected: null, provider: null, lastMessageAt: null }) };
+    });
+
+    renderWithProviders(<LiveMarketPanel initialInstrument="BTCUSDT" />);
+    // Switch the stream type to quotes-only.
+    await userEvent.selectOptions(
+      screen.getByRole("combobox", { name: /Stream type/i }),
+      "quotes",
+    );
+    await userEvent.click(screen.getByRole("button", { name: "Start live stream" }));
+    // The subscription carries NO timeframe — the platform's bookTicker
+    // stream (quote events only).
+    expect(openMarketStream).toHaveBeenCalledWith(
+      expect.objectContaining({ instrument: "BTCUSDT", timeframe: undefined }),
+    );
+    (handler as unknown as Handler).onStatus({
+      phase: "live",
+      detail: "upstream: websocket-upstream",
+      lastActivityAt: Date.now(),
+      upstreamConnected: true,
+      provider: "binance",
+      lastMessageAt: "2026-12-31T12:00:01",
+    });
+    (handler as unknown as Handler).onEvent({
+      type: "quote",
+      instrument: "BTCUSDT",
+      bid: 60000.5,
+      ask: 60001.5,
+      timestamp: "2026-12-31T12:00:00",
+      transport: "websocket",
+    });
+    await waitFor(() => expect(screen.getByText("60000.50")).toBeInTheDocument());
+    // Honest mode label: no kline events BY DESIGN on this subscription —
+    // never a misleading "waiting for candles" placeholder.
+    expect(
+      screen.getByText(/Quotes-only subscription — the platform streams bookTicker/i),
+    ).toBeInTheDocument();
+    expect(screen.queryByText(/No candle yet/i)).not.toBeInTheDocument();
+  });
+
   it("marks completed candles and counts updates per opened_at", async () => {
     let handler: Handler | null = null;
     vi.mocked(openMarketStream).mockImplementation((opts) => {
@@ -240,7 +284,7 @@ describe("LiveMarketPanel", () => {
     // Loading a draft fills the controls; removing it clears storage.
     await userEvent.click(screen.getByRole("button", { name: "Add BTCUSDT · 1m" })); // no duplicate
     expect(JSON.parse(localStorage.getItem("morgaen.watchlist.draft.v1") ?? "[]")).toHaveLength(1);
-    await userEvent.selectOptions(screen.getByLabelText("Stream timeframe"), "5m");
+    await userEvent.selectOptions(screen.getByLabelText("Stream type (timeframe, or quotes only)"), "5m");
     await userEvent.click(screen.getByRole("button", { name: "Remove BTCUSDT 1m from watchlist" }));
     expect(JSON.parse(localStorage.getItem("morgaen.watchlist.draft.v1") ?? "[]")).toHaveLength(0);
   });

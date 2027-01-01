@@ -343,14 +343,22 @@ export interface StrategyReport {
   cost_stress: {
     base_costs?: Record<string, unknown> | null;
     runs: { costs: Record<string, unknown>; net_pnl_total: number; trade_count: number }[];
-    sensitivity?: {
-      note: string;
-      net_pnl_cheapest: number;
-      net_pnl_costliest: number;
-      delta: number;
-      spread_from: number;
-      spread_to: number;
-    } | null;
+    /** Numeric sensitivity, OR — when the strategy took no trades under
+     *  the stress scenarios — the explicit unavailable marker (Zhimski
+     *  25af18b: zero trades means sensitivity is UNDEFINED, never a
+     *  misleading 0.0 delta that would read as cost-insensitive). */
+    sensitivity?:
+      | {
+          note: string;
+          net_pnl_cheapest: number;
+          net_pnl_costliest: number;
+          delta: number;
+          spread_from: number;
+          spread_to: number;
+          unavailable?: boolean;
+        }
+      | { unavailable: true; note: string }
+      | null;
   };
   verdict: string;
 }

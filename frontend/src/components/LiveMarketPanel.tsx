@@ -105,9 +105,10 @@ export function LiveMarketPanel({ initialInstrument }: { initialInstrument: stri
     setEventCount(0);
     setGapObserved(false);
     streamRef.current?.close();
+    const quotesOnly = timeframe === "quotes";
     streamRef.current = openMarketStream({
       instrument: instrument.trim().toUpperCase(),
-      timeframe,
+      timeframe: quotesOnly ? undefined : timeframe,
       onEvent: (event: StreamEvent) => {
         setEventCount((n) => n + 1);
         if (isQuoteEvent(event)) {
@@ -218,18 +219,19 @@ export function LiveMarketPanel({ initialInstrument }: { initialInstrument: stri
           />
         </label>
         <label>
-          <span className="faint">Timeframe</span>
+          <span className="faint">Stream type</span>
           <select
             className="input"
             value={timeframe}
             onChange={(e) => setTimeframe(e.target.value)}
-            aria-label="Stream timeframe"
+            aria-label="Stream type (timeframe, or quotes only)"
           >
             {TIMEFRAMES.map((t) => (
               <option key={t} value={t}>
-                {t}
+                {t} candles
               </option>
             ))}
+            <option value="quotes">quotes only (bookTicker)</option>
           </select>
         </label>
         {running ? (
@@ -352,7 +354,7 @@ export function LiveMarketPanel({ initialInstrument }: { initialInstrument: stri
             <div className={`analysis-layer${candle.complete ? "" : " forming"}`}>
               <div style={{ display: "flex", gap: 8, alignItems: "center", flexWrap: "wrap" }}>
                 <strong>
-                  {instrument} · {timeframe} candle
+                  {instrument} · {timeframe === "quotes" ? "quotes" : timeframe} candle
                 </strong>
                 {candle.complete ? (
                   <span className="chip chip-ok">completed</span>
@@ -404,8 +406,13 @@ export function LiveMarketPanel({ initialInstrument }: { initialInstrument: stri
                 </table>
               </div>
             </div>
-          ) : running ? (
+          ) : running && timeframe !== "quotes" ? (
             <p className="faint">No candle yet — the platform fans out kline events as they arrive.</p>
+          ) : running && timeframe === "quotes" ? (
+            <p className="faint">
+              Quotes-only subscription — the platform streams bookTicker
+              updates (bid/ask) and no kline events by design.
+            </p>
           ) : null}
         </div>
       ) : null}

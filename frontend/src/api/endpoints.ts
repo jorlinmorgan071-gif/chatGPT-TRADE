@@ -333,6 +333,13 @@ export const demoMissions = {
     tools.invoke("demo.mission.tick", { mission_id }) as Promise<
       ToolInvocation & { output: DemoMission & Record<string, unknown> }
     >,
+  /** Eurelia's build: transition to running AND schedule the first worker
+   *  tick (Lin's durable queue) — the mission then advances via the worker.
+   *  Absent on Lin's build (resume + manual ticks there); probe before use. */
+  start: (mission_id: string, reason = "started from workstation") =>
+    tools.invoke("demo.mission.start", { mission_id, reason }) as Promise<
+      ToolInvocation & { output: DemoMission & Record<string, unknown> }
+    >,
 };
 
 // ------------------- Mission 03: price alert rules --------------------- //
