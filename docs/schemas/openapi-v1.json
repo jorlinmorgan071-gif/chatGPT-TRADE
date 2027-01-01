@@ -1077,6 +1077,77 @@
         "title": "SessionOut",
         "type": "object"
       },
+      "SpecialistEvidence": {
+        "additionalProperties": false,
+        "description": "Strict response schema for specialist evidence at the API boundary.\n\nThis is the WIRE CONTRACT: unknown keys are REJECTED (``extra=\n\"forbid\"``) so a foreign vocabulary \u2014 e.g. Zhimski's native\n``calculations`` field \u2014 can never be silently accepted or dropped\nat this boundary. Producer-specific vocabularies are translated only\nby the clearly named integration adapter\n(``moneypulator.integration.zhimski_evidence``), never by a global\nalias. The runtime-internal model (``agents.ai_runtime``) keeps\n``extra=\"ignore\"`` because it is constructed from messy tool\noutput; THIS model is the boundary that must stay strict.",
+        "properties": {
+          "deterministic_calculations": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Deterministic Calculations",
+            "type": "array"
+          },
+          "hypotheses": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Hypotheses",
+            "type": "array"
+          },
+          "interpretations": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Interpretations",
+            "type": "array"
+          },
+          "missing_inputs": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Missing Inputs",
+            "type": "array"
+          },
+          "observed_facts": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Observed Facts",
+            "type": "array"
+          },
+          "quality": {
+            "default": "unstructured",
+            "title": "Quality",
+            "type": "string"
+          },
+          "tool_references": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Tool References",
+            "type": "array"
+          },
+          "veto": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Veto"
+          },
+          "veto_reason": {
+            "default": "",
+            "title": "Veto Reason",
+            "type": "string"
+          }
+        },
+        "title": "SpecialistEvidence",
+        "type": "object"
+      },
       "SpecialistOut": {
         "properties": {
           "answer": {
@@ -1109,14 +1180,12 @@
           "evidence": {
             "anyOf": [
               {
-                "additionalProperties": true,
-                "type": "object"
+                "$ref": "#/components/schemas/SpecialistEvidence"
               },
               {
                 "type": "null"
               }
-            ],
-            "title": "Evidence"
+            ]
           },
           "model_id": {
             "anyOf": [

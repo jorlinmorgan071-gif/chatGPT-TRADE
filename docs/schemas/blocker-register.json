@@ -2,7 +2,7 @@
   "blockers": [
     {
       "acceptance_test": "A merged candidate identified by ONE full SHA carries all four branches' work; python scripts/integration_gates.py --candidate <path> passes twice; the harness exercises the SSE surface (no longer absent).",
-      "evidence": "No authorised merged tree exists; all four branches independent (re-verified 2027-01-01 at the RE-FROZEN tips: main 667a7a5, lin base 9cb2e85 with docs-only commits on top, zhimski a1c409e, eurelia 60830a5, morgaen 5490df5; zero integration refs on the remote). The harness reports stream_surface absent on every branch's own component.",
+      "evidence": "No authorised merged tree exists; all four branches independent (re-verified 2027-01-02, Mission 10 freeze from live Git: main 667a7a5, lin base 1e135a7, zhimski 0a5015d (round 5: adapter spec authored), eurelia b37b6b0 (round 3: F2 fixed at the tip), morgaen c15da40 (round 4: M10 frontend/e2e/docs delta) - docs/schemas/freeze-manifest.json; zero integration refs on the remote). The harness reports stream_surface absent on every branch's own component.",
       "id": "B0",
       "owner": "lead-architect",
       "remedy": "Owner reviews and explicitly approves docs/integration-branch-proposal.md (the integration/mission-09 branch + exact command sequence) in writing; then the captain executes it step by step with gates after every commit. All other tracked blockers are now closed or design-only (verified at the frozen tips 2027-01-01).",
@@ -22,14 +22,14 @@
       "title": "DELETE /auth/api-keys/{id} admin-principal service 500"
     },
     {
-      "acceptance_test": "MORG\u00c6N renames observed -> observed_facts in ai.ts; then tests/test_peer_compatibility.py::TestFindingF1 is updated to assert the fix (it currently pins the outlier accurately).",
+      "acceptance_test": "MORGÆN renames observed -> observed_facts in ai.ts; then tests/test_peer_compatibility.py::TestFindingF1 is updated to assert the fix (it currently pins the outlier accurately).",
       "aka": "F1-evidence-field-naming (integration manifest)",
       "canonical_rule": "observed_facts is the canonical field (both producers agree). Second field is producer-specific: Lin emits deterministic_calculations (agent turns); Zhimski emits calculations (research.chart). Consumers must read observed_facts and treat the calculation field per the catalogue row they consume.",
       "evidence": "At a4e8911 (re-verified 2027-01-01) frontend/src/api/ai.ts types evidence as { observed?, calculations?, ... }. BOTH producers emit observed_facts: Lin's SpecialistEvidence (live schema asserted in tests/test_peer_compatibility.py) and Zhimski's research.chart (his source at e9d5d86 emits observed_facts/calculations). The consumer's 'observed' key reads undefined at runtime; his index signature hides it from TypeScript.",
       "id": "B8",
       "owner": "morgaen",
       "remedy": "Frontend-only rename on his branch. Lin deliberately adds NO alias: two consistent producers must not gain speculative keys for one consumer typo.",
-      "resolution_evidence": "Verified at MORG\u00c6N's remote tip 5490df5 (commit 810e616, 2027-01-01): ai.ts uses observed_facts + deterministic_calculations per the canonical rule; Zhimski's calculations consumers untouched (correct). Acceptance: tests/test_peer_compatibility.py pins the canonical key at his recorded SHA.",
+      "resolution_evidence": "Verified at MORGÆN's remote tip 5490df5 (commit 810e616, 2027-01-01): ai.ts uses observed_facts + deterministic_calculations per the canonical rule; Zhimski's calculations consumers untouched (correct). Acceptance: tests/test_peer_compatibility.py pins the canonical key at his recorded SHA.",
       "severity": "contract-mismatch",
       "state": "closed-by-peer",
       "title": "Specialist evidence field naming: consumer key 'observed' matches neither producer"
@@ -47,7 +47,7 @@
     },
     {
       "acceptance_test": "tests/test_agent_evidence.py::TestEvidenceHistoricalPersistence (passes).",
-      "evidence": "Traced end-to-end with proof: DB model = assistant Message.metadata_json (JSON column); write path = agent-turn persists specialist_evidence + risk_veto + disagreement + partial_failures; historical reload = GET /api/v1/conversations/{id}/messages returns the full evidence; durability = a FRESH database session sees the same bytes (tests/test_agent_evidence.py::TestEvidenceHistoricalPersistence - API reload + fresh-session + tenancy). MORG\u00c6N's Mission 07 commit 41274b4 already renders persisted specialist evidence from this surface.",
+      "evidence": "Traced end-to-end with proof: DB model = assistant Message.metadata_json (JSON column); write path = agent-turn persists specialist_evidence + risk_veto + disagreement + partial_failures; historical reload = GET /api/v1/conversations/{id}/messages returns the full evidence; durability = a FRESH database session sees the same bytes (tests/test_agent_evidence.py::TestEvidenceHistoricalPersistence - API reload + fresh-session + tenancy). MORGÆN's Mission 07 commit 41274b4 already renders persisted specialist evidence from this surface.",
       "id": "R2",
       "owner": "lin",
       "scope_note": "The historical surface is message metadata. GET /api/v1/ai/turns carries turn-level provenance (routing/usage), not specialist evidence - an additive dedicated query surface is a future proposal if the lead wants it; not claimed, not a gap in persistence.",
@@ -56,9 +56,9 @@
       "title": "Is per-specialist evidence persisted and historically retrievable?"
     },
     {
-      "acceptance_test": "MORG\u00c6N marks strategy_name required in his types (or supplies it always); the compatibility test keeps pinning the live schema.",
+      "acceptance_test": "MORGÆN marks strategy_name required in his types (or supplies it always); the compatibility test keeps pinning the live schema.",
       "canonical_schema": "Required: demo_account_id, name, strategy_name (the live tool is the contract; see docs/contract-catalogue.md and docs/schemas/tools-v1.json).",
-      "evidence": "Live tool requires [demo_account_id, name, strategy_name] (asserted against the real input model in tests/test_peer_compatibility.py::TestDemoMissionConfigCompatibility); MORG\u00c6N's demoMissions.create TypeScript marks strategy_name optional. Omitting it yields an honest 422. His UI paths supply it, so no runtime break is observed.",
+      "evidence": "Live tool requires [demo_account_id, name, strategy_name] (asserted against the real input model in tests/test_peer_compatibility.py::TestDemoMissionConfigCompatibility); MORGÆN's demoMissions.create TypeScript marks strategy_name optional. Omitting it yields an honest 422. His UI paths supply it, so no runtime break is observed.",
       "id": "R3",
       "owner": "morgaen",
       "remedy": "Consumer-side fix on his branch. No producer change.",
@@ -66,10 +66,21 @@
       "severity": "consumer-looseness",
       "state": "closed-by-peer",
       "title": "demo.mission.create.strategy_name optional in frontend types, required by the live tool"
+    },
+    {
+      "acceptance_test": "tests/test_evidence_boundary.py (25 tests) + tests/test_agent_evidence.py::TestEvidenceHistoricalPersistence; the schema is machine-verifiable via docs/schemas/openapi-v1.json (SpecialistEvidence component, extra=forbid).",
+      "evidence": "Requested by MORGAEN (Mission 09 report, Requests carried): SpecialistOut.evidence was dict[str, Any] - loose at the API boundary, so the observed_facts contract could only be functionally verified, and the user-writable message-metadata path could forge platform provenance. IMPLEMENTED on this branch (Mission 10): strict SpecialistEvidence wire schema in api/schemas.py (observed_facts + deterministic_calculations + interpretations + hypotheses + missing_inputs + tool_references + runtime-derived quality label + veto/veto_reason; unknown keys REJECTED with actionable errors naming the offending key); typed evidence_schema_violation read error for malformed persisted rows (names role + field); reserved SYSTEM_MESSAGE_METADATA_KEYS rejected on the client POST path (forgery protection); Zhimski's native calculations preserved at his domain boundary and translated ONLY by the clearly named integration adapter moneypulator.integration.zhimski_evidence (never a global alias); persistence/reload re-proven through the strict model. ALIGNMENT (round 5): Zhimski authored the producer-side adapter spec evidence-adapter/1.0 (docs/evidence-adapter-spec.md at his tip 0a5015d) with a reference implementation and round-trip tests; lin's platform adapter was ALIGNED to that spec exactly (calculations->deterministic_calculations the only rename, fail-closed validation incl. null and empty/whitespace-item rejection with the evidence_adapter_rejected marker, lossless verbatim copy, no invention of platform-owned fields). At candidate assembly his round-trip tests re-point from his tests/-reference to the platform adapter (a recorded step-2 decision); his spec section 6's extra=ignore consumer premise is superseded by R8's strict extra=forbid wire boundary - the adapter's output validates through the strict model by construction.",
+      "id": "R8",
+      "owner": "lin",
+      "remedy": "Closed on this branch. MORGAEN's E2E preflight can now machine-verify the evidence contract from the published OpenAPI artifact pre-journey instead of functionally.",
+      "reported_by": "morgaen (Mission 09 report, Requests carried)",
+      "severity": "consumer-verification-gap",
+      "state": "closed-on-lin-branch",
+      "title": "SpecialistOut.evidence untyped at the API boundary (machine-verifiability + forgery gap)"
     }
   ],
   "date": "2027-01-01",
-  "notes": "B7 and R2 carry executable acceptance tests on this branch. B8/R3 are precise requests to MORG\u00c6N with canonical rules published. R1 is a design-only proposal. B0 is the lead's own gate with the full execution packet prepared (docs/lead-execution-packet.md).",
+  "notes": "B7 and R2 carry executable acceptance tests on this branch. B8/R3 are precise requests to MORGÆN with canonical rules published. R1 is a design-only proposal. B0 is the lead's own gate with the full execution packet prepared (docs/lead-execution-packet.md).",
   "prepared_at_branch": "agent/lin-platform",
   "prepared_at_commit": "1faef5f",
   "prepared_by": "lin",

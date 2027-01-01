@@ -2,7 +2,7 @@
   "component": {
     "api_version": "0.1.0",
     "branch": "agent/lin-platform",
-    "commit": "64b719deb8cb21fa9f43e2eb22fe1a1072a7c8e5",
+    "commit": "1e135a708c8c31799a227fa91c8109446bdccc37",
     "migration_heads": [
       "a7c94e2bd301"
     ],
@@ -38,28 +38,29 @@
       "expected_compatible_contract": "the runner accepts head == b2d3e4f5a6c7 OR any descendant that is the deterministic merge revision (mrg176412920527heads for the frozen heads), i.e. an ancestry check instead of head equality",
       "id": "F2-market-runner-head-assertion",
       "owner": "agent/eurelia-market",
-      "resolution": "Eurelia relaxes REQUIRED_HEAD to an ancestry check (b2d3e4f5a6c7 must be an ancestor of the candidate head; the candidate head must be a single head) on her branch before the candidate assembly, or the lead authorises the captain to make exactly that change on the candidate and records it in the execution log. No other change to the runner.",
+      "resolution": "Fix on EURELIA'S OWN BRANCH before candidate assembly, using graph-aware validation (NOT a weakening or removal): (1) the expected migration revision b2d3e4f5a6c7 must be verified as an ANCESTOR of the candidate's effective head; (2) the candidate must have exactly ONE effective head after reconciliation; (3) required tables/columns/indexes still verified. MANDATORY TESTS accompanying the fix: pre-migration rejection, correct ancestry acceptance, unrelated branch rejection, multiple-head refusal, database drift detection.",
+      "resolution_evidence": "FIXED by Eurelia at b37b6b07464d026a66a175a013d1f7ad8de4cf12 ('feat(F2): migration ANCESTRY acceptance + PG boundary/upgrade safety', verified read-only 2027-01-02): scripts/market_regression.py now implements validate_alembic_ancestry (\"ancestry, never exact-head equality\") - walks the revision DAG, refuses multiple effective heads, requires REQUIRED_ANCESTOR b2d3e4f5a6c7 present AND ancestral with distance proof, requires the full chain fdd0a4f2b791->1c9198287f6e->be943b9f6cd8->a1f2c4d7e8b9->b2d3e4f5a6c7, verifies the ACTUAL DATABASE (alembic_version == single head, market tables, partial unique index uq_orders_user_idempotency UNIQUE+partial with right columns, risk_limits percent precision >=8 scale 4) plus alembic check drift. The exact-head assertion is GONE ('!= REQUIRED_HEAD' absent from source). Her tests/test_market_regression_runner.py (16 tests) covers ALL five mandatory scenarios and more: pre-M09 head rejected, merged/linear/exact-head descendants accepted, unrelated branch rejected, divergent branch rejected, multiple heads rejected, broken graph rejected, fresh-db acceptance, not-upgraded/unknown-id rejection, missing table/partial-index/non-unique-index rejection, migration drift rejected. Operator contract: docs/integration-readiness.md. Pinned by tests/test_peer_compatibility.py::test_f2_fix_is_pinned_at_the_peer_tip.",
       "severity": "tooling-incompatibility",
-      "status": "open-request-to-peer"
+      "status": "resolved-by-peer"
     }
   ],
   "generated_by": "scripts/export_manifest.py",
   "manifest_version": "1.0",
-  "peer_verification_note": "All three peer SHAs re-verified read-only on 2027-01-01 (Mission 09 freeze, RE-FROZEN twice same day): Zhimski a1c409e (two additive commits over the first-frozen 94da667: candidate test pack + M09 report; tests/docs only, src/alembic/pyproject untouched per path-limited diff; head still 55a0b68f279a, tests/conftest.py byte-identical to Lin's; his report confirms clean tree, remote == local, gates green twice 941 passed + 4 skipped, fresh-venv clean-install gate green), Eurelia 60830a5 (THREE commits over the Mission 09 directive anchor 42c011c: full route-layer threadpool convergence + idempotency arbiter c1db4bf, PostgreSQL adversarial parity + risk_limits precision fix cb5c1ea, market-layer regression runner 60830a5; TWO NEW MIGRATIONS a1f2c4d7e8b9 (orders idempotency unique) + b2d3e4f5a6c7 (risk_limits pct precision) - head moved be943b9f6cd8 -> b2d3e4f5a6c7, still one linear chain, ZERO content/DDL conflicts across branches (migration_map verified); her b7-convergence.md is the merge-time B7 briefing: only textual conflict is auth.py, resolution documented; F2 finding recorded: her runner's REQUIRED_HEAD assertion cannot pass on the unified candidate), MORGAEN 5490df5 (unchanged; AI consumption holds; B8 FIXED at 810e616 with canonical observed_facts/deterministic_calculations; R3 fixed - strategy_name now required).",
+  "peer_verification_note": "All three peer SHAs re-verified read-only from live Git (Mission 10 re-freeze, 2027-01-02; machine manifest: docs/schemas/freeze-manifest.json): Zhimski 0a5015d (round 5 re-freeze: his Mission 10 delta over a1c409e is tests/docs only - backend untouched; he authored the evidence-adapter SPEC evidence-adapter/1.0 with a reference implementation + 269 lines of round-trip tests - the producer-side contract of lin's platform adapter, which lin ALIGNED to the spec exactly (empty-item rejection, evidence_adapter_rejected marker, null rejection, lossless copy); head 55a0b68f279a UNCHANGED), Eurelia b37b6b0 (round 3 re-freeze, caught by the end-of-work re-fetch 2027-01-02: ONE commit 'feat(F2): migration ANCESTRY acceptance + PG boundary/upgrade safety' over 60830a5 - runner/scripts/tests/docs only, NO migrations (head still b2d3e4f5a6c7), NO src route/model changes; F2 RESOLVED BY PEER: validate_alembic_ancestry replaces the exact-head assertion, 16 regression tests cover all five mandatory scenarios + DB index/precision checks - see the F2 finding; her freeze + clean-state confirmation still REQUESTED), MORGAEN c15da40 (round 4 re-freeze: his Mission 10 delta over b4938d1 is seven frontend/e2e/docs commits - backend untouched; M10 final E2E harness at 6da8ce1 (M09's 1cef7a0 an ancestor); provider-state-aware AI journeys (roster-read, recorded skips when no free model routable); acceptance matrix from live registries: 70-tool union, 32-table union, three divergent heads confirmed; freeze CONFIRMED per his M10 report (remote == local, clean, verified after push); his carried request R8 is now CLOSED on lin's branch - strict typed SpecialistOut.evidence, machine-verifiable via docs/schemas/openapi-v1.json).",
   "peers": {
     "agent/eurelia-market": {
       "role": "market infrastructure: SSE stream, providers, PaperBroker, runner",
-      "sha": "60830a5c343294d631dfb8e30e2e1747ddd714e4",
+      "sha": "b37b6b07464d026a66a175a013d1f7ad8de4cf12",
       "verified_read_only": true
     },
     "agent/morgaen-experience": {
       "role": "frontend workstation + e2e",
-      "sha": "5490df5acd37fab2d3db97ed106c1f07ba9dc284",
+      "sha": "c15da40902b986c4eb8e1d4c45e1eef4d5d308e5",
       "verified_read_only": true
     },
     "agent/zhimski-intelligence": {
       "role": "intelligence: chart/documents/dataset/research tools, quant engines",
-      "sha": "a1c409e7253b0cb90c8942d2bbc60503553ca736",
+      "sha": "0a5015d455c03936d5fcbb4a6dfc9bce33d52492",
       "verified_read_only": true
     }
   },

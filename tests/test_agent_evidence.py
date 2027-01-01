@@ -692,6 +692,19 @@ class TestEvidenceHistoricalPersistence:
         assert evidence["quality"] == "tool_backed"
         assert "risk_veto" in metadata
 
+        # R8 (Mission 10): the persisted evidence must satisfy the STRICT
+        # wire schema (machine-verifiable for MORGÆN's E2E preflight),
+        # and the turn RESPONSE must have crossed that same boundary.
+        from moneypulator.api.schemas import SpecialistEvidence
+
+        strict = SpecialistEvidence.model_validate(evidence)
+        assert strict.quality == "tool_backed"
+        assert "calculations" not in SpecialistEvidence.model_fields, (
+            "no global alias may ever appear in the wire schema"
+        )
+        response_evidence = turn.json()["specialists"][0]["evidence"]
+        SpecialistEvidence.model_validate(response_evidence)
+
         # 2. Durability: a FRESH database session sees the same bytes.
         with session_factory() as db:
             from moneypulator.db.models import Message

@@ -417,6 +417,62 @@ class TestEmitReconciliation:
 # --------------------------------------------------------------------------- #
 
 
+def _build_union_rehearsal(tmp_path: Path):
+    """Assemble the four-branch migration UNION + generated merge revision
+    in a throwaway directory (read-only via git show; nothing touches this
+    branch or any shared database). Returns (cfg, versions_dir, merge_id)."""
+    import shutil
+
+    from alembic import command  # noqa: F401 - used by callers
+    from alembic.config import Config
+    from alembic.script import ScriptDirectory
+
+    script_dir = tmp_path / "alembic"
+    versions = script_dir / "versions"
+    versions.mkdir(parents=True)
+    shutil.copy(ROOT / "alembic.ini", tmp_path / "alembic.ini")
+    # env.py comes from this branch (the integration base).
+    shutil.copy(ROOT / "alembic" / "env.py", script_dir / "env.py")
+
+    # 1. Union of all four branches' migration files (read-only).
+    written = 0
+    for ref in DEFAULT_REFS:
+        listing = subprocess.run(  # noqa: S603 - fixed args
+            ["git", "ls-tree", "--name-only", "-r", ref,
+             "alembic/versions/"],
+            capture_output=True, text=True, check=True, cwd=ROOT,
+        )
+        for path in listing.stdout.splitlines():
+            if not path.endswith(".py") or "__pycache__" in path:
+                continue
+            blob = subprocess.run(  # noqa: S603 - fixed args
+                ["git", "show", f"{ref}:{path}"],
+                capture_output=True, text=True, check=True, cwd=ROOT,
+            )
+            (versions / Path(path).name).write_text(blob.stdout)
+            written += 1
+    assert written >= 9, f"expected the union graph, got {written} files"
+
+    # 2. The pre-merge graph must show the three known heads.
+    cfg = Config(str(tmp_path / "alembic.ini"))
+    cfg.set_main_option("script_location", str(script_dir))
+    script = ScriptDirectory.from_config(cfg)
+    assert sorted(script.get_heads()) == [
+        "55a0b68f279a", "a7c94e2bd301", "b2d3e4f5a6c7",
+    ]
+
+    # 3. Generate the merge revision IN THE ISOLATED COPY.
+    out = emit_reconciliation(versions)
+    body = out.read_text()
+    for forbidden in ("op.create", "op.drop", "op.alter",
+                      "op.execute", "INSERT", "DELETE", "UPDATE"):
+        assert forbidden not in body, (
+            f"merge revision must be pure; found {forbidden}"
+        )
+    merge_id = ScriptDirectory.from_config(cfg).get_heads()[0]
+    return cfg, versions, merge_id
+
+
 @pytest.mark.skipif(
     not _peer_refs_available(),
     reason="peer branch refs not present in this checkout (single-branch CI)",
@@ -436,54 +492,11 @@ class TestIsolatedReconciliationRehearsal:
     """
 
     def test_full_four_branch_reconciliation_in_isolation(self, tmp_path):
-        import shutil
-
         from alembic import command
-        from alembic.config import Config
         from alembic.script import ScriptDirectory
+        from sqlalchemy import create_engine, text
 
-        script_dir = tmp_path / "alembic"
-        versions = script_dir / "versions"
-        versions.mkdir(parents=True)
-        shutil.copy(ROOT / "alembic.ini", tmp_path / "alembic.ini")
-        # env.py comes from this branch (the integration base).
-        shutil.copy(ROOT / "alembic" / "env.py", script_dir / "env.py")
-
-        # 1. Union of all four branches' migration files (read-only).
-        written = 0
-        for ref in DEFAULT_REFS:
-            listing = subprocess.run(  # noqa: S603 - fixed args
-                ["git", "ls-tree", "--name-only", "-r", ref,
-                 "alembic/versions/"],
-                capture_output=True, text=True, check=True, cwd=ROOT,
-            )
-            for path in listing.stdout.splitlines():
-                if not path.endswith(".py") or "__pycache__" in path:
-                    continue
-                blob = subprocess.run(  # noqa: S603 - fixed args
-                    ["git", "show", f"{ref}:{path}"],
-                    capture_output=True, text=True, check=True, cwd=ROOT,
-                )
-                (versions / Path(path).name).write_text(blob.stdout)
-                written += 1
-        assert written >= 9, f"expected the union graph, got {written} files"
-
-        # 2. The pre-merge graph must show the three known heads.
-        cfg = Config(str(tmp_path / "alembic.ini"))
-        cfg.set_main_option("script_location", str(script_dir))
-        script = ScriptDirectory.from_config(cfg)
-        assert sorted(script.get_heads()) == [
-            "55a0b68f279a", "a7c94e2bd301", "b2d3e4f5a6c7",
-        ]
-
-        # 3. Generate the merge revision IN THE ISOLATED COPY.
-        out = emit_reconciliation(versions)
-        body = out.read_text()
-        for forbidden in ("op.create", "op.drop", "op.alter",
-                          "op.execute", "INSERT", "DELETE", "UPDATE"):
-            assert forbidden not in body, (
-                f"merge revision must be pure; found {forbidden}"
-            )
+        cfg, _versions, merge_id = _build_union_rehearsal(tmp_path)
 
         # 4. Fresh-database upgrade through the WHOLE merged graph.
         db_url = f"sqlite:///{tmp_path}/rehearsal.db"
@@ -493,7 +506,7 @@ class TestIsolatedReconciliationRehearsal:
         script = ScriptDirectory.from_config(cfg)
         heads = script.get_heads()
         assert len(heads) == 1, f"one head required, got {heads}"
-        merge_id = heads[0]
+        assert heads[0] == merge_id
         merged = script.get_revision(merge_id)
         parents = merged.down_revision
         if isinstance(parents, str):
@@ -501,8 +514,6 @@ class TestIsolatedReconciliationRehearsal:
         assert sorted(parents) == [
             "55a0b68f279a", "a7c94e2bd301", "b2d3e4f5a6c7",
         ], "the merge revision must parent ALL three divergent heads"
-
-        from sqlalchemy import create_engine, text
 
         engine = create_engine(db_url)
         with engine.connect() as conn:
@@ -528,4 +539,65 @@ class TestIsolatedReconciliationRehearsal:
         assert not list((ROOT / "alembic" / "versions").glob("mrg*")), (
             "a merge revision exists on this branch - the Mission 08 "
             "boundary forbids it"
+        )
+
+
+@pytest.mark.skipif(
+    not _peer_refs_available(),
+    reason="peer branch refs not present in this checkout (single-branch CI)",
+)
+class TestPerBranchStartingSchema:
+    """Mission 10 §3: prove the merged graph upgrades from EACH branch's
+    supported starting schema - a real database at that branch's head
+    (built by upgrading through that branch's own chain, not by
+    stamping) must converge to the single merge head with every peer
+    table present. This is the pre-approval proof that no branch is
+    orphaned by the reconciliation, in disposable databases only.
+    """
+
+    @pytest.mark.parametrize("start_head,branch", [
+        ("55a0b68f279a", "zhimski"),
+        ("a7c94e2bd301", "lin"),
+        ("b2d3e4f5a6c7", "eurelia"),
+    ])
+    def test_db_at_each_branch_head_converges_to_the_merge_head(
+        self, tmp_path, start_head, branch
+    ):
+        from alembic import command
+        from sqlalchemy import create_engine, text
+
+        cfg, _versions, merge_id = _build_union_rehearsal(tmp_path)
+        db_url = f"sqlite:///{tmp_path}/start-{branch}.db"
+        cfg.attributes["db_url"] = db_url
+
+        # Build a REAL database at that branch's supported schema:
+        # upgrade through the whole graph UP TO the branch head.
+        command.upgrade(cfg, start_head)
+        engine = create_engine(db_url)
+        with engine.connect() as conn:
+            version = [r[0] for r in conn.execute(
+                text("SELECT version_num FROM alembic_version")
+            )]
+        assert version == [start_head], (
+            f"the starting DB must sit at {branch}'s head {start_head}"
+        )
+
+        # Now converge: upgrade the rest of the way to the merge head.
+        command.upgrade(cfg, "head")
+        with create_engine(db_url).connect() as conn:
+            version = [r[0] for r in conn.execute(
+                text("SELECT version_num FROM alembic_version")
+            )]
+            for table in ("users", "mission_jobs", "ai_turns",
+                          "stored_files", "forward_decisions",
+                          "paper_fills"):
+                assert conn.execute(text(
+                    f"SELECT name FROM sqlite_master WHERE name='{table}'"
+                )).fetchone(), (
+                    f"peer table {table} missing when converging from "
+                    f"{branch}'s starting schema"
+                )
+        assert version == [merge_id], (
+            f"a database starting at {branch}'s head {start_head} must "
+            f"converge to the merge head {merge_id}"
         )

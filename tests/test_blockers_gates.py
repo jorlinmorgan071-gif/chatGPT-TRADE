@@ -198,6 +198,14 @@ class TestIntegrationProposal:
         assert by_id["R3"]["state"] == "closed-by-peer"
         assert by_id["R2"]["state"] == "proven-not-a-blocker"
         assert by_id["R1"]["state"] == "proposal-published"
+        # R8 (Mission 10): strict typed SpecialistOut.evidence at the
+        # API boundary — closed on this branch, machine-verifiable.
+        assert by_id["R8"]["state"] == "closed-on-lin-branch"
+        assert "SpecialistEvidence" in by_id["R8"]["evidence"]
+        assert "zhimski_evidence" in by_id["R8"]["evidence"], (
+            "the register must name the clearly named integration "
+            "adapter (no global alias)"
+        )
 
 
 class TestCandidateAwareGates:

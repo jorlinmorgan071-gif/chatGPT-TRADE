@@ -222,6 +222,68 @@ class TestFindingF1:
         assert finding["status"] == "resolved-by-peer"
         assert "810e616" in finding["resolution_evidence"]
 
+    def test_f2_market_runner_head_assertion_resolved_by_peer(
+        self, manifest
+    ):
+        """F2 (Mission 10): Eurelia's market regression runner replaced
+        the exact-head assertion with graph-aware ANCESTRY validation.
+        The resolution must be pinned with her evidence commit, and the
+        fix must be described as ancestry (never a weakening)."""
+        finding = next(
+            f for f in manifest["findings"]
+            if f["id"] == "F2-market-runner-head-assertion"
+        )
+        assert finding["status"] == "resolved-by-peer"
+        evidence = finding["resolution_evidence"]
+        assert "b37b6b0" in evidence, (
+            "her resolution commit must be pinned (full-SHA evidence)"
+        )
+        assert "ancestry" in evidence.lower()
+        # The fix must NOT be described as a removal/weakening:
+        assert "weaken" not in evidence.lower()
+        assert "remov" not in evidence.lower()
+
+    def test_f2_fix_is_pinned_at_the_peer_tip(self, manifest):
+        """Executable read-only pin: at her RECORDED tip, the runner
+        actually implements ancestry validation (the source contains
+        the ancestry function and no exact-head equality assertion)."""
+        import subprocess as sp
+
+        peer_sha = manifest["peers"]["agent/eurelia-market"]["sha"]
+        available = sp.run(  # noqa: S603 - fixed args, read-only
+            ["git", "rev-parse", "--verify", "--quiet",
+             f"{peer_sha}^{{commit}}"],
+            capture_output=True, cwd=str(ROOT),
+        ).returncode == 0
+        if not available:
+            pytest.skip("eurelia tip not present (single-branch CI)")
+        source = sp.run(  # noqa: S603 - fixed args, read-only
+            ["git", "show", f"{peer_sha}:scripts/market_regression.py"],
+            capture_output=True, text=True, check=True, cwd=str(ROOT),
+        ).stdout
+        assert "def validate_alembic_ancestry" in source, (
+            "her recorded tip must carry the ancestry validation"
+        )
+        assert "multiple effective heads" in source, (
+            "multiple-head refusal must be implemented"
+        )
+        assert '!= REQUIRED_HEAD' not in source, (
+            "the exact-head equality assertion must be GONE"
+        )
+        # and the five mandatory test scenarios exist in her suite:
+        tests = sp.run(  # noqa: S603 - fixed args, read-only
+            ["git", "show",
+             f"{peer_sha}:tests/test_market_regression_runner.py"],
+            capture_output=True, text=True, check=True, cwd=str(ROOT),
+        ).stdout
+        for scenario in (
+            "pre_m09_head_rejected", "accepted", "unrelated_branch_rejected",
+            "multiple_heads_rejected", "drift_rejected",
+        ):
+            assert scenario in tests, (
+                f"mandatory F2 test scenario missing: {scenario}"
+            )
+
 
 # --------------------------------------------------------------------------- #
 # Peer-source verification (conditional on refs being present)

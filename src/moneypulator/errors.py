@@ -28,6 +28,9 @@ class ErrorCode:
     PROVIDER_FAILURE = "provider_failure"
     RISK_LIMIT_REACHED = "risk_limit_reached"
     UNAVAILABLE = "unavailable"
+    #: Persisted specialist evidence failed the strict wire schema on
+    #: read (data integrity violation — actionable message included).
+    EVIDENCE_SCHEMA_VIOLATION = "evidence_schema_violation"
     INTERNAL = "internal_error"
 
 

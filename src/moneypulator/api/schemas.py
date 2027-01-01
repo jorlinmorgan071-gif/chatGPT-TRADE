@@ -5,7 +5,7 @@ from __future__ import annotations
 from datetime import datetime
 from typing import Any
 
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
 
 from ..agents.types import AgentDefinition
 
@@ -18,6 +18,83 @@ class ListEnvelope(BaseModel):
     items: list[Any]
     limit: int
     offset: int
+
+
+# --------------------------------------------------------------------------- #
+# Specialist evidence — STRICT API boundary (Mission 10 · R8)
+# --------------------------------------------------------------------------- #
+
+#: Quality labels the runtime may derive for specialist evidence. The
+#: model's self-assessment is never trusted; these are runtime-derived
+#: from actual tool outcomes (agents/ai_runtime.py).
+EVIDENCE_QUALITY_LABELS = ("tool_backed", "partial", "unstructured")
+
+
+class SpecialistEvidence(BaseModel):
+    """Strict response schema for specialist evidence at the API boundary.
+
+    This is the WIRE CONTRACT: unknown keys are REJECTED (``extra=
+    "forbid"``) so a foreign vocabulary — e.g. Zhimski's native
+    ``calculations`` field — can never be silently accepted or dropped
+    at this boundary. Producer-specific vocabularies are translated only
+    by the clearly named integration adapter
+    (``moneypulator.integration.zhimski_evidence``), never by a global
+    alias. The runtime-internal model (``agents.ai_runtime``) keeps
+    ``extra="ignore"`` because it is constructed from messy tool
+    output; THIS model is the boundary that must stay strict.
+    """
+
+    model_config = ConfigDict(extra="forbid")
+
+    observed_facts: list[str] = Field(default_factory=list)
+    deterministic_calculations: list[str] = Field(default_factory=list)
+    interpretations: list[str] = Field(default_factory=list)
+    hypotheses: list[str] = Field(default_factory=list)
+    missing_inputs: list[str] = Field(default_factory=list)
+    tool_references: list[str] = Field(default_factory=list)
+    #: tool_backed | partial | unstructured (runtime-derived only)
+    quality: str = "unstructured"
+    #: Risk-guardian veto flag (other specialists leave this unset).
+    veto: bool | None = None
+    #: Concrete veto message; REQUIRED when veto is True.
+    veto_reason: str = ""
+
+    @field_validator("quality")
+    @classmethod
+    def _quality_in_vocabulary(cls, value: str) -> str:
+        if value not in EVIDENCE_QUALITY_LABELS:
+            raise ValueError(
+                f"quality must be one of {list(EVIDENCE_QUALITY_LABELS)}, "
+                f"got {value!r}"
+            )
+        return value
+
+    @model_validator(mode="after")
+    def _veto_requires_reason(self) -> SpecialistEvidence:
+        if self.veto is True and not self.veto_reason.strip():
+            raise ValueError(
+                "veto_reason is required when veto is true (an actionable "
+                "reason, never an empty refusal)"
+            )
+        return self
+
+
+#: Metadata keys the PLATFORM writes into assistant message metadata on
+#: agent turns. They are reserved: client-supplied message metadata
+#: carrying any of them is rejected with an actionable error, so the
+#: historical specialist-evidence record cannot be forged through the
+#: user-writable path (integrity, Mission 10 · R8).
+SYSTEM_MESSAGE_METADATA_KEYS: frozenset[str] = frozenset(
+    {
+        "roles_used",
+        "planner_reasoning",
+        "disagreement",
+        "partial_failures",
+        "trace_ids",
+        "risk_veto",
+        "specialist_evidence",
+    }
+)
 
 
 # --------------------------------------------------------------------------- #
@@ -104,6 +181,22 @@ class AddMessageRequest(BaseModel):
     role: str = Field(pattern=r"^(user|assistant|system|tool)$")
     content: str = Field(min_length=1, max_length=50000)
     metadata: dict[str, Any] | None = None
+
+    @field_validator("metadata")
+    @classmethod
+    def _reject_system_metadata_keys(
+        cls, value: dict[str, Any] | None
+    ) -> dict[str, Any] | None:
+        if value is None:
+            return value
+        reserved = sorted(set(value) & SYSTEM_MESSAGE_METADATA_KEYS)
+        if reserved:
+            raise ValueError(
+                f"metadata keys {reserved} are reserved for platform-written "
+                "agent-turn provenance (specialist evidence integrity); "
+                "client metadata must not carry them"
+            )
+        return value
 
 
 class MessageOut(BaseModel):

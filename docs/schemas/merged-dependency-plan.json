@@ -1,0 +1,203 @@
+{
+  "merge_base": "0f9b89c31c5ab8aac225674fc6ca2fa3b0a071fb",
+  "declared_per_branch": {
+    "lin": {
+      "fastapi": ">=0.115",
+      "uvicorn": ">=0.30",
+      "python-multipart": ">=0.0.9",
+      "sqlalchemy": ">=2.0",
+      "alembic": ">=1.13",
+      "pydantic": ">=2.7",
+      "pydantic-settings": ">=2.3",
+      "httpx": ">=0.27",
+      "pypdf": ">=4.2",
+      "pillow": ">=10.3",
+      "pypdfium2": ">=4.0",
+      "python-docx": ">=1.1",
+      "openpyxl": ">=3.1",
+      "pytesseract": ">=0.3.10"
+    },
+    "zhimski": {
+      "fastapi": ">=0.115",
+      "uvicorn": ">=0.30",
+      "sqlalchemy": ">=2.0",
+      "alembic": ">=1.13",
+      "pydantic": ">=2.7",
+      "pydantic-settings": ">=2.3"
+    },
+    "eurelia": {
+      "fastapi": ">=0.115",
+      "uvicorn": ">=0.30",
+      "sqlalchemy": ">=2.0",
+      "alembic": ">=1.13",
+      "pydantic": ">=2.7",
+      "pydantic-settings": ">=2.3"
+    },
+    "morgaen": {
+      "fastapi": ">=0.115",
+      "uvicorn": ">=0.30",
+      "sqlalchemy": ">=2.0",
+      "alembic": ">=1.13",
+      "pydantic": ">=2.7",
+      "pydantic-settings": ">=2.3"
+    }
+  },
+  "union": {
+    "alembic": [
+      "eurelia",
+      "lin",
+      "morgaen",
+      "zhimski"
+    ],
+    "fastapi": [
+      "eurelia",
+      "lin",
+      "morgaen",
+      "zhimski"
+    ],
+    "httpx": [
+      "lin"
+    ],
+    "openpyxl": [
+      "lin"
+    ],
+    "pillow": [
+      "lin"
+    ],
+    "pydantic": [
+      "eurelia",
+      "lin",
+      "morgaen",
+      "zhimski"
+    ],
+    "pydantic-settings": [
+      "eurelia",
+      "lin",
+      "morgaen",
+      "zhimski"
+    ],
+    "pypdf": [
+      "lin"
+    ],
+    "pypdfium2": [
+      "lin"
+    ],
+    "pytesseract": [
+      "lin"
+    ],
+    "python-docx": [
+      "lin"
+    ],
+    "python-multipart": [
+      "lin"
+    ],
+    "sqlalchemy": [
+      "eurelia",
+      "lin",
+      "morgaen",
+      "zhimski"
+    ],
+    "uvicorn": [
+      "eurelia",
+      "lin",
+      "morgaen",
+      "zhimski"
+    ]
+  },
+  "union_constraints": {
+    "alembic": [
+      ">=1.13"
+    ],
+    "fastapi": [
+      ">=0.115"
+    ],
+    "httpx": [
+      ">=0.27"
+    ],
+    "openpyxl": [
+      ">=3.1"
+    ],
+    "pillow": [
+      ">=10.3"
+    ],
+    "pydantic": [
+      ">=2.7"
+    ],
+    "pydantic-settings": [
+      ">=2.3"
+    ],
+    "pypdf": [
+      ">=4.2"
+    ],
+    "pypdfium2": [
+      ">=4.0"
+    ],
+    "pytesseract": [
+      ">=0.3.10"
+    ],
+    "python-docx": [
+      ">=1.1"
+    ],
+    "python-multipart": [
+      ">=0.0.9"
+    ],
+    "sqlalchemy": [
+      ">=2.0"
+    ],
+    "uvicorn": [
+      ">=0.30"
+    ]
+  },
+  "conflicts": {},
+  "notes": [
+    "The three peers declare the identical shared six; Lin adds the file/AI stack (python-multipart, httpx, pypdf, pillow, pypdfium2, python-docx, openpyxl, pytesseract).",
+    "httpx is Lin-only BY SOURCE: his openai_compat adapter uses it; Eurelia's providers use stdlib urllib (verified via git grep at the frozen tips) \u2014 no hidden transitive need.",
+    "Per-branch constraints files (Zhimski's constraints.txt) are deliberately NOT concatenated: the merged resolution is computed once, from a clean environment, over this union (the candidate regenerates its own lock the same way).",
+    "MORG\u00c6N's frontend dependencies are NOT part of the backend union (frontend/ has its own package.json lock)."
+  ],
+  "resolution": {
+    "command": "python -m venv /tmp/m10_resolve && /tmp/m10_resolve/bin/pip install --upgrade pip && /tmp/m10_resolve/bin/pip install 'alembic>=1.13' 'fastapi>=0.115' 'httpx>=0.27' 'openpyxl>=3.1' 'pillow>=10.3' 'pydantic>=2.7' 'pydantic-settings>=2.3' 'pypdf>=4.2' 'pypdfium2>=4.0' 'pytesseract>=0.3.10' 'python-docx>=1.1' 'python-multipart>=0.0.9' 'sqlalchemy>=2.0' 'uvicorn>=0.30' && /tmp/m10_resolve/bin/pip freeze",
+    "environment": "throwaway venv (python -m venv), no shared state",
+    "snapshot_file": "docs/schemas/merged-constraints-evidence.txt",
+    "resolved_versions": [
+      "alembic==1.20.1",
+      "annotated-doc==0.0.7",
+      "annotated-types==0.9.0",
+      "anyio==4.17.0",
+      "certifi==2026.11.20",
+      "click==8.5.1",
+      "et_xmlfile==2.0.0",
+      "fastapi==0.170.9",
+      "h11==0.16.0",
+      "httpcore==1.0.9",
+      "httpx==0.29.0",
+      "idna==3.22",
+      "lxml==6.2.1",
+      "Mako==1.4.3",
+      "MarkupSafe==3.0.4",
+      "openpyxl==3.1.5",
+      "opentelemetry-api==1.46.2",
+      "packaging==26.4",
+      "pillow==13.0.0",
+      "pydantic==2.14.4",
+      "pydantic-settings==2.17.0",
+      "pydantic_core==2.50.5",
+      "pypdf==7.4.2",
+      "pypdfium2==5.16.1",
+      "pytesseract==0.3.13",
+      "python-docx==1.2.0",
+      "python-dotenv==1.2.5",
+      "python-multipart==0.0.37",
+      "SQLAlchemy==2.1.10",
+      "starlette==1.11.2",
+      "typing-inspection==0.4.5",
+      "typing_extensions==4.16.0",
+      "uvicorn==0.58.0"
+    ]
+  },
+  "rehearsal": {
+    "command": "python -m venv /tmp/m10_cleaninstall && /tmp/m10_cleaninstall/bin/pip install --upgrade pip && /tmp/m10_cleaninstall/bin/pip install -c docs/schemas/merged-constraints-evidence.txt -e '.[dev]' && /tmp/m10_cleaninstall/bin/pip install pgserver 'psycopg[binary]' && /tmp/m10_cleaninstall/bin/python -m pytest tests/",
+    "result": "pip install -c docs/schemas/merged-constraints-evidence.txt -e '.[dev]' exit 0 in a fresh venv (+ pgserver/psycopg for the PG suite); full backend suite: 751 passed, 9 skipped, 2 failed - the 2 failures are the stale-freeze tests (MORG\u00c6N tip b4938d1 not yet recorded in the docs layer at rehearsal time), not resolution issues; all contract/drift/evidence/matrix suites green under the resolved versions (fastapi 0.170.9, pydantic 2.14.4, SQLAlchemy 2.1.10, alembic 1.20.1, starlette 1.11.2)"
+  },
+  "generated_by": "scripts/merged_dependency_plan.py"
+}

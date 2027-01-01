@@ -1,0 +1,4345 @@
+{
+  "merge_base": "0f9b89c31c5ab8aac225674fc6ca2fa3b0a071fb",
+  "conflict_summary": {
+    "route_conflict_candidates": 30,
+    "tool_conflict_candidates": 0
+  },
+  "branches": {
+    "lin": {
+      "ref": "origin/agent/lin-platform",
+      "commit": "1e135a708c8c31799a227fa91c8109446bdccc37",
+      "route_count": 49,
+      "tool_count": 51,
+      "routes": [
+        [
+          "DELETE",
+          "/api/v1/agents/{agent_id}"
+        ],
+        [
+          "DELETE",
+          "/api/v1/auth/api-keys/{key_id}"
+        ],
+        [
+          "DELETE",
+          "/api/v1/auth/sessions/{session_id}"
+        ],
+        [
+          "DELETE",
+          "/api/v1/files/{file_id}"
+        ],
+        [
+          "DELETE",
+          "/api/v1/memories/{memory_id}"
+        ],
+        [
+          "GET",
+          "/api/v1/agents"
+        ],
+        [
+          "GET",
+          "/api/v1/agents/{agent_id}"
+        ],
+        [
+          "GET",
+          "/api/v1/ai/models"
+        ],
+        [
+          "GET",
+          "/api/v1/ai/turns"
+        ],
+        [
+          "GET",
+          "/api/v1/audit-events"
+        ],
+        [
+          "GET",
+          "/api/v1/auth/api-keys"
+        ],
+        [
+          "GET",
+          "/api/v1/auth/sessions"
+        ],
+        [
+          "GET",
+          "/api/v1/auth/whoami"
+        ],
+        [
+          "GET",
+          "/api/v1/conversations"
+        ],
+        [
+          "GET",
+          "/api/v1/conversations/{conversation_id}"
+        ],
+        [
+          "GET",
+          "/api/v1/conversations/{conversation_id}/messages"
+        ],
+        [
+          "GET",
+          "/api/v1/events"
+        ],
+        [
+          "GET",
+          "/api/v1/files"
+        ],
+        [
+          "GET",
+          "/api/v1/memories"
+        ],
+        [
+          "GET",
+          "/api/v1/memories/export"
+        ],
+        [
+          "GET",
+          "/api/v1/memories/{memory_id}"
+        ],
+        [
+          "GET",
+          "/api/v1/metrics"
+        ],
+        [
+          "GET",
+          "/api/v1/mission-jobs"
+        ],
+        [
+          "GET",
+          "/api/v1/mission-jobs/{job_id}"
+        ],
+        [
+          "GET",
+          "/api/v1/missions"
+        ],
+        [
+          "GET",
+          "/api/v1/missions/workflows"
+        ],
+        [
+          "GET",
+          "/api/v1/missions/{mission_id}"
+        ],
+        [
+          "GET",
+          "/api/v1/notifications"
+        ],
+        [
+          "GET",
+          "/api/v1/tools"
+        ],
+        [
+          "GET",
+          "/api/v1/users"
+        ],
+        [
+          "GET",
+          "/health/live"
+        ],
+        [
+          "GET",
+          "/health/ready"
+        ],
+        [
+          "PATCH",
+          "/api/v1/memories/{memory_id}"
+        ],
+        [
+          "POST",
+          "/api/v1/agents"
+        ],
+        [
+          "POST",
+          "/api/v1/agents/{agent_id}/heartbeat"
+        ],
+        [
+          "POST",
+          "/api/v1/ai/conversations/{conversation_id}/agent-turn"
+        ],
+        [
+          "POST",
+          "/api/v1/ai/probe"
+        ],
+        [
+          "POST",
+          "/api/v1/auth/api-keys"
+        ],
+        [
+          "POST",
+          "/api/v1/auth/sessions"
+        ],
+        [
+          "POST",
+          "/api/v1/conversations"
+        ],
+        [
+          "POST",
+          "/api/v1/conversations/{conversation_id}/messages"
+        ],
+        [
+          "POST",
+          "/api/v1/files"
+        ],
+        [
+          "POST",
+          "/api/v1/memories"
+        ],
+        [
+          "POST",
+          "/api/v1/mission-jobs"
+        ],
+        [
+          "POST",
+          "/api/v1/mission-jobs/{job_id}/cancel"
+        ],
+        [
+          "POST",
+          "/api/v1/missions"
+        ],
+        [
+          "POST",
+          "/api/v1/notifications/{notification_id}/read"
+        ],
+        [
+          "POST",
+          "/api/v1/tools/{tool_name}/invoke"
+        ],
+        [
+          "POST",
+          "/api/v1/users"
+        ]
+      ],
+      "tools": [
+        "alerts.evaluate",
+        "alerts.rule.set",
+        "alerts.rules.list",
+        "backtest.run",
+        "demo.account.create",
+        "demo.account.list",
+        "demo.mission.cancel",
+        "demo.mission.create",
+        "demo.mission.get",
+        "demo.mission.list",
+        "demo.mission.pause",
+        "demo.mission.resume",
+        "demo.mission.tick",
+        "demo.order.cancel",
+        "demo.order.status",
+        "demo.order.submit",
+        "demo.orders.list",
+        "demo.positions.list",
+        "file.document.extract",
+        "file.image.analyze",
+        "file.list",
+        "file.pdf.extract",
+        "market.candles",
+        "market.health",
+        "market.observations",
+        "market.quote",
+        "math.evaluate",
+        "math.kelly",
+        "math.montecarlo",
+        "math.pips",
+        "math.stats",
+        "math.trade",
+        "memory.note",
+        "memory.recall",
+        "risk.emergency_stop",
+        "risk.limits.get",
+        "risk.limits.set",
+        "risk.sizing",
+        "strategy.evaluate",
+        "strategy.list",
+        "strategy.register",
+        "ta.atr",
+        "ta.bollinger",
+        "ta.ema",
+        "ta.fibonacci",
+        "ta.macd",
+        "ta.ohlcv",
+        "ta.rsi",
+        "ta.sma",
+        "ta.structure",
+        "time.now"
+      ],
+      "settings_fields": [
+        "ai_circuit_failure_threshold",
+        "ai_circuit_open_seconds",
+        "ai_default_timeout_seconds",
+        "ai_enabled",
+        "ai_max_parallel_agents",
+        "ai_max_prompt_chars",
+        "ai_max_tool_calls_per_turn",
+        "ai_openai_compat_api_key",
+        "ai_openai_compat_base_url",
+        "ai_per_user_concurrency",
+        "ai_probe_cooldown_seconds",
+        "ai_rate_limit_cooldown_seconds",
+        "ai_roster_file",
+        "ai_roster_stale_days",
+        "ai_work_dir",
+        "app_name",
+        "auth_required",
+        "bootstrap_admin_token",
+        "cors_origins",
+        "database_url",
+        "demo_broker",
+        "demo_broker_api_key",
+        "demo_broker_api_secret",
+        "environment",
+        "files_max_bytes",
+        "files_max_pages",
+        "files_root",
+        "files_ttl_seconds",
+        "host",
+        "log_level",
+        "market_data_api_key",
+        "market_data_base_url",
+        "market_data_provider",
+        "market_observations_retention",
+        "orchestrator_max_workers",
+        "port",
+        "rate_limit_requests",
+        "rate_limit_window_seconds",
+        "real_trading_ack",
+        "real_trading_enabled",
+        "run_migrations",
+        "secret_key",
+        "secret_key_ephemeral",
+        "tool_timeout_seconds",
+        "worker_backoff_base_seconds",
+        "worker_id",
+        "worker_lease_seconds",
+        "worker_max_attempts",
+        "worker_poll_interval_seconds"
+      ],
+      "dependencies": {
+        "fastapi": ">=0.115",
+        "uvicorn": ">=0.30",
+        "python-multipart": ">=0.0.9",
+        "sqlalchemy": ">=2.0",
+        "alembic": ">=1.13",
+        "pydantic": ">=2.7",
+        "pydantic-settings": ">=2.3",
+        "httpx": ">=0.27",
+        "pypdf": ">=4.2",
+        "pillow": ">=10.3",
+        "pypdfium2": ">=4.0",
+        "python-docx": ">=1.1",
+        "openpyxl": ">=3.1",
+        "pytesseract": ">=0.3.10"
+      },
+      "providers": {
+        "ai": [
+          "OpenAICompatProvider",
+          "ZAICLIProvider"
+        ],
+        "market": [
+          "BinanceProvider",
+          "MarketDataProvider"
+        ]
+      }
+    },
+    "zhimski": {
+      "ref": "origin/agent/zhimski-intelligence",
+      "commit": "0a5015d455c03936d5fcbb4a6dfc9bce33d52492",
+      "route_count": 41,
+      "tool_count": 61,
+      "routes": [
+        [
+          "DELETE",
+          "/api/v1/agents/{agent_id}"
+        ],
+        [
+          "DELETE",
+          "/api/v1/auth/api-keys/{key_id}"
+        ],
+        [
+          "DELETE",
+          "/api/v1/auth/sessions/{session_id}"
+        ],
+        [
+          "DELETE",
+          "/api/v1/memories/{memory_id}"
+        ],
+        [
+          "GET",
+          "/api/v1/agents"
+        ],
+        [
+          "GET",
+          "/api/v1/agents/{agent_id}"
+        ],
+        [
+          "GET",
+          "/api/v1/audit-events"
+        ],
+        [
+          "GET",
+          "/api/v1/auth/api-keys"
+        ],
+        [
+          "GET",
+          "/api/v1/auth/sessions"
+        ],
+        [
+          "GET",
+          "/api/v1/auth/whoami"
+        ],
+        [
+          "GET",
+          "/api/v1/conversations"
+        ],
+        [
+          "GET",
+          "/api/v1/conversations/{conversation_id}"
+        ],
+        [
+          "GET",
+          "/api/v1/conversations/{conversation_id}/messages"
+        ],
+        [
+          "GET",
+          "/api/v1/events"
+        ],
+        [
+          "GET",
+          "/api/v1/memories"
+        ],
+        [
+          "GET",
+          "/api/v1/memories/export"
+        ],
+        [
+          "GET",
+          "/api/v1/memories/{memory_id}"
+        ],
+        [
+          "GET",
+          "/api/v1/mission-jobs"
+        ],
+        [
+          "GET",
+          "/api/v1/mission-jobs/{job_id}"
+        ],
+        [
+          "GET",
+          "/api/v1/missions"
+        ],
+        [
+          "GET",
+          "/api/v1/missions/workflows"
+        ],
+        [
+          "GET",
+          "/api/v1/missions/{mission_id}"
+        ],
+        [
+          "GET",
+          "/api/v1/notifications"
+        ],
+        [
+          "GET",
+          "/api/v1/tools"
+        ],
+        [
+          "GET",
+          "/api/v1/users"
+        ],
+        [
+          "GET",
+          "/health/live"
+        ],
+        [
+          "GET",
+          "/health/ready"
+        ],
+        [
+          "PATCH",
+          "/api/v1/memories/{memory_id}"
+        ],
+        [
+          "POST",
+          "/api/v1/agents"
+        ],
+        [
+          "POST",
+          "/api/v1/agents/{agent_id}/heartbeat"
+        ],
+        [
+          "POST",
+          "/api/v1/auth/api-keys"
+        ],
+        [
+          "POST",
+          "/api/v1/auth/sessions"
+        ],
+        [
+          "POST",
+          "/api/v1/conversations"
+        ],
+        [
+          "POST",
+          "/api/v1/conversations/{conversation_id}/messages"
+        ],
+        [
+          "POST",
+          "/api/v1/memories"
+        ],
+        [
+          "POST",
+          "/api/v1/mission-jobs"
+        ],
+        [
+          "POST",
+          "/api/v1/mission-jobs/{job_id}/cancel"
+        ],
+        [
+          "POST",
+          "/api/v1/missions"
+        ],
+        [
+          "POST",
+          "/api/v1/notifications/{notification_id}/read"
+        ],
+        [
+          "POST",
+          "/api/v1/tools/{tool_name}/invoke"
+        ],
+        [
+          "POST",
+          "/api/v1/users"
+        ]
+      ],
+      "tools": [
+        "alerts.evaluate",
+        "alerts.rule.set",
+        "alerts.rules.list",
+        "backtest.run",
+        "chart.analyze",
+        "chart.parse",
+        "dataset.csv",
+        "dataset.xlsx",
+        "demo.account.create",
+        "demo.account.list",
+        "demo.mission.cancel",
+        "demo.mission.create",
+        "demo.mission.get",
+        "demo.mission.list",
+        "demo.mission.pause",
+        "demo.mission.resume",
+        "demo.mission.tick",
+        "demo.order.cancel",
+        "demo.order.status",
+        "demo.order.submit",
+        "demo.orders.list",
+        "demo.positions.list",
+        "documents.research",
+        "documents.verify",
+        "forward.evaluate",
+        "forward.export",
+        "forward.observe",
+        "forward.stats",
+        "market.candles",
+        "market.health",
+        "market.observations",
+        "market.quote",
+        "math.evaluate",
+        "math.kelly",
+        "math.montecarlo",
+        "math.pips",
+        "math.stats",
+        "math.trade",
+        "memory.note",
+        "memory.recall",
+        "portfolio.analyze",
+        "research.chart",
+        "research.strategies",
+        "research.strategy",
+        "risk.emergency_stop",
+        "risk.limits.get",
+        "risk.limits.set",
+        "risk.sizing",
+        "strategy.evaluate",
+        "strategy.list",
+        "strategy.register",
+        "ta.atr",
+        "ta.bollinger",
+        "ta.ema",
+        "ta.fibonacci",
+        "ta.macd",
+        "ta.ohlcv",
+        "ta.rsi",
+        "ta.sma",
+        "ta.structure",
+        "time.now"
+      ],
+      "settings_fields": [
+        "app_name",
+        "auth_required",
+        "bootstrap_admin_token",
+        "cors_origins",
+        "database_url",
+        "demo_broker",
+        "demo_broker_api_key",
+        "demo_broker_api_secret",
+        "environment",
+        "host",
+        "log_level",
+        "market_data_api_key",
+        "market_data_base_url",
+        "market_data_provider",
+        "market_observations_retention",
+        "orchestrator_max_workers",
+        "port",
+        "rate_limit_requests",
+        "rate_limit_window_seconds",
+        "real_trading_ack",
+        "real_trading_enabled",
+        "run_migrations",
+        "secret_key",
+        "secret_key_ephemeral",
+        "tool_timeout_seconds",
+        "worker_backoff_base_seconds",
+        "worker_id",
+        "worker_lease_seconds",
+        "worker_max_attempts",
+        "worker_poll_interval_seconds"
+      ],
+      "dependencies": {
+        "fastapi": ">=0.115",
+        "uvicorn": ">=0.30",
+        "sqlalchemy": ">=2.0",
+        "alembic": ">=1.13",
+        "pydantic": ">=2.7",
+        "pydantic-settings": ">=2.3"
+      },
+      "providers": {
+        "ai": [],
+        "market": [
+          "BinanceProvider",
+          "MarketDataProvider"
+        ]
+      }
+    },
+    "eurelia": {
+      "ref": "origin/agent/eurelia-market",
+      "commit": "b37b6b07464d026a66a175a013d1f7ad8de4cf12",
+      "route_count": 42,
+      "tool_count": 52,
+      "routes": [
+        [
+          "DELETE",
+          "/api/v1/agents/{agent_id}"
+        ],
+        [
+          "DELETE",
+          "/api/v1/auth/api-keys/{key_id}"
+        ],
+        [
+          "DELETE",
+          "/api/v1/auth/sessions/{session_id}"
+        ],
+        [
+          "DELETE",
+          "/api/v1/memories/{memory_id}"
+        ],
+        [
+          "GET",
+          "/api/v1/agents"
+        ],
+        [
+          "GET",
+          "/api/v1/agents/{agent_id}"
+        ],
+        [
+          "GET",
+          "/api/v1/audit-events"
+        ],
+        [
+          "GET",
+          "/api/v1/auth/api-keys"
+        ],
+        [
+          "GET",
+          "/api/v1/auth/sessions"
+        ],
+        [
+          "GET",
+          "/api/v1/auth/whoami"
+        ],
+        [
+          "GET",
+          "/api/v1/conversations"
+        ],
+        [
+          "GET",
+          "/api/v1/conversations/{conversation_id}"
+        ],
+        [
+          "GET",
+          "/api/v1/conversations/{conversation_id}/messages"
+        ],
+        [
+          "GET",
+          "/api/v1/events"
+        ],
+        [
+          "GET",
+          "/api/v1/market/stream"
+        ],
+        [
+          "GET",
+          "/api/v1/memories"
+        ],
+        [
+          "GET",
+          "/api/v1/memories/export"
+        ],
+        [
+          "GET",
+          "/api/v1/memories/{memory_id}"
+        ],
+        [
+          "GET",
+          "/api/v1/mission-jobs"
+        ],
+        [
+          "GET",
+          "/api/v1/mission-jobs/{job_id}"
+        ],
+        [
+          "GET",
+          "/api/v1/missions"
+        ],
+        [
+          "GET",
+          "/api/v1/missions/workflows"
+        ],
+        [
+          "GET",
+          "/api/v1/missions/{mission_id}"
+        ],
+        [
+          "GET",
+          "/api/v1/notifications"
+        ],
+        [
+          "GET",
+          "/api/v1/tools"
+        ],
+        [
+          "GET",
+          "/api/v1/users"
+        ],
+        [
+          "GET",
+          "/health/live"
+        ],
+        [
+          "GET",
+          "/health/ready"
+        ],
+        [
+          "PATCH",
+          "/api/v1/memories/{memory_id}"
+        ],
+        [
+          "POST",
+          "/api/v1/agents"
+        ],
+        [
+          "POST",
+          "/api/v1/agents/{agent_id}/heartbeat"
+        ],
+        [
+          "POST",
+          "/api/v1/auth/api-keys"
+        ],
+        [
+          "POST",
+          "/api/v1/auth/sessions"
+        ],
+        [
+          "POST",
+          "/api/v1/conversations"
+        ],
+        [
+          "POST",
+          "/api/v1/conversations/{conversation_id}/messages"
+        ],
+        [
+          "POST",
+          "/api/v1/memories"
+        ],
+        [
+          "POST",
+          "/api/v1/mission-jobs"
+        ],
+        [
+          "POST",
+          "/api/v1/mission-jobs/{job_id}/cancel"
+        ],
+        [
+          "POST",
+          "/api/v1/missions"
+        ],
+        [
+          "POST",
+          "/api/v1/notifications/{notification_id}/read"
+        ],
+        [
+          "POST",
+          "/api/v1/tools/{tool_name}/invoke"
+        ],
+        [
+          "POST",
+          "/api/v1/users"
+        ]
+      ],
+      "tools": [
+        "alerts.evaluate",
+        "alerts.rule.set",
+        "alerts.rules.list",
+        "backtest.run",
+        "demo.account.create",
+        "demo.account.list",
+        "demo.mission.cancel",
+        "demo.mission.create",
+        "demo.mission.get",
+        "demo.mission.list",
+        "demo.mission.pause",
+        "demo.mission.performance",
+        "demo.mission.resume",
+        "demo.mission.start",
+        "demo.mission.tick",
+        "demo.order.cancel",
+        "demo.order.status",
+        "demo.order.submit",
+        "demo.orders.list",
+        "demo.positions.list",
+        "market.candles",
+        "market.health",
+        "market.observations",
+        "market.quote",
+        "market.stream.status",
+        "market.stream.subscribe",
+        "market.stream.unsubscribe",
+        "math.evaluate",
+        "math.kelly",
+        "math.montecarlo",
+        "math.pips",
+        "math.stats",
+        "math.trade",
+        "memory.note",
+        "memory.recall",
+        "risk.emergency_stop",
+        "risk.limits.get",
+        "risk.limits.set",
+        "risk.sizing",
+        "strategy.evaluate",
+        "strategy.list",
+        "strategy.register",
+        "ta.atr",
+        "ta.bollinger",
+        "ta.ema",
+        "ta.fibonacci",
+        "ta.macd",
+        "ta.ohlcv",
+        "ta.rsi",
+        "ta.sma",
+        "ta.structure",
+        "time.now"
+      ],
+      "settings_fields": [
+        "app_name",
+        "auth_required",
+        "bootstrap_admin_token",
+        "cors_origins",
+        "database_url",
+        "demo_broker",
+        "demo_broker_api_key",
+        "demo_broker_api_secret",
+        "environment",
+        "host",
+        "log_level",
+        "market_data_api_key",
+        "market_data_base_url",
+        "market_data_failover_providers",
+        "market_data_provider",
+        "market_observations_retention",
+        "market_stream_base_url",
+        "market_stream_queue_bound",
+        "market_stream_stale_seconds",
+        "oanda_account_id",
+        "orchestrator_max_workers",
+        "paper_commission_per_unit",
+        "paper_slippage",
+        "paper_spread",
+        "port",
+        "rate_limit_requests",
+        "rate_limit_window_seconds",
+        "real_trading_ack",
+        "real_trading_enabled",
+        "run_migrations",
+        "secret_key",
+        "secret_key_ephemeral",
+        "tool_timeout_seconds",
+        "worker_backoff_base_seconds",
+        "worker_id",
+        "worker_lease_seconds",
+        "worker_max_attempts",
+        "worker_poll_interval_seconds"
+      ],
+      "dependencies": {
+        "fastapi": ">=0.115",
+        "uvicorn": ">=0.30",
+        "sqlalchemy": ">=2.0",
+        "alembic": ">=1.13",
+        "pydantic": ">=2.7",
+        "pydantic-settings": ">=2.3"
+      },
+      "providers": {
+        "ai": [],
+        "market": [
+          "BinanceProvider",
+          "FrankfurterProvider",
+          "MarketDataProvider",
+          "OandaProvider"
+        ]
+      }
+    },
+    "morgaen": {
+      "ref": "origin/agent/morgaen-experience",
+      "commit": "c15da40902b986c4eb8e1d4c45e1eef4d5d308e5",
+      "route_count": 41,
+      "tool_count": 47,
+      "routes": [
+        [
+          "DELETE",
+          "/api/v1/agents/{agent_id}"
+        ],
+        [
+          "DELETE",
+          "/api/v1/auth/api-keys/{key_id}"
+        ],
+        [
+          "DELETE",
+          "/api/v1/auth/sessions/{session_id}"
+        ],
+        [
+          "DELETE",
+          "/api/v1/memories/{memory_id}"
+        ],
+        [
+          "GET",
+          "/api/v1/agents"
+        ],
+        [
+          "GET",
+          "/api/v1/agents/{agent_id}"
+        ],
+        [
+          "GET",
+          "/api/v1/audit-events"
+        ],
+        [
+          "GET",
+          "/api/v1/auth/api-keys"
+        ],
+        [
+          "GET",
+          "/api/v1/auth/sessions"
+        ],
+        [
+          "GET",
+          "/api/v1/auth/whoami"
+        ],
+        [
+          "GET",
+          "/api/v1/conversations"
+        ],
+        [
+          "GET",
+          "/api/v1/conversations/{conversation_id}"
+        ],
+        [
+          "GET",
+          "/api/v1/conversations/{conversation_id}/messages"
+        ],
+        [
+          "GET",
+          "/api/v1/events"
+        ],
+        [
+          "GET",
+          "/api/v1/memories"
+        ],
+        [
+          "GET",
+          "/api/v1/memories/export"
+        ],
+        [
+          "GET",
+          "/api/v1/memories/{memory_id}"
+        ],
+        [
+          "GET",
+          "/api/v1/mission-jobs"
+        ],
+        [
+          "GET",
+          "/api/v1/mission-jobs/{job_id}"
+        ],
+        [
+          "GET",
+          "/api/v1/missions"
+        ],
+        [
+          "GET",
+          "/api/v1/missions/workflows"
+        ],
+        [
+          "GET",
+          "/api/v1/missions/{mission_id}"
+        ],
+        [
+          "GET",
+          "/api/v1/notifications"
+        ],
+        [
+          "GET",
+          "/api/v1/tools"
+        ],
+        [
+          "GET",
+          "/api/v1/users"
+        ],
+        [
+          "GET",
+          "/health/live"
+        ],
+        [
+          "GET",
+          "/health/ready"
+        ],
+        [
+          "PATCH",
+          "/api/v1/memories/{memory_id}"
+        ],
+        [
+          "POST",
+          "/api/v1/agents"
+        ],
+        [
+          "POST",
+          "/api/v1/agents/{agent_id}/heartbeat"
+        ],
+        [
+          "POST",
+          "/api/v1/auth/api-keys"
+        ],
+        [
+          "POST",
+          "/api/v1/auth/sessions"
+        ],
+        [
+          "POST",
+          "/api/v1/conversations"
+        ],
+        [
+          "POST",
+          "/api/v1/conversations/{conversation_id}/messages"
+        ],
+        [
+          "POST",
+          "/api/v1/memories"
+        ],
+        [
+          "POST",
+          "/api/v1/mission-jobs"
+        ],
+        [
+          "POST",
+          "/api/v1/mission-jobs/{job_id}/cancel"
+        ],
+        [
+          "POST",
+          "/api/v1/missions"
+        ],
+        [
+          "POST",
+          "/api/v1/notifications/{notification_id}/read"
+        ],
+        [
+          "POST",
+          "/api/v1/tools/{tool_name}/invoke"
+        ],
+        [
+          "POST",
+          "/api/v1/users"
+        ]
+      ],
+      "tools": [
+        "alerts.evaluate",
+        "alerts.rule.set",
+        "alerts.rules.list",
+        "backtest.run",
+        "demo.account.create",
+        "demo.account.list",
+        "demo.mission.cancel",
+        "demo.mission.create",
+        "demo.mission.get",
+        "demo.mission.list",
+        "demo.mission.pause",
+        "demo.mission.resume",
+        "demo.mission.tick",
+        "demo.order.cancel",
+        "demo.order.status",
+        "demo.order.submit",
+        "demo.orders.list",
+        "demo.positions.list",
+        "market.candles",
+        "market.health",
+        "market.observations",
+        "market.quote",
+        "math.evaluate",
+        "math.kelly",
+        "math.montecarlo",
+        "math.pips",
+        "math.stats",
+        "math.trade",
+        "memory.note",
+        "memory.recall",
+        "risk.emergency_stop",
+        "risk.limits.get",
+        "risk.limits.set",
+        "risk.sizing",
+        "strategy.evaluate",
+        "strategy.list",
+        "strategy.register",
+        "ta.atr",
+        "ta.bollinger",
+        "ta.ema",
+        "ta.fibonacci",
+        "ta.macd",
+        "ta.ohlcv",
+        "ta.rsi",
+        "ta.sma",
+        "ta.structure",
+        "time.now"
+      ],
+      "settings_fields": [
+        "app_name",
+        "auth_required",
+        "bootstrap_admin_token",
+        "cors_origins",
+        "database_url",
+        "demo_broker",
+        "demo_broker_api_key",
+        "demo_broker_api_secret",
+        "environment",
+        "host",
+        "log_level",
+        "market_data_api_key",
+        "market_data_base_url",
+        "market_data_provider",
+        "market_observations_retention",
+        "orchestrator_max_workers",
+        "port",
+        "rate_limit_requests",
+        "rate_limit_window_seconds",
+        "real_trading_ack",
+        "real_trading_enabled",
+        "run_migrations",
+        "secret_key",
+        "secret_key_ephemeral",
+        "tool_timeout_seconds",
+        "worker_backoff_base_seconds",
+        "worker_id",
+        "worker_lease_seconds",
+        "worker_max_attempts",
+        "worker_poll_interval_seconds"
+      ],
+      "dependencies": {
+        "fastapi": ">=0.115",
+        "uvicorn": ">=0.30",
+        "sqlalchemy": ">=2.0",
+        "alembic": ">=1.13",
+        "pydantic": ">=2.7",
+        "pydantic-settings": ">=2.3"
+      },
+      "providers": {
+        "ai": [],
+        "market": [
+          "BinanceProvider",
+          "MarketDataProvider"
+        ]
+      }
+    }
+  },
+  "route_findings": {
+    "shared_identical": [],
+    "divergent": [
+      {
+        "method": "DELETE",
+        "path": "/api/v1/agents/{agent_id}",
+        "branches": [
+          "eurelia",
+          "lin",
+          "morgaen",
+          "zhimski"
+        ],
+        "file_blobs": {
+          "eurelia": "febe5678c8a1",
+          "lin": "febe5678c8a1",
+          "morgaen": "0869f3f72fe1",
+          "zhimski": "0869f3f72fe1"
+        },
+        "files": [
+          "src/moneypulator/api/routes/agents.py"
+        ],
+        "changed_vs_merge_base": {
+          "eurelia": true,
+          "lin": true,
+          "morgaen": false,
+          "zhimski": false
+        },
+        "converged_peers": [
+          "eurelia"
+        ],
+        "divergent_peers": [],
+        "conflict_candidate": false
+      },
+      {
+        "method": "DELETE",
+        "path": "/api/v1/auth/api-keys/{key_id}",
+        "branches": [
+          "eurelia",
+          "lin",
+          "morgaen",
+          "zhimski"
+        ],
+        "file_blobs": {
+          "eurelia": "072540dbbe1f",
+          "lin": "409a8831f02c",
+          "morgaen": "4d37f21d4f14",
+          "zhimski": "4d37f21d4f14"
+        },
+        "files": [
+          "src/moneypulator/api/routes/auth.py"
+        ],
+        "changed_vs_merge_base": {
+          "eurelia": true,
+          "lin": true,
+          "morgaen": false,
+          "zhimski": false
+        },
+        "converged_peers": [],
+        "divergent_peers": [
+          "eurelia"
+        ],
+        "conflict_candidate": true
+      },
+      {
+        "method": "DELETE",
+        "path": "/api/v1/auth/sessions/{session_id}",
+        "branches": [
+          "eurelia",
+          "lin",
+          "morgaen",
+          "zhimski"
+        ],
+        "file_blobs": {
+          "eurelia": "072540dbbe1f",
+          "lin": "409a8831f02c",
+          "morgaen": "4d37f21d4f14",
+          "zhimski": "4d37f21d4f14"
+        },
+        "files": [
+          "src/moneypulator/api/routes/auth.py"
+        ],
+        "changed_vs_merge_base": {
+          "eurelia": true,
+          "lin": true,
+          "morgaen": false,
+          "zhimski": false
+        },
+        "converged_peers": [],
+        "divergent_peers": [
+          "eurelia"
+        ],
+        "conflict_candidate": true
+      },
+      {
+        "method": "DELETE",
+        "path": "/api/v1/memories/{memory_id}",
+        "branches": [
+          "eurelia",
+          "lin",
+          "morgaen",
+          "zhimski"
+        ],
+        "file_blobs": {
+          "eurelia": "e656866572b6",
+          "lin": "c14fbcff2369",
+          "morgaen": "8b0c61183cca",
+          "zhimski": "8b0c61183cca"
+        },
+        "files": [
+          "src/moneypulator/api/routes/memories.py"
+        ],
+        "changed_vs_merge_base": {
+          "eurelia": true,
+          "lin": true,
+          "morgaen": false,
+          "zhimski": false
+        },
+        "converged_peers": [],
+        "divergent_peers": [
+          "eurelia"
+        ],
+        "conflict_candidate": true
+      },
+      {
+        "method": "GET",
+        "path": "/api/v1/agents",
+        "branches": [
+          "eurelia",
+          "lin",
+          "morgaen",
+          "zhimski"
+        ],
+        "file_blobs": {
+          "eurelia": "febe5678c8a1",
+          "lin": "febe5678c8a1",
+          "morgaen": "0869f3f72fe1",
+          "zhimski": "0869f3f72fe1"
+        },
+        "files": [
+          "src/moneypulator/api/routes/agents.py"
+        ],
+        "changed_vs_merge_base": {
+          "eurelia": true,
+          "lin": true,
+          "morgaen": false,
+          "zhimski": false
+        },
+        "converged_peers": [
+          "eurelia"
+        ],
+        "divergent_peers": [],
+        "conflict_candidate": false
+      },
+      {
+        "method": "GET",
+        "path": "/api/v1/agents/{agent_id}",
+        "branches": [
+          "eurelia",
+          "lin",
+          "morgaen",
+          "zhimski"
+        ],
+        "file_blobs": {
+          "eurelia": "febe5678c8a1",
+          "lin": "febe5678c8a1",
+          "morgaen": "0869f3f72fe1",
+          "zhimski": "0869f3f72fe1"
+        },
+        "files": [
+          "src/moneypulator/api/routes/agents.py"
+        ],
+        "changed_vs_merge_base": {
+          "eurelia": true,
+          "lin": true,
+          "morgaen": false,
+          "zhimski": false
+        },
+        "converged_peers": [
+          "eurelia"
+        ],
+        "divergent_peers": [],
+        "conflict_candidate": false
+      },
+      {
+        "method": "GET",
+        "path": "/api/v1/audit-events",
+        "branches": [
+          "eurelia",
+          "lin",
+          "morgaen",
+          "zhimski"
+        ],
+        "file_blobs": {
+          "eurelia": "23916f052d17",
+          "lin": "064996886d54",
+          "morgaen": "60c4ab1d784f",
+          "zhimski": "60c4ab1d784f"
+        },
+        "files": [
+          "src/moneypulator/api/routes/telemetry.py"
+        ],
+        "changed_vs_merge_base": {
+          "eurelia": true,
+          "lin": true,
+          "morgaen": false,
+          "zhimski": false
+        },
+        "converged_peers": [],
+        "divergent_peers": [
+          "eurelia"
+        ],
+        "conflict_candidate": true
+      },
+      {
+        "method": "GET",
+        "path": "/api/v1/auth/api-keys",
+        "branches": [
+          "eurelia",
+          "lin",
+          "morgaen",
+          "zhimski"
+        ],
+        "file_blobs": {
+          "eurelia": "072540dbbe1f",
+          "lin": "409a8831f02c",
+          "morgaen": "4d37f21d4f14",
+          "zhimski": "4d37f21d4f14"
+        },
+        "files": [
+          "src/moneypulator/api/routes/auth.py"
+        ],
+        "changed_vs_merge_base": {
+          "eurelia": true,
+          "lin": true,
+          "morgaen": false,
+          "zhimski": false
+        },
+        "converged_peers": [],
+        "divergent_peers": [
+          "eurelia"
+        ],
+        "conflict_candidate": true
+      },
+      {
+        "method": "GET",
+        "path": "/api/v1/auth/sessions",
+        "branches": [
+          "eurelia",
+          "lin",
+          "morgaen",
+          "zhimski"
+        ],
+        "file_blobs": {
+          "eurelia": "072540dbbe1f",
+          "lin": "409a8831f02c",
+          "morgaen": "4d37f21d4f14",
+          "zhimski": "4d37f21d4f14"
+        },
+        "files": [
+          "src/moneypulator/api/routes/auth.py"
+        ],
+        "changed_vs_merge_base": {
+          "eurelia": true,
+          "lin": true,
+          "morgaen": false,
+          "zhimski": false
+        },
+        "converged_peers": [],
+        "divergent_peers": [
+          "eurelia"
+        ],
+        "conflict_candidate": true
+      },
+      {
+        "method": "GET",
+        "path": "/api/v1/auth/whoami",
+        "branches": [
+          "eurelia",
+          "lin",
+          "morgaen",
+          "zhimski"
+        ],
+        "file_blobs": {
+          "eurelia": "072540dbbe1f",
+          "lin": "409a8831f02c",
+          "morgaen": "4d37f21d4f14",
+          "zhimski": "4d37f21d4f14"
+        },
+        "files": [
+          "src/moneypulator/api/routes/auth.py"
+        ],
+        "changed_vs_merge_base": {
+          "eurelia": true,
+          "lin": true,
+          "morgaen": false,
+          "zhimski": false
+        },
+        "converged_peers": [],
+        "divergent_peers": [
+          "eurelia"
+        ],
+        "conflict_candidate": true
+      },
+      {
+        "method": "GET",
+        "path": "/api/v1/conversations",
+        "branches": [
+          "eurelia",
+          "lin",
+          "morgaen",
+          "zhimski"
+        ],
+        "file_blobs": {
+          "eurelia": "551f4f1d8f15",
+          "lin": "bc25b0259f4f",
+          "morgaen": "645a51d4a30c",
+          "zhimski": "645a51d4a30c"
+        },
+        "files": [
+          "src/moneypulator/api/routes/conversations.py"
+        ],
+        "changed_vs_merge_base": {
+          "eurelia": true,
+          "lin": true,
+          "morgaen": false,
+          "zhimski": false
+        },
+        "converged_peers": [],
+        "divergent_peers": [
+          "eurelia"
+        ],
+        "conflict_candidate": true
+      },
+      {
+        "method": "GET",
+        "path": "/api/v1/conversations/{conversation_id}",
+        "branches": [
+          "eurelia",
+          "lin",
+          "morgaen",
+          "zhimski"
+        ],
+        "file_blobs": {
+          "eurelia": "551f4f1d8f15",
+          "lin": "bc25b0259f4f",
+          "morgaen": "645a51d4a30c",
+          "zhimski": "645a51d4a30c"
+        },
+        "files": [
+          "src/moneypulator/api/routes/conversations.py"
+        ],
+        "changed_vs_merge_base": {
+          "eurelia": true,
+          "lin": true,
+          "morgaen": false,
+          "zhimski": false
+        },
+        "converged_peers": [],
+        "divergent_peers": [
+          "eurelia"
+        ],
+        "conflict_candidate": true
+      },
+      {
+        "method": "GET",
+        "path": "/api/v1/conversations/{conversation_id}/messages",
+        "branches": [
+          "eurelia",
+          "lin",
+          "morgaen",
+          "zhimski"
+        ],
+        "file_blobs": {
+          "eurelia": "551f4f1d8f15",
+          "lin": "bc25b0259f4f",
+          "morgaen": "645a51d4a30c",
+          "zhimski": "645a51d4a30c"
+        },
+        "files": [
+          "src/moneypulator/api/routes/conversations.py"
+        ],
+        "changed_vs_merge_base": {
+          "eurelia": true,
+          "lin": true,
+          "morgaen": false,
+          "zhimski": false
+        },
+        "converged_peers": [],
+        "divergent_peers": [
+          "eurelia"
+        ],
+        "conflict_candidate": true
+      },
+      {
+        "method": "GET",
+        "path": "/api/v1/events",
+        "branches": [
+          "eurelia",
+          "lin",
+          "morgaen",
+          "zhimski"
+        ],
+        "file_blobs": {
+          "eurelia": "23916f052d17",
+          "lin": "064996886d54",
+          "morgaen": "60c4ab1d784f",
+          "zhimski": "60c4ab1d784f"
+        },
+        "files": [
+          "src/moneypulator/api/routes/telemetry.py"
+        ],
+        "changed_vs_merge_base": {
+          "eurelia": true,
+          "lin": true,
+          "morgaen": false,
+          "zhimski": false
+        },
+        "converged_peers": [],
+        "divergent_peers": [
+          "eurelia"
+        ],
+        "conflict_candidate": true
+      },
+      {
+        "method": "GET",
+        "path": "/api/v1/memories",
+        "branches": [
+          "eurelia",
+          "lin",
+          "morgaen",
+          "zhimski"
+        ],
+        "file_blobs": {
+          "eurelia": "e656866572b6",
+          "lin": "c14fbcff2369",
+          "morgaen": "8b0c61183cca",
+          "zhimski": "8b0c61183cca"
+        },
+        "files": [
+          "src/moneypulator/api/routes/memories.py"
+        ],
+        "changed_vs_merge_base": {
+          "eurelia": true,
+          "lin": true,
+          "morgaen": false,
+          "zhimski": false
+        },
+        "converged_peers": [],
+        "divergent_peers": [
+          "eurelia"
+        ],
+        "conflict_candidate": true
+      },
+      {
+        "method": "GET",
+        "path": "/api/v1/memories/export",
+        "branches": [
+          "eurelia",
+          "lin",
+          "morgaen",
+          "zhimski"
+        ],
+        "file_blobs": {
+          "eurelia": "e656866572b6",
+          "lin": "c14fbcff2369",
+          "morgaen": "8b0c61183cca",
+          "zhimski": "8b0c61183cca"
+        },
+        "files": [
+          "src/moneypulator/api/routes/memories.py"
+        ],
+        "changed_vs_merge_base": {
+          "eurelia": true,
+          "lin": true,
+          "morgaen": false,
+          "zhimski": false
+        },
+        "converged_peers": [],
+        "divergent_peers": [
+          "eurelia"
+        ],
+        "conflict_candidate": true
+      },
+      {
+        "method": "GET",
+        "path": "/api/v1/memories/{memory_id}",
+        "branches": [
+          "eurelia",
+          "lin",
+          "morgaen",
+          "zhimski"
+        ],
+        "file_blobs": {
+          "eurelia": "e656866572b6",
+          "lin": "c14fbcff2369",
+          "morgaen": "8b0c61183cca",
+          "zhimski": "8b0c61183cca"
+        },
+        "files": [
+          "src/moneypulator/api/routes/memories.py"
+        ],
+        "changed_vs_merge_base": {
+          "eurelia": true,
+          "lin": true,
+          "morgaen": false,
+          "zhimski": false
+        },
+        "converged_peers": [],
+        "divergent_peers": [
+          "eurelia"
+        ],
+        "conflict_candidate": true
+      },
+      {
+        "method": "GET",
+        "path": "/api/v1/mission-jobs",
+        "branches": [
+          "eurelia",
+          "lin",
+          "morgaen",
+          "zhimski"
+        ],
+        "file_blobs": {
+          "eurelia": "81d035d97481",
+          "lin": "ae4cb806b52b",
+          "morgaen": "342c84c91030",
+          "zhimski": "342c84c91030"
+        },
+        "files": [
+          "src/moneypulator/api/routes/mission_jobs.py"
+        ],
+        "changed_vs_merge_base": {
+          "eurelia": true,
+          "lin": true,
+          "morgaen": false,
+          "zhimski": false
+        },
+        "converged_peers": [],
+        "divergent_peers": [
+          "eurelia"
+        ],
+        "conflict_candidate": true
+      },
+      {
+        "method": "GET",
+        "path": "/api/v1/mission-jobs/{job_id}",
+        "branches": [
+          "eurelia",
+          "lin",
+          "morgaen",
+          "zhimski"
+        ],
+        "file_blobs": {
+          "eurelia": "81d035d97481",
+          "lin": "ae4cb806b52b",
+          "morgaen": "342c84c91030",
+          "zhimski": "342c84c91030"
+        },
+        "files": [
+          "src/moneypulator/api/routes/mission_jobs.py"
+        ],
+        "changed_vs_merge_base": {
+          "eurelia": true,
+          "lin": true,
+          "morgaen": false,
+          "zhimski": false
+        },
+        "converged_peers": [],
+        "divergent_peers": [
+          "eurelia"
+        ],
+        "conflict_candidate": true
+      },
+      {
+        "method": "GET",
+        "path": "/api/v1/missions",
+        "branches": [
+          "eurelia",
+          "lin",
+          "morgaen",
+          "zhimski"
+        ],
+        "file_blobs": {
+          "eurelia": "05c3479e4530",
+          "lin": "05c3479e4530",
+          "morgaen": "6701a3b5618c",
+          "zhimski": "6701a3b5618c"
+        },
+        "files": [
+          "src/moneypulator/api/routes/missions.py"
+        ],
+        "changed_vs_merge_base": {
+          "eurelia": true,
+          "lin": true,
+          "morgaen": false,
+          "zhimski": false
+        },
+        "converged_peers": [
+          "eurelia"
+        ],
+        "divergent_peers": [],
+        "conflict_candidate": false
+      },
+      {
+        "method": "GET",
+        "path": "/api/v1/missions/workflows",
+        "branches": [
+          "eurelia",
+          "lin",
+          "morgaen",
+          "zhimski"
+        ],
+        "file_blobs": {
+          "eurelia": "05c3479e4530",
+          "lin": "05c3479e4530",
+          "morgaen": "6701a3b5618c",
+          "zhimski": "6701a3b5618c"
+        },
+        "files": [
+          "src/moneypulator/api/routes/missions.py"
+        ],
+        "changed_vs_merge_base": {
+          "eurelia": true,
+          "lin": true,
+          "morgaen": false,
+          "zhimski": false
+        },
+        "converged_peers": [
+          "eurelia"
+        ],
+        "divergent_peers": [],
+        "conflict_candidate": false
+      },
+      {
+        "method": "GET",
+        "path": "/api/v1/missions/{mission_id}",
+        "branches": [
+          "eurelia",
+          "lin",
+          "morgaen",
+          "zhimski"
+        ],
+        "file_blobs": {
+          "eurelia": "05c3479e4530",
+          "lin": "05c3479e4530",
+          "morgaen": "6701a3b5618c",
+          "zhimski": "6701a3b5618c"
+        },
+        "files": [
+          "src/moneypulator/api/routes/missions.py"
+        ],
+        "changed_vs_merge_base": {
+          "eurelia": true,
+          "lin": true,
+          "morgaen": false,
+          "zhimski": false
+        },
+        "converged_peers": [
+          "eurelia"
+        ],
+        "divergent_peers": [],
+        "conflict_candidate": false
+      },
+      {
+        "method": "GET",
+        "path": "/api/v1/notifications",
+        "branches": [
+          "eurelia",
+          "lin",
+          "morgaen",
+          "zhimski"
+        ],
+        "file_blobs": {
+          "eurelia": "23916f052d17",
+          "lin": "064996886d54",
+          "morgaen": "60c4ab1d784f",
+          "zhimski": "60c4ab1d784f"
+        },
+        "files": [
+          "src/moneypulator/api/routes/telemetry.py"
+        ],
+        "changed_vs_merge_base": {
+          "eurelia": true,
+          "lin": true,
+          "morgaen": false,
+          "zhimski": false
+        },
+        "converged_peers": [],
+        "divergent_peers": [
+          "eurelia"
+        ],
+        "conflict_candidate": true
+      },
+      {
+        "method": "GET",
+        "path": "/api/v1/tools",
+        "branches": [
+          "eurelia",
+          "lin",
+          "morgaen",
+          "zhimski"
+        ],
+        "file_blobs": {
+          "eurelia": "d32c02eff2b5",
+          "lin": "5e355215674f",
+          "morgaen": "a4cb3228f0fd",
+          "zhimski": "a4cb3228f0fd"
+        },
+        "files": [
+          "src/moneypulator/api/routes/tools.py"
+        ],
+        "changed_vs_merge_base": {
+          "eurelia": true,
+          "lin": true,
+          "morgaen": false,
+          "zhimski": false
+        },
+        "converged_peers": [],
+        "divergent_peers": [
+          "eurelia"
+        ],
+        "conflict_candidate": true
+      },
+      {
+        "method": "GET",
+        "path": "/api/v1/users",
+        "branches": [
+          "eurelia",
+          "lin",
+          "morgaen",
+          "zhimski"
+        ],
+        "file_blobs": {
+          "eurelia": "072540dbbe1f",
+          "lin": "409a8831f02c",
+          "morgaen": "4d37f21d4f14",
+          "zhimski": "4d37f21d4f14"
+        },
+        "files": [
+          "src/moneypulator/api/routes/auth.py"
+        ],
+        "changed_vs_merge_base": {
+          "eurelia": true,
+          "lin": true,
+          "morgaen": false,
+          "zhimski": false
+        },
+        "converged_peers": [],
+        "divergent_peers": [
+          "eurelia"
+        ],
+        "conflict_candidate": true
+      },
+      {
+        "method": "GET",
+        "path": "/health/live",
+        "branches": [
+          "eurelia",
+          "lin",
+          "morgaen",
+          "zhimski"
+        ],
+        "file_blobs": {
+          "eurelia": "97df4d10109e",
+          "lin": "e3e6cedbcb4e",
+          "morgaen": "97df4d10109e",
+          "zhimski": "97df4d10109e"
+        },
+        "files": [
+          "src/moneypulator/api/routes/health.py"
+        ],
+        "changed_vs_merge_base": {
+          "eurelia": false,
+          "lin": true,
+          "morgaen": false,
+          "zhimski": false
+        },
+        "converged_peers": [],
+        "divergent_peers": [],
+        "conflict_candidate": false
+      },
+      {
+        "method": "GET",
+        "path": "/health/ready",
+        "branches": [
+          "eurelia",
+          "lin",
+          "morgaen",
+          "zhimski"
+        ],
+        "file_blobs": {
+          "eurelia": "97df4d10109e",
+          "lin": "e3e6cedbcb4e",
+          "morgaen": "97df4d10109e",
+          "zhimski": "97df4d10109e"
+        },
+        "files": [
+          "src/moneypulator/api/routes/health.py"
+        ],
+        "changed_vs_merge_base": {
+          "eurelia": false,
+          "lin": true,
+          "morgaen": false,
+          "zhimski": false
+        },
+        "converged_peers": [],
+        "divergent_peers": [],
+        "conflict_candidate": false
+      },
+      {
+        "method": "PATCH",
+        "path": "/api/v1/memories/{memory_id}",
+        "branches": [
+          "eurelia",
+          "lin",
+          "morgaen",
+          "zhimski"
+        ],
+        "file_blobs": {
+          "eurelia": "e656866572b6",
+          "lin": "c14fbcff2369",
+          "morgaen": "8b0c61183cca",
+          "zhimski": "8b0c61183cca"
+        },
+        "files": [
+          "src/moneypulator/api/routes/memories.py"
+        ],
+        "changed_vs_merge_base": {
+          "eurelia": true,
+          "lin": true,
+          "morgaen": false,
+          "zhimski": false
+        },
+        "converged_peers": [],
+        "divergent_peers": [
+          "eurelia"
+        ],
+        "conflict_candidate": true
+      },
+      {
+        "method": "POST",
+        "path": "/api/v1/agents",
+        "branches": [
+          "eurelia",
+          "lin",
+          "morgaen",
+          "zhimski"
+        ],
+        "file_blobs": {
+          "eurelia": "febe5678c8a1",
+          "lin": "febe5678c8a1",
+          "morgaen": "0869f3f72fe1",
+          "zhimski": "0869f3f72fe1"
+        },
+        "files": [
+          "src/moneypulator/api/routes/agents.py"
+        ],
+        "changed_vs_merge_base": {
+          "eurelia": true,
+          "lin": true,
+          "morgaen": false,
+          "zhimski": false
+        },
+        "converged_peers": [
+          "eurelia"
+        ],
+        "divergent_peers": [],
+        "conflict_candidate": false
+      },
+      {
+        "method": "POST",
+        "path": "/api/v1/agents/{agent_id}/heartbeat",
+        "branches": [
+          "eurelia",
+          "lin",
+          "morgaen",
+          "zhimski"
+        ],
+        "file_blobs": {
+          "eurelia": "febe5678c8a1",
+          "lin": "febe5678c8a1",
+          "morgaen": "0869f3f72fe1",
+          "zhimski": "0869f3f72fe1"
+        },
+        "files": [
+          "src/moneypulator/api/routes/agents.py"
+        ],
+        "changed_vs_merge_base": {
+          "eurelia": true,
+          "lin": true,
+          "morgaen": false,
+          "zhimski": false
+        },
+        "converged_peers": [
+          "eurelia"
+        ],
+        "divergent_peers": [],
+        "conflict_candidate": false
+      },
+      {
+        "method": "POST",
+        "path": "/api/v1/auth/api-keys",
+        "branches": [
+          "eurelia",
+          "lin",
+          "morgaen",
+          "zhimski"
+        ],
+        "file_blobs": {
+          "eurelia": "072540dbbe1f",
+          "lin": "409a8831f02c",
+          "morgaen": "4d37f21d4f14",
+          "zhimski": "4d37f21d4f14"
+        },
+        "files": [
+          "src/moneypulator/api/routes/auth.py"
+        ],
+        "changed_vs_merge_base": {
+          "eurelia": true,
+          "lin": true,
+          "morgaen": false,
+          "zhimski": false
+        },
+        "converged_peers": [],
+        "divergent_peers": [
+          "eurelia"
+        ],
+        "conflict_candidate": true
+      },
+      {
+        "method": "POST",
+        "path": "/api/v1/auth/sessions",
+        "branches": [
+          "eurelia",
+          "lin",
+          "morgaen",
+          "zhimski"
+        ],
+        "file_blobs": {
+          "eurelia": "072540dbbe1f",
+          "lin": "409a8831f02c",
+          "morgaen": "4d37f21d4f14",
+          "zhimski": "4d37f21d4f14"
+        },
+        "files": [
+          "src/moneypulator/api/routes/auth.py"
+        ],
+        "changed_vs_merge_base": {
+          "eurelia": true,
+          "lin": true,
+          "morgaen": false,
+          "zhimski": false
+        },
+        "converged_peers": [],
+        "divergent_peers": [
+          "eurelia"
+        ],
+        "conflict_candidate": true
+      },
+      {
+        "method": "POST",
+        "path": "/api/v1/conversations",
+        "branches": [
+          "eurelia",
+          "lin",
+          "morgaen",
+          "zhimski"
+        ],
+        "file_blobs": {
+          "eurelia": "551f4f1d8f15",
+          "lin": "bc25b0259f4f",
+          "morgaen": "645a51d4a30c",
+          "zhimski": "645a51d4a30c"
+        },
+        "files": [
+          "src/moneypulator/api/routes/conversations.py"
+        ],
+        "changed_vs_merge_base": {
+          "eurelia": true,
+          "lin": true,
+          "morgaen": false,
+          "zhimski": false
+        },
+        "converged_peers": [],
+        "divergent_peers": [
+          "eurelia"
+        ],
+        "conflict_candidate": true
+      },
+      {
+        "method": "POST",
+        "path": "/api/v1/conversations/{conversation_id}/messages",
+        "branches": [
+          "eurelia",
+          "lin",
+          "morgaen",
+          "zhimski"
+        ],
+        "file_blobs": {
+          "eurelia": "551f4f1d8f15",
+          "lin": "bc25b0259f4f",
+          "morgaen": "645a51d4a30c",
+          "zhimski": "645a51d4a30c"
+        },
+        "files": [
+          "src/moneypulator/api/routes/conversations.py"
+        ],
+        "changed_vs_merge_base": {
+          "eurelia": true,
+          "lin": true,
+          "morgaen": false,
+          "zhimski": false
+        },
+        "converged_peers": [],
+        "divergent_peers": [
+          "eurelia"
+        ],
+        "conflict_candidate": true
+      },
+      {
+        "method": "POST",
+        "path": "/api/v1/memories",
+        "branches": [
+          "eurelia",
+          "lin",
+          "morgaen",
+          "zhimski"
+        ],
+        "file_blobs": {
+          "eurelia": "e656866572b6",
+          "lin": "c14fbcff2369",
+          "morgaen": "8b0c61183cca",
+          "zhimski": "8b0c61183cca"
+        },
+        "files": [
+          "src/moneypulator/api/routes/memories.py"
+        ],
+        "changed_vs_merge_base": {
+          "eurelia": true,
+          "lin": true,
+          "morgaen": false,
+          "zhimski": false
+        },
+        "converged_peers": [],
+        "divergent_peers": [
+          "eurelia"
+        ],
+        "conflict_candidate": true
+      },
+      {
+        "method": "POST",
+        "path": "/api/v1/mission-jobs",
+        "branches": [
+          "eurelia",
+          "lin",
+          "morgaen",
+          "zhimski"
+        ],
+        "file_blobs": {
+          "eurelia": "81d035d97481",
+          "lin": "ae4cb806b52b",
+          "morgaen": "342c84c91030",
+          "zhimski": "342c84c91030"
+        },
+        "files": [
+          "src/moneypulator/api/routes/mission_jobs.py"
+        ],
+        "changed_vs_merge_base": {
+          "eurelia": true,
+          "lin": true,
+          "morgaen": false,
+          "zhimski": false
+        },
+        "converged_peers": [],
+        "divergent_peers": [
+          "eurelia"
+        ],
+        "conflict_candidate": true
+      },
+      {
+        "method": "POST",
+        "path": "/api/v1/mission-jobs/{job_id}/cancel",
+        "branches": [
+          "eurelia",
+          "lin",
+          "morgaen",
+          "zhimski"
+        ],
+        "file_blobs": {
+          "eurelia": "81d035d97481",
+          "lin": "ae4cb806b52b",
+          "morgaen": "342c84c91030",
+          "zhimski": "342c84c91030"
+        },
+        "files": [
+          "src/moneypulator/api/routes/mission_jobs.py"
+        ],
+        "changed_vs_merge_base": {
+          "eurelia": true,
+          "lin": true,
+          "morgaen": false,
+          "zhimski": false
+        },
+        "converged_peers": [],
+        "divergent_peers": [
+          "eurelia"
+        ],
+        "conflict_candidate": true
+      },
+      {
+        "method": "POST",
+        "path": "/api/v1/missions",
+        "branches": [
+          "eurelia",
+          "lin",
+          "morgaen",
+          "zhimski"
+        ],
+        "file_blobs": {
+          "eurelia": "05c3479e4530",
+          "lin": "05c3479e4530",
+          "morgaen": "6701a3b5618c",
+          "zhimski": "6701a3b5618c"
+        },
+        "files": [
+          "src/moneypulator/api/routes/missions.py"
+        ],
+        "changed_vs_merge_base": {
+          "eurelia": true,
+          "lin": true,
+          "morgaen": false,
+          "zhimski": false
+        },
+        "converged_peers": [
+          "eurelia"
+        ],
+        "divergent_peers": [],
+        "conflict_candidate": false
+      },
+      {
+        "method": "POST",
+        "path": "/api/v1/notifications/{notification_id}/read",
+        "branches": [
+          "eurelia",
+          "lin",
+          "morgaen",
+          "zhimski"
+        ],
+        "file_blobs": {
+          "eurelia": "23916f052d17",
+          "lin": "064996886d54",
+          "morgaen": "60c4ab1d784f",
+          "zhimski": "60c4ab1d784f"
+        },
+        "files": [
+          "src/moneypulator/api/routes/telemetry.py"
+        ],
+        "changed_vs_merge_base": {
+          "eurelia": true,
+          "lin": true,
+          "morgaen": false,
+          "zhimski": false
+        },
+        "converged_peers": [],
+        "divergent_peers": [
+          "eurelia"
+        ],
+        "conflict_candidate": true
+      },
+      {
+        "method": "POST",
+        "path": "/api/v1/tools/{tool_name}/invoke",
+        "branches": [
+          "eurelia",
+          "lin",
+          "morgaen",
+          "zhimski"
+        ],
+        "file_blobs": {
+          "eurelia": "d32c02eff2b5",
+          "lin": "5e355215674f",
+          "morgaen": "a4cb3228f0fd",
+          "zhimski": "a4cb3228f0fd"
+        },
+        "files": [
+          "src/moneypulator/api/routes/tools.py"
+        ],
+        "changed_vs_merge_base": {
+          "eurelia": true,
+          "lin": true,
+          "morgaen": false,
+          "zhimski": false
+        },
+        "converged_peers": [],
+        "divergent_peers": [
+          "eurelia"
+        ],
+        "conflict_candidate": true
+      },
+      {
+        "method": "POST",
+        "path": "/api/v1/users",
+        "branches": [
+          "eurelia",
+          "lin",
+          "morgaen",
+          "zhimski"
+        ],
+        "file_blobs": {
+          "eurelia": "072540dbbe1f",
+          "lin": "409a8831f02c",
+          "morgaen": "4d37f21d4f14",
+          "zhimski": "4d37f21d4f14"
+        },
+        "files": [
+          "src/moneypulator/api/routes/auth.py"
+        ],
+        "changed_vs_merge_base": {
+          "eurelia": true,
+          "lin": true,
+          "morgaen": false,
+          "zhimski": false
+        },
+        "converged_peers": [],
+        "divergent_peers": [
+          "eurelia"
+        ],
+        "conflict_candidate": true
+      }
+    ],
+    "unique": [
+      {
+        "method": "DELETE",
+        "path": "/api/v1/files/{file_id}",
+        "branches": [
+          "lin"
+        ]
+      },
+      {
+        "method": "GET",
+        "path": "/api/v1/ai/models",
+        "branches": [
+          "lin"
+        ]
+      },
+      {
+        "method": "GET",
+        "path": "/api/v1/ai/turns",
+        "branches": [
+          "lin"
+        ]
+      },
+      {
+        "method": "GET",
+        "path": "/api/v1/files",
+        "branches": [
+          "lin"
+        ]
+      },
+      {
+        "method": "GET",
+        "path": "/api/v1/market/stream",
+        "branches": [
+          "eurelia"
+        ]
+      },
+      {
+        "method": "GET",
+        "path": "/api/v1/metrics",
+        "branches": [
+          "lin"
+        ]
+      },
+      {
+        "method": "POST",
+        "path": "/api/v1/ai/conversations/{conversation_id}/agent-turn",
+        "branches": [
+          "lin"
+        ]
+      },
+      {
+        "method": "POST",
+        "path": "/api/v1/ai/probe",
+        "branches": [
+          "lin"
+        ]
+      },
+      {
+        "method": "POST",
+        "path": "/api/v1/files",
+        "branches": [
+          "lin"
+        ]
+      }
+    ]
+  },
+  "tool_findings": {
+    "shared_identical": [
+      {
+        "tool": "math.evaluate",
+        "branches": [
+          "eurelia",
+          "lin",
+          "morgaen",
+          "zhimski"
+        ]
+      },
+      {
+        "tool": "memory.note",
+        "branches": [
+          "eurelia",
+          "lin",
+          "morgaen",
+          "zhimski"
+        ]
+      },
+      {
+        "tool": "memory.recall",
+        "branches": [
+          "eurelia",
+          "lin",
+          "morgaen",
+          "zhimski"
+        ]
+      },
+      {
+        "tool": "time.now",
+        "branches": [
+          "eurelia",
+          "lin",
+          "morgaen",
+          "zhimski"
+        ]
+      }
+    ],
+    "divergent": [
+      {
+        "tool": "alerts.evaluate",
+        "branches": [
+          "eurelia",
+          "lin",
+          "morgaen",
+          "zhimski"
+        ],
+        "file_blobs": {
+          "eurelia": "c3b5af70e465",
+          "lin": "519e4748c8dd",
+          "morgaen": "519e4748c8dd",
+          "zhimski": "519e4748c8dd"
+        },
+        "files": [
+          "src/moneypulator/tools/builtin/missions_alerts.py"
+        ],
+        "changed_vs_merge_base": {
+          "eurelia": true,
+          "lin": false,
+          "morgaen": false,
+          "zhimski": false
+        },
+        "converged_peers": [],
+        "divergent_peers": [
+          "eurelia"
+        ],
+        "conflict_candidate": false
+      },
+      {
+        "tool": "alerts.rule.set",
+        "branches": [
+          "eurelia",
+          "lin",
+          "morgaen",
+          "zhimski"
+        ],
+        "file_blobs": {
+          "eurelia": "c3b5af70e465",
+          "lin": "519e4748c8dd",
+          "morgaen": "519e4748c8dd",
+          "zhimski": "519e4748c8dd"
+        },
+        "files": [
+          "src/moneypulator/tools/builtin/missions_alerts.py"
+        ],
+        "changed_vs_merge_base": {
+          "eurelia": true,
+          "lin": false,
+          "morgaen": false,
+          "zhimski": false
+        },
+        "converged_peers": [],
+        "divergent_peers": [
+          "eurelia"
+        ],
+        "conflict_candidate": false
+      },
+      {
+        "tool": "alerts.rules.list",
+        "branches": [
+          "eurelia",
+          "lin",
+          "morgaen",
+          "zhimski"
+        ],
+        "file_blobs": {
+          "eurelia": "c3b5af70e465",
+          "lin": "519e4748c8dd",
+          "morgaen": "519e4748c8dd",
+          "zhimski": "519e4748c8dd"
+        },
+        "files": [
+          "src/moneypulator/tools/builtin/missions_alerts.py"
+        ],
+        "changed_vs_merge_base": {
+          "eurelia": true,
+          "lin": false,
+          "morgaen": false,
+          "zhimski": false
+        },
+        "converged_peers": [],
+        "divergent_peers": [
+          "eurelia"
+        ],
+        "conflict_candidate": false
+      },
+      {
+        "tool": "backtest.run",
+        "branches": [
+          "eurelia",
+          "lin",
+          "morgaen",
+          "zhimski"
+        ],
+        "file_blobs": {
+          "eurelia": "d139af4ad02d",
+          "lin": "d139af4ad02d",
+          "morgaen": "d139af4ad02d",
+          "zhimski": "8dec1ae41d5e"
+        },
+        "files": [
+          "src/moneypulator/tools/builtin/trading/strategy_tools.py"
+        ],
+        "changed_vs_merge_base": {
+          "eurelia": false,
+          "lin": false,
+          "morgaen": false,
+          "zhimski": true
+        },
+        "converged_peers": [],
+        "divergent_peers": [
+          "zhimski"
+        ],
+        "conflict_candidate": false
+      },
+      {
+        "tool": "demo.account.create",
+        "branches": [
+          "eurelia",
+          "lin",
+          "morgaen",
+          "zhimski"
+        ],
+        "file_blobs": {
+          "eurelia": "6b07a5eedf6a",
+          "lin": "47009c3b87e7",
+          "morgaen": "47009c3b87e7",
+          "zhimski": "47009c3b87e7"
+        },
+        "files": [
+          "src/moneypulator/tools/builtin/demo_trading.py"
+        ],
+        "changed_vs_merge_base": {
+          "eurelia": true,
+          "lin": false,
+          "morgaen": false,
+          "zhimski": false
+        },
+        "converged_peers": [],
+        "divergent_peers": [
+          "eurelia"
+        ],
+        "conflict_candidate": false
+      },
+      {
+        "tool": "demo.account.list",
+        "branches": [
+          "eurelia",
+          "lin",
+          "morgaen",
+          "zhimski"
+        ],
+        "file_blobs": {
+          "eurelia": "6b07a5eedf6a",
+          "lin": "47009c3b87e7",
+          "morgaen": "47009c3b87e7",
+          "zhimski": "47009c3b87e7"
+        },
+        "files": [
+          "src/moneypulator/tools/builtin/demo_trading.py"
+        ],
+        "changed_vs_merge_base": {
+          "eurelia": true,
+          "lin": false,
+          "morgaen": false,
+          "zhimski": false
+        },
+        "converged_peers": [],
+        "divergent_peers": [
+          "eurelia"
+        ],
+        "conflict_candidate": false
+      },
+      {
+        "tool": "demo.mission.cancel",
+        "branches": [
+          "eurelia",
+          "lin",
+          "morgaen",
+          "zhimski"
+        ],
+        "file_blobs": {
+          "eurelia": "c3b5af70e465",
+          "lin": "519e4748c8dd",
+          "morgaen": "519e4748c8dd",
+          "zhimski": "519e4748c8dd"
+        },
+        "files": [
+          "src/moneypulator/tools/builtin/missions_alerts.py"
+        ],
+        "changed_vs_merge_base": {
+          "eurelia": true,
+          "lin": false,
+          "morgaen": false,
+          "zhimski": false
+        },
+        "converged_peers": [],
+        "divergent_peers": [
+          "eurelia"
+        ],
+        "conflict_candidate": false
+      },
+      {
+        "tool": "demo.mission.create",
+        "branches": [
+          "eurelia",
+          "lin",
+          "morgaen",
+          "zhimski"
+        ],
+        "file_blobs": {
+          "eurelia": "c3b5af70e465",
+          "lin": "519e4748c8dd",
+          "morgaen": "519e4748c8dd",
+          "zhimski": "519e4748c8dd"
+        },
+        "files": [
+          "src/moneypulator/tools/builtin/missions_alerts.py"
+        ],
+        "changed_vs_merge_base": {
+          "eurelia": true,
+          "lin": false,
+          "morgaen": false,
+          "zhimski": false
+        },
+        "converged_peers": [],
+        "divergent_peers": [
+          "eurelia"
+        ],
+        "conflict_candidate": false
+      },
+      {
+        "tool": "demo.mission.get",
+        "branches": [
+          "eurelia",
+          "lin",
+          "morgaen",
+          "zhimski"
+        ],
+        "file_blobs": {
+          "eurelia": "c3b5af70e465",
+          "lin": "519e4748c8dd",
+          "morgaen": "519e4748c8dd",
+          "zhimski": "519e4748c8dd"
+        },
+        "files": [
+          "src/moneypulator/tools/builtin/missions_alerts.py"
+        ],
+        "changed_vs_merge_base": {
+          "eurelia": true,
+          "lin": false,
+          "morgaen": false,
+          "zhimski": false
+        },
+        "converged_peers": [],
+        "divergent_peers": [
+          "eurelia"
+        ],
+        "conflict_candidate": false
+      },
+      {
+        "tool": "demo.mission.list",
+        "branches": [
+          "eurelia",
+          "lin",
+          "morgaen",
+          "zhimski"
+        ],
+        "file_blobs": {
+          "eurelia": "c3b5af70e465",
+          "lin": "519e4748c8dd",
+          "morgaen": "519e4748c8dd",
+          "zhimski": "519e4748c8dd"
+        },
+        "files": [
+          "src/moneypulator/tools/builtin/missions_alerts.py"
+        ],
+        "changed_vs_merge_base": {
+          "eurelia": true,
+          "lin": false,
+          "morgaen": false,
+          "zhimski": false
+        },
+        "converged_peers": [],
+        "divergent_peers": [
+          "eurelia"
+        ],
+        "conflict_candidate": false
+      },
+      {
+        "tool": "demo.mission.pause",
+        "branches": [
+          "eurelia",
+          "lin",
+          "morgaen",
+          "zhimski"
+        ],
+        "file_blobs": {
+          "eurelia": "c3b5af70e465",
+          "lin": "519e4748c8dd",
+          "morgaen": "519e4748c8dd",
+          "zhimski": "519e4748c8dd"
+        },
+        "files": [
+          "src/moneypulator/tools/builtin/missions_alerts.py"
+        ],
+        "changed_vs_merge_base": {
+          "eurelia": true,
+          "lin": false,
+          "morgaen": false,
+          "zhimski": false
+        },
+        "converged_peers": [],
+        "divergent_peers": [
+          "eurelia"
+        ],
+        "conflict_candidate": false
+      },
+      {
+        "tool": "demo.mission.resume",
+        "branches": [
+          "eurelia",
+          "lin",
+          "morgaen",
+          "zhimski"
+        ],
+        "file_blobs": {
+          "eurelia": "c3b5af70e465",
+          "lin": "519e4748c8dd",
+          "morgaen": "519e4748c8dd",
+          "zhimski": "519e4748c8dd"
+        },
+        "files": [
+          "src/moneypulator/tools/builtin/missions_alerts.py"
+        ],
+        "changed_vs_merge_base": {
+          "eurelia": true,
+          "lin": false,
+          "morgaen": false,
+          "zhimski": false
+        },
+        "converged_peers": [],
+        "divergent_peers": [
+          "eurelia"
+        ],
+        "conflict_candidate": false
+      },
+      {
+        "tool": "demo.mission.tick",
+        "branches": [
+          "eurelia",
+          "lin",
+          "morgaen",
+          "zhimski"
+        ],
+        "file_blobs": {
+          "eurelia": "c3b5af70e465",
+          "lin": "519e4748c8dd",
+          "morgaen": "519e4748c8dd",
+          "zhimski": "519e4748c8dd"
+        },
+        "files": [
+          "src/moneypulator/tools/builtin/missions_alerts.py"
+        ],
+        "changed_vs_merge_base": {
+          "eurelia": true,
+          "lin": false,
+          "morgaen": false,
+          "zhimski": false
+        },
+        "converged_peers": [],
+        "divergent_peers": [
+          "eurelia"
+        ],
+        "conflict_candidate": false
+      },
+      {
+        "tool": "demo.order.cancel",
+        "branches": [
+          "eurelia",
+          "lin",
+          "morgaen",
+          "zhimski"
+        ],
+        "file_blobs": {
+          "eurelia": "6b07a5eedf6a",
+          "lin": "47009c3b87e7",
+          "morgaen": "47009c3b87e7",
+          "zhimski": "47009c3b87e7"
+        },
+        "files": [
+          "src/moneypulator/tools/builtin/demo_trading.py"
+        ],
+        "changed_vs_merge_base": {
+          "eurelia": true,
+          "lin": false,
+          "morgaen": false,
+          "zhimski": false
+        },
+        "converged_peers": [],
+        "divergent_peers": [
+          "eurelia"
+        ],
+        "conflict_candidate": false
+      },
+      {
+        "tool": "demo.order.status",
+        "branches": [
+          "eurelia",
+          "lin",
+          "morgaen",
+          "zhimski"
+        ],
+        "file_blobs": {
+          "eurelia": "6b07a5eedf6a",
+          "lin": "47009c3b87e7",
+          "morgaen": "47009c3b87e7",
+          "zhimski": "47009c3b87e7"
+        },
+        "files": [
+          "src/moneypulator/tools/builtin/demo_trading.py"
+        ],
+        "changed_vs_merge_base": {
+          "eurelia": true,
+          "lin": false,
+          "morgaen": false,
+          "zhimski": false
+        },
+        "converged_peers": [],
+        "divergent_peers": [
+          "eurelia"
+        ],
+        "conflict_candidate": false
+      },
+      {
+        "tool": "demo.order.submit",
+        "branches": [
+          "eurelia",
+          "lin",
+          "morgaen",
+          "zhimski"
+        ],
+        "file_blobs": {
+          "eurelia": "6b07a5eedf6a",
+          "lin": "47009c3b87e7",
+          "morgaen": "47009c3b87e7",
+          "zhimski": "47009c3b87e7"
+        },
+        "files": [
+          "src/moneypulator/tools/builtin/demo_trading.py"
+        ],
+        "changed_vs_merge_base": {
+          "eurelia": true,
+          "lin": false,
+          "morgaen": false,
+          "zhimski": false
+        },
+        "converged_peers": [],
+        "divergent_peers": [
+          "eurelia"
+        ],
+        "conflict_candidate": false
+      },
+      {
+        "tool": "demo.orders.list",
+        "branches": [
+          "eurelia",
+          "lin",
+          "morgaen",
+          "zhimski"
+        ],
+        "file_blobs": {
+          "eurelia": "6b07a5eedf6a",
+          "lin": "47009c3b87e7",
+          "morgaen": "47009c3b87e7",
+          "zhimski": "47009c3b87e7"
+        },
+        "files": [
+          "src/moneypulator/tools/builtin/demo_trading.py"
+        ],
+        "changed_vs_merge_base": {
+          "eurelia": true,
+          "lin": false,
+          "morgaen": false,
+          "zhimski": false
+        },
+        "converged_peers": [],
+        "divergent_peers": [
+          "eurelia"
+        ],
+        "conflict_candidate": false
+      },
+      {
+        "tool": "demo.positions.list",
+        "branches": [
+          "eurelia",
+          "lin",
+          "morgaen",
+          "zhimski"
+        ],
+        "file_blobs": {
+          "eurelia": "6b07a5eedf6a",
+          "lin": "47009c3b87e7",
+          "morgaen": "47009c3b87e7",
+          "zhimski": "47009c3b87e7"
+        },
+        "files": [
+          "src/moneypulator/tools/builtin/demo_trading.py"
+        ],
+        "changed_vs_merge_base": {
+          "eurelia": true,
+          "lin": false,
+          "morgaen": false,
+          "zhimski": false
+        },
+        "converged_peers": [],
+        "divergent_peers": [
+          "eurelia"
+        ],
+        "conflict_candidate": false
+      },
+      {
+        "tool": "market.candles",
+        "branches": [
+          "eurelia",
+          "lin",
+          "morgaen",
+          "zhimski"
+        ],
+        "file_blobs": {
+          "eurelia": "090de87e6974",
+          "lin": "d23eb5a1150e",
+          "morgaen": "d23eb5a1150e",
+          "zhimski": "d23eb5a1150e"
+        },
+        "files": [
+          "src/moneypulator/tools/builtin/market_data.py"
+        ],
+        "changed_vs_merge_base": {
+          "eurelia": true,
+          "lin": false,
+          "morgaen": false,
+          "zhimski": false
+        },
+        "converged_peers": [],
+        "divergent_peers": [
+          "eurelia"
+        ],
+        "conflict_candidate": false
+      },
+      {
+        "tool": "market.health",
+        "branches": [
+          "eurelia",
+          "lin",
+          "morgaen",
+          "zhimski"
+        ],
+        "file_blobs": {
+          "eurelia": "090de87e6974",
+          "lin": "d23eb5a1150e",
+          "morgaen": "d23eb5a1150e",
+          "zhimski": "d23eb5a1150e"
+        },
+        "files": [
+          "src/moneypulator/tools/builtin/market_data.py"
+        ],
+        "changed_vs_merge_base": {
+          "eurelia": true,
+          "lin": false,
+          "morgaen": false,
+          "zhimski": false
+        },
+        "converged_peers": [],
+        "divergent_peers": [
+          "eurelia"
+        ],
+        "conflict_candidate": false
+      },
+      {
+        "tool": "market.observations",
+        "branches": [
+          "eurelia",
+          "lin",
+          "morgaen",
+          "zhimski"
+        ],
+        "file_blobs": {
+          "eurelia": "090de87e6974",
+          "lin": "d23eb5a1150e",
+          "morgaen": "d23eb5a1150e",
+          "zhimski": "d23eb5a1150e"
+        },
+        "files": [
+          "src/moneypulator/tools/builtin/market_data.py"
+        ],
+        "changed_vs_merge_base": {
+          "eurelia": true,
+          "lin": false,
+          "morgaen": false,
+          "zhimski": false
+        },
+        "converged_peers": [],
+        "divergent_peers": [
+          "eurelia"
+        ],
+        "conflict_candidate": false
+      },
+      {
+        "tool": "market.quote",
+        "branches": [
+          "eurelia",
+          "lin",
+          "morgaen",
+          "zhimski"
+        ],
+        "file_blobs": {
+          "eurelia": "090de87e6974",
+          "lin": "d23eb5a1150e",
+          "morgaen": "d23eb5a1150e",
+          "zhimski": "d23eb5a1150e"
+        },
+        "files": [
+          "src/moneypulator/tools/builtin/market_data.py"
+        ],
+        "changed_vs_merge_base": {
+          "eurelia": true,
+          "lin": false,
+          "morgaen": false,
+          "zhimski": false
+        },
+        "converged_peers": [],
+        "divergent_peers": [
+          "eurelia"
+        ],
+        "conflict_candidate": false
+      },
+      {
+        "tool": "math.kelly",
+        "branches": [
+          "eurelia",
+          "lin",
+          "morgaen",
+          "zhimski"
+        ],
+        "file_blobs": {
+          "eurelia": "699d3aa969cf",
+          "lin": "699d3aa969cf",
+          "morgaen": "699d3aa969cf",
+          "zhimski": "16d68eee8c84"
+        },
+        "files": [
+          "src/moneypulator/tools/builtin/trading/math_tools.py"
+        ],
+        "changed_vs_merge_base": {
+          "eurelia": false,
+          "lin": false,
+          "morgaen": false,
+          "zhimski": true
+        },
+        "converged_peers": [],
+        "divergent_peers": [
+          "zhimski"
+        ],
+        "conflict_candidate": false
+      },
+      {
+        "tool": "math.montecarlo",
+        "branches": [
+          "eurelia",
+          "lin",
+          "morgaen",
+          "zhimski"
+        ],
+        "file_blobs": {
+          "eurelia": "699d3aa969cf",
+          "lin": "699d3aa969cf",
+          "morgaen": "699d3aa969cf",
+          "zhimski": "16d68eee8c84"
+        },
+        "files": [
+          "src/moneypulator/tools/builtin/trading/math_tools.py"
+        ],
+        "changed_vs_merge_base": {
+          "eurelia": false,
+          "lin": false,
+          "morgaen": false,
+          "zhimski": true
+        },
+        "converged_peers": [],
+        "divergent_peers": [
+          "zhimski"
+        ],
+        "conflict_candidate": false
+      },
+      {
+        "tool": "math.pips",
+        "branches": [
+          "eurelia",
+          "lin",
+          "morgaen",
+          "zhimski"
+        ],
+        "file_blobs": {
+          "eurelia": "699d3aa969cf",
+          "lin": "699d3aa969cf",
+          "morgaen": "699d3aa969cf",
+          "zhimski": "16d68eee8c84"
+        },
+        "files": [
+          "src/moneypulator/tools/builtin/trading/math_tools.py"
+        ],
+        "changed_vs_merge_base": {
+          "eurelia": false,
+          "lin": false,
+          "morgaen": false,
+          "zhimski": true
+        },
+        "converged_peers": [],
+        "divergent_peers": [
+          "zhimski"
+        ],
+        "conflict_candidate": false
+      },
+      {
+        "tool": "math.stats",
+        "branches": [
+          "eurelia",
+          "lin",
+          "morgaen",
+          "zhimski"
+        ],
+        "file_blobs": {
+          "eurelia": "699d3aa969cf",
+          "lin": "699d3aa969cf",
+          "morgaen": "699d3aa969cf",
+          "zhimski": "16d68eee8c84"
+        },
+        "files": [
+          "src/moneypulator/tools/builtin/trading/math_tools.py"
+        ],
+        "changed_vs_merge_base": {
+          "eurelia": false,
+          "lin": false,
+          "morgaen": false,
+          "zhimski": true
+        },
+        "converged_peers": [],
+        "divergent_peers": [
+          "zhimski"
+        ],
+        "conflict_candidate": false
+      },
+      {
+        "tool": "math.trade",
+        "branches": [
+          "eurelia",
+          "lin",
+          "morgaen",
+          "zhimski"
+        ],
+        "file_blobs": {
+          "eurelia": "699d3aa969cf",
+          "lin": "699d3aa969cf",
+          "morgaen": "699d3aa969cf",
+          "zhimski": "16d68eee8c84"
+        },
+        "files": [
+          "src/moneypulator/tools/builtin/trading/math_tools.py"
+        ],
+        "changed_vs_merge_base": {
+          "eurelia": false,
+          "lin": false,
+          "morgaen": false,
+          "zhimski": true
+        },
+        "converged_peers": [],
+        "divergent_peers": [
+          "zhimski"
+        ],
+        "conflict_candidate": false
+      },
+      {
+        "tool": "risk.emergency_stop",
+        "branches": [
+          "eurelia",
+          "lin",
+          "morgaen",
+          "zhimski"
+        ],
+        "file_blobs": {
+          "eurelia": "6b07a5eedf6a",
+          "lin": "47009c3b87e7",
+          "morgaen": "47009c3b87e7",
+          "zhimski": "47009c3b87e7"
+        },
+        "files": [
+          "src/moneypulator/tools/builtin/demo_trading.py"
+        ],
+        "changed_vs_merge_base": {
+          "eurelia": true,
+          "lin": false,
+          "morgaen": false,
+          "zhimski": false
+        },
+        "converged_peers": [],
+        "divergent_peers": [
+          "eurelia"
+        ],
+        "conflict_candidate": false
+      },
+      {
+        "tool": "risk.limits.get",
+        "branches": [
+          "eurelia",
+          "lin",
+          "morgaen",
+          "zhimski"
+        ],
+        "file_blobs": {
+          "eurelia": "6b07a5eedf6a",
+          "lin": "47009c3b87e7",
+          "morgaen": "47009c3b87e7",
+          "zhimski": "47009c3b87e7"
+        },
+        "files": [
+          "src/moneypulator/tools/builtin/demo_trading.py"
+        ],
+        "changed_vs_merge_base": {
+          "eurelia": true,
+          "lin": false,
+          "morgaen": false,
+          "zhimski": false
+        },
+        "converged_peers": [],
+        "divergent_peers": [
+          "eurelia"
+        ],
+        "conflict_candidate": false
+      },
+      {
+        "tool": "risk.limits.set",
+        "branches": [
+          "eurelia",
+          "lin",
+          "morgaen",
+          "zhimski"
+        ],
+        "file_blobs": {
+          "eurelia": "6b07a5eedf6a",
+          "lin": "47009c3b87e7",
+          "morgaen": "47009c3b87e7",
+          "zhimski": "47009c3b87e7"
+        },
+        "files": [
+          "src/moneypulator/tools/builtin/demo_trading.py"
+        ],
+        "changed_vs_merge_base": {
+          "eurelia": true,
+          "lin": false,
+          "morgaen": false,
+          "zhimski": false
+        },
+        "converged_peers": [],
+        "divergent_peers": [
+          "eurelia"
+        ],
+        "conflict_candidate": false
+      },
+      {
+        "tool": "risk.sizing",
+        "branches": [
+          "eurelia",
+          "lin",
+          "morgaen",
+          "zhimski"
+        ],
+        "file_blobs": {
+          "eurelia": "699d3aa969cf",
+          "lin": "699d3aa969cf",
+          "morgaen": "699d3aa969cf",
+          "zhimski": "16d68eee8c84"
+        },
+        "files": [
+          "src/moneypulator/tools/builtin/trading/math_tools.py"
+        ],
+        "changed_vs_merge_base": {
+          "eurelia": false,
+          "lin": false,
+          "morgaen": false,
+          "zhimski": true
+        },
+        "converged_peers": [],
+        "divergent_peers": [
+          "zhimski"
+        ],
+        "conflict_candidate": false
+      },
+      {
+        "tool": "strategy.evaluate",
+        "branches": [
+          "eurelia",
+          "lin",
+          "morgaen",
+          "zhimski"
+        ],
+        "file_blobs": {
+          "eurelia": "d139af4ad02d",
+          "lin": "d139af4ad02d",
+          "morgaen": "d139af4ad02d",
+          "zhimski": "8dec1ae41d5e"
+        },
+        "files": [
+          "src/moneypulator/tools/builtin/trading/strategy_tools.py"
+        ],
+        "changed_vs_merge_base": {
+          "eurelia": false,
+          "lin": false,
+          "morgaen": false,
+          "zhimski": true
+        },
+        "converged_peers": [],
+        "divergent_peers": [
+          "zhimski"
+        ],
+        "conflict_candidate": false
+      },
+      {
+        "tool": "strategy.list",
+        "branches": [
+          "eurelia",
+          "lin",
+          "morgaen",
+          "zhimski"
+        ],
+        "file_blobs": {
+          "eurelia": "d139af4ad02d",
+          "lin": "d139af4ad02d",
+          "morgaen": "d139af4ad02d",
+          "zhimski": "8dec1ae41d5e"
+        },
+        "files": [
+          "src/moneypulator/tools/builtin/trading/strategy_tools.py"
+        ],
+        "changed_vs_merge_base": {
+          "eurelia": false,
+          "lin": false,
+          "morgaen": false,
+          "zhimski": true
+        },
+        "converged_peers": [],
+        "divergent_peers": [
+          "zhimski"
+        ],
+        "conflict_candidate": false
+      },
+      {
+        "tool": "strategy.register",
+        "branches": [
+          "eurelia",
+          "lin",
+          "morgaen",
+          "zhimski"
+        ],
+        "file_blobs": {
+          "eurelia": "d139af4ad02d",
+          "lin": "d139af4ad02d",
+          "morgaen": "d139af4ad02d",
+          "zhimski": "8dec1ae41d5e"
+        },
+        "files": [
+          "src/moneypulator/tools/builtin/trading/strategy_tools.py"
+        ],
+        "changed_vs_merge_base": {
+          "eurelia": false,
+          "lin": false,
+          "morgaen": false,
+          "zhimski": true
+        },
+        "converged_peers": [],
+        "divergent_peers": [
+          "zhimski"
+        ],
+        "conflict_candidate": false
+      },
+      {
+        "tool": "ta.atr",
+        "branches": [
+          "eurelia",
+          "lin",
+          "morgaen",
+          "zhimski"
+        ],
+        "file_blobs": {
+          "eurelia": "a232498cde7f",
+          "lin": "a232498cde7f",
+          "morgaen": "a232498cde7f",
+          "zhimski": "11d5766331ef"
+        },
+        "files": [
+          "src/moneypulator/tools/builtin/trading/ta_tools.py"
+        ],
+        "changed_vs_merge_base": {
+          "eurelia": false,
+          "lin": false,
+          "morgaen": false,
+          "zhimski": true
+        },
+        "converged_peers": [],
+        "divergent_peers": [
+          "zhimski"
+        ],
+        "conflict_candidate": false
+      },
+      {
+        "tool": "ta.bollinger",
+        "branches": [
+          "eurelia",
+          "lin",
+          "morgaen",
+          "zhimski"
+        ],
+        "file_blobs": {
+          "eurelia": "a232498cde7f",
+          "lin": "a232498cde7f",
+          "morgaen": "a232498cde7f",
+          "zhimski": "11d5766331ef"
+        },
+        "files": [
+          "src/moneypulator/tools/builtin/trading/ta_tools.py"
+        ],
+        "changed_vs_merge_base": {
+          "eurelia": false,
+          "lin": false,
+          "morgaen": false,
+          "zhimski": true
+        },
+        "converged_peers": [],
+        "divergent_peers": [
+          "zhimski"
+        ],
+        "conflict_candidate": false
+      },
+      {
+        "tool": "ta.ema",
+        "branches": [
+          "eurelia",
+          "lin",
+          "morgaen",
+          "zhimski"
+        ],
+        "file_blobs": {
+          "eurelia": "a232498cde7f",
+          "lin": "a232498cde7f",
+          "morgaen": "a232498cde7f",
+          "zhimski": "11d5766331ef"
+        },
+        "files": [
+          "src/moneypulator/tools/builtin/trading/ta_tools.py"
+        ],
+        "changed_vs_merge_base": {
+          "eurelia": false,
+          "lin": false,
+          "morgaen": false,
+          "zhimski": true
+        },
+        "converged_peers": [],
+        "divergent_peers": [
+          "zhimski"
+        ],
+        "conflict_candidate": false
+      },
+      {
+        "tool": "ta.fibonacci",
+        "branches": [
+          "eurelia",
+          "lin",
+          "morgaen",
+          "zhimski"
+        ],
+        "file_blobs": {
+          "eurelia": "a232498cde7f",
+          "lin": "a232498cde7f",
+          "morgaen": "a232498cde7f",
+          "zhimski": "11d5766331ef"
+        },
+        "files": [
+          "src/moneypulator/tools/builtin/trading/ta_tools.py"
+        ],
+        "changed_vs_merge_base": {
+          "eurelia": false,
+          "lin": false,
+          "morgaen": false,
+          "zhimski": true
+        },
+        "converged_peers": [],
+        "divergent_peers": [
+          "zhimski"
+        ],
+        "conflict_candidate": false
+      },
+      {
+        "tool": "ta.macd",
+        "branches": [
+          "eurelia",
+          "lin",
+          "morgaen",
+          "zhimski"
+        ],
+        "file_blobs": {
+          "eurelia": "a232498cde7f",
+          "lin": "a232498cde7f",
+          "morgaen": "a232498cde7f",
+          "zhimski": "11d5766331ef"
+        },
+        "files": [
+          "src/moneypulator/tools/builtin/trading/ta_tools.py"
+        ],
+        "changed_vs_merge_base": {
+          "eurelia": false,
+          "lin": false,
+          "morgaen": false,
+          "zhimski": true
+        },
+        "converged_peers": [],
+        "divergent_peers": [
+          "zhimski"
+        ],
+        "conflict_candidate": false
+      },
+      {
+        "tool": "ta.ohlcv",
+        "branches": [
+          "eurelia",
+          "lin",
+          "morgaen",
+          "zhimski"
+        ],
+        "file_blobs": {
+          "eurelia": "a232498cde7f",
+          "lin": "a232498cde7f",
+          "morgaen": "a232498cde7f",
+          "zhimski": "11d5766331ef"
+        },
+        "files": [
+          "src/moneypulator/tools/builtin/trading/ta_tools.py"
+        ],
+        "changed_vs_merge_base": {
+          "eurelia": false,
+          "lin": false,
+          "morgaen": false,
+          "zhimski": true
+        },
+        "converged_peers": [],
+        "divergent_peers": [
+          "zhimski"
+        ],
+        "conflict_candidate": false
+      },
+      {
+        "tool": "ta.rsi",
+        "branches": [
+          "eurelia",
+          "lin",
+          "morgaen",
+          "zhimski"
+        ],
+        "file_blobs": {
+          "eurelia": "a232498cde7f",
+          "lin": "a232498cde7f",
+          "morgaen": "a232498cde7f",
+          "zhimski": "11d5766331ef"
+        },
+        "files": [
+          "src/moneypulator/tools/builtin/trading/ta_tools.py"
+        ],
+        "changed_vs_merge_base": {
+          "eurelia": false,
+          "lin": false,
+          "morgaen": false,
+          "zhimski": true
+        },
+        "converged_peers": [],
+        "divergent_peers": [
+          "zhimski"
+        ],
+        "conflict_candidate": false
+      },
+      {
+        "tool": "ta.sma",
+        "branches": [
+          "eurelia",
+          "lin",
+          "morgaen",
+          "zhimski"
+        ],
+        "file_blobs": {
+          "eurelia": "a232498cde7f",
+          "lin": "a232498cde7f",
+          "morgaen": "a232498cde7f",
+          "zhimski": "11d5766331ef"
+        },
+        "files": [
+          "src/moneypulator/tools/builtin/trading/ta_tools.py"
+        ],
+        "changed_vs_merge_base": {
+          "eurelia": false,
+          "lin": false,
+          "morgaen": false,
+          "zhimski": true
+        },
+        "converged_peers": [],
+        "divergent_peers": [
+          "zhimski"
+        ],
+        "conflict_candidate": false
+      },
+      {
+        "tool": "ta.structure",
+        "branches": [
+          "eurelia",
+          "lin",
+          "morgaen",
+          "zhimski"
+        ],
+        "file_blobs": {
+          "eurelia": "a232498cde7f",
+          "lin": "a232498cde7f",
+          "morgaen": "a232498cde7f",
+          "zhimski": "11d5766331ef"
+        },
+        "files": [
+          "src/moneypulator/tools/builtin/trading/ta_tools.py"
+        ],
+        "changed_vs_merge_base": {
+          "eurelia": false,
+          "lin": false,
+          "morgaen": false,
+          "zhimski": true
+        },
+        "converged_peers": [],
+        "divergent_peers": [
+          "zhimski"
+        ],
+        "conflict_candidate": false
+      }
+    ],
+    "unique": [
+      {
+        "tool": "chart.analyze",
+        "branches": [
+          "zhimski"
+        ]
+      },
+      {
+        "tool": "chart.parse",
+        "branches": [
+          "zhimski"
+        ]
+      },
+      {
+        "tool": "dataset.csv",
+        "branches": [
+          "zhimski"
+        ]
+      },
+      {
+        "tool": "dataset.xlsx",
+        "branches": [
+          "zhimski"
+        ]
+      },
+      {
+        "tool": "demo.mission.performance",
+        "branches": [
+          "eurelia"
+        ]
+      },
+      {
+        "tool": "demo.mission.start",
+        "branches": [
+          "eurelia"
+        ]
+      },
+      {
+        "tool": "documents.research",
+        "branches": [
+          "zhimski"
+        ]
+      },
+      {
+        "tool": "documents.verify",
+        "branches": [
+          "zhimski"
+        ]
+      },
+      {
+        "tool": "file.document.extract",
+        "branches": [
+          "lin"
+        ]
+      },
+      {
+        "tool": "file.image.analyze",
+        "branches": [
+          "lin"
+        ]
+      },
+      {
+        "tool": "file.list",
+        "branches": [
+          "lin"
+        ]
+      },
+      {
+        "tool": "file.pdf.extract",
+        "branches": [
+          "lin"
+        ]
+      },
+      {
+        "tool": "forward.evaluate",
+        "branches": [
+          "zhimski"
+        ]
+      },
+      {
+        "tool": "forward.export",
+        "branches": [
+          "zhimski"
+        ]
+      },
+      {
+        "tool": "forward.observe",
+        "branches": [
+          "zhimski"
+        ]
+      },
+      {
+        "tool": "forward.stats",
+        "branches": [
+          "zhimski"
+        ]
+      },
+      {
+        "tool": "market.stream.status",
+        "branches": [
+          "eurelia"
+        ]
+      },
+      {
+        "tool": "market.stream.subscribe",
+        "branches": [
+          "eurelia"
+        ]
+      },
+      {
+        "tool": "market.stream.unsubscribe",
+        "branches": [
+          "eurelia"
+        ]
+      },
+      {
+        "tool": "portfolio.analyze",
+        "branches": [
+          "zhimski"
+        ]
+      },
+      {
+        "tool": "research.chart",
+        "branches": [
+          "zhimski"
+        ]
+      },
+      {
+        "tool": "research.strategies",
+        "branches": [
+          "zhimski"
+        ]
+      },
+      {
+        "tool": "research.strategy",
+        "branches": [
+          "zhimski"
+        ]
+      }
+    ]
+  },
+  "dependency_conflicts": [],
+  "settings_findings": {
+    "shared_identical": [
+      {
+        "field": "app_name",
+        "branches": [
+          "eurelia",
+          "lin",
+          "morgaen",
+          "zhimski"
+        ]
+      },
+      {
+        "field": "auth_required",
+        "branches": [
+          "eurelia",
+          "lin",
+          "morgaen",
+          "zhimski"
+        ]
+      },
+      {
+        "field": "bootstrap_admin_token",
+        "branches": [
+          "eurelia",
+          "lin",
+          "morgaen",
+          "zhimski"
+        ]
+      },
+      {
+        "field": "cors_origins",
+        "branches": [
+          "eurelia",
+          "lin",
+          "morgaen",
+          "zhimski"
+        ]
+      },
+      {
+        "field": "database_url",
+        "branches": [
+          "eurelia",
+          "lin",
+          "morgaen",
+          "zhimski"
+        ]
+      },
+      {
+        "field": "demo_broker",
+        "branches": [
+          "eurelia",
+          "lin",
+          "morgaen",
+          "zhimski"
+        ]
+      },
+      {
+        "field": "demo_broker_api_key",
+        "branches": [
+          "eurelia",
+          "lin",
+          "morgaen",
+          "zhimski"
+        ]
+      },
+      {
+        "field": "demo_broker_api_secret",
+        "branches": [
+          "eurelia",
+          "lin",
+          "morgaen",
+          "zhimski"
+        ]
+      },
+      {
+        "field": "environment",
+        "branches": [
+          "eurelia",
+          "lin",
+          "morgaen",
+          "zhimski"
+        ]
+      },
+      {
+        "field": "host",
+        "branches": [
+          "eurelia",
+          "lin",
+          "morgaen",
+          "zhimski"
+        ]
+      },
+      {
+        "field": "log_level",
+        "branches": [
+          "eurelia",
+          "lin",
+          "morgaen",
+          "zhimski"
+        ]
+      },
+      {
+        "field": "market_data_api_key",
+        "branches": [
+          "eurelia",
+          "lin",
+          "morgaen",
+          "zhimski"
+        ]
+      },
+      {
+        "field": "market_data_base_url",
+        "branches": [
+          "eurelia",
+          "lin",
+          "morgaen",
+          "zhimski"
+        ]
+      },
+      {
+        "field": "market_data_provider",
+        "branches": [
+          "eurelia",
+          "lin",
+          "morgaen",
+          "zhimski"
+        ]
+      },
+      {
+        "field": "market_observations_retention",
+        "branches": [
+          "eurelia",
+          "lin",
+          "morgaen",
+          "zhimski"
+        ]
+      },
+      {
+        "field": "orchestrator_max_workers",
+        "branches": [
+          "eurelia",
+          "lin",
+          "morgaen",
+          "zhimski"
+        ]
+      },
+      {
+        "field": "port",
+        "branches": [
+          "eurelia",
+          "lin",
+          "morgaen",
+          "zhimski"
+        ]
+      },
+      {
+        "field": "rate_limit_requests",
+        "branches": [
+          "eurelia",
+          "lin",
+          "morgaen",
+          "zhimski"
+        ]
+      },
+      {
+        "field": "rate_limit_window_seconds",
+        "branches": [
+          "eurelia",
+          "lin",
+          "morgaen",
+          "zhimski"
+        ]
+      },
+      {
+        "field": "real_trading_ack",
+        "branches": [
+          "eurelia",
+          "lin",
+          "morgaen",
+          "zhimski"
+        ]
+      },
+      {
+        "field": "real_trading_enabled",
+        "branches": [
+          "eurelia",
+          "lin",
+          "morgaen",
+          "zhimski"
+        ]
+      },
+      {
+        "field": "run_migrations",
+        "branches": [
+          "eurelia",
+          "lin",
+          "morgaen",
+          "zhimski"
+        ]
+      },
+      {
+        "field": "secret_key",
+        "branches": [
+          "eurelia",
+          "lin",
+          "morgaen",
+          "zhimski"
+        ]
+      },
+      {
+        "field": "secret_key_ephemeral",
+        "branches": [
+          "eurelia",
+          "lin",
+          "morgaen",
+          "zhimski"
+        ]
+      },
+      {
+        "field": "tool_timeout_seconds",
+        "branches": [
+          "eurelia",
+          "lin",
+          "morgaen",
+          "zhimski"
+        ]
+      },
+      {
+        "field": "worker_backoff_base_seconds",
+        "branches": [
+          "eurelia",
+          "lin",
+          "morgaen",
+          "zhimski"
+        ]
+      },
+      {
+        "field": "worker_id",
+        "branches": [
+          "eurelia",
+          "lin",
+          "morgaen",
+          "zhimski"
+        ]
+      },
+      {
+        "field": "worker_lease_seconds",
+        "branches": [
+          "eurelia",
+          "lin",
+          "morgaen",
+          "zhimski"
+        ]
+      },
+      {
+        "field": "worker_max_attempts",
+        "branches": [
+          "eurelia",
+          "lin",
+          "morgaen",
+          "zhimski"
+        ]
+      },
+      {
+        "field": "worker_poll_interval_seconds",
+        "branches": [
+          "eurelia",
+          "lin",
+          "morgaen",
+          "zhimski"
+        ]
+      }
+    ],
+    "divergent": [],
+    "unique": [
+      {
+        "field": "ai_circuit_failure_threshold",
+        "branches": [
+          "lin"
+        ]
+      },
+      {
+        "field": "ai_circuit_open_seconds",
+        "branches": [
+          "lin"
+        ]
+      },
+      {
+        "field": "ai_default_timeout_seconds",
+        "branches": [
+          "lin"
+        ]
+      },
+      {
+        "field": "ai_enabled",
+        "branches": [
+          "lin"
+        ]
+      },
+      {
+        "field": "ai_max_parallel_agents",
+        "branches": [
+          "lin"
+        ]
+      },
+      {
+        "field": "ai_max_prompt_chars",
+        "branches": [
+          "lin"
+        ]
+      },
+      {
+        "field": "ai_max_tool_calls_per_turn",
+        "branches": [
+          "lin"
+        ]
+      },
+      {
+        "field": "ai_openai_compat_api_key",
+        "branches": [
+          "lin"
+        ]
+      },
+      {
+        "field": "ai_openai_compat_base_url",
+        "branches": [
+          "lin"
+        ]
+      },
+      {
+        "field": "ai_per_user_concurrency",
+        "branches": [
+          "lin"
+        ]
+      },
+      {
+        "field": "ai_probe_cooldown_seconds",
+        "branches": [
+          "lin"
+        ]
+      },
+      {
+        "field": "ai_rate_limit_cooldown_seconds",
+        "branches": [
+          "lin"
+        ]
+      },
+      {
+        "field": "ai_roster_file",
+        "branches": [
+          "lin"
+        ]
+      },
+      {
+        "field": "ai_roster_stale_days",
+        "branches": [
+          "lin"
+        ]
+      },
+      {
+        "field": "ai_work_dir",
+        "branches": [
+          "lin"
+        ]
+      },
+      {
+        "field": "files_max_bytes",
+        "branches": [
+          "lin"
+        ]
+      },
+      {
+        "field": "files_max_pages",
+        "branches": [
+          "lin"
+        ]
+      },
+      {
+        "field": "files_root",
+        "branches": [
+          "lin"
+        ]
+      },
+      {
+        "field": "files_ttl_seconds",
+        "branches": [
+          "lin"
+        ]
+      },
+      {
+        "field": "market_data_failover_providers",
+        "branches": [
+          "eurelia"
+        ]
+      },
+      {
+        "field": "market_stream_base_url",
+        "branches": [
+          "eurelia"
+        ]
+      },
+      {
+        "field": "market_stream_queue_bound",
+        "branches": [
+          "eurelia"
+        ]
+      },
+      {
+        "field": "market_stream_stale_seconds",
+        "branches": [
+          "eurelia"
+        ]
+      },
+      {
+        "field": "oanda_account_id",
+        "branches": [
+          "eurelia"
+        ]
+      },
+      {
+        "field": "paper_commission_per_unit",
+        "branches": [
+          "eurelia"
+        ]
+      },
+      {
+        "field": "paper_slippage",
+        "branches": [
+          "eurelia"
+        ]
+      },
+      {
+        "field": "paper_spread",
+        "branches": [
+          "eurelia"
+        ]
+      }
+    ]
+  }
+}

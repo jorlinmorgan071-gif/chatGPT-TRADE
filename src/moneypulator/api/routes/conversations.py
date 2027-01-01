@@ -3,7 +3,9 @@
 from __future__ import annotations
 
 from fastapi import APIRouter, Depends, Query
+from pydantic import ValidationError
 
+from ...errors import AppError, ErrorCode
 from ...memory.service import MemoryService
 from ...security.permissions import Permission
 from ..deps import DbDep, PrincipalDep, committing, require
@@ -13,6 +15,7 @@ from ..schemas import (
     CreateConversationRequest,
     ListEnvelope,
     MessageOut,
+    SpecialistEvidence,
 )
 
 router = APIRouter(
@@ -109,7 +112,44 @@ def _conversation_out(c) -> ConversationOut:
 
 
 def _message_out(m) -> MessageOut:
+    _validate_persisted_evidence(m)
     return MessageOut(
         id=m.id, conversation_id=m.conversation_id, role=m.role,
         content=m.content, metadata=m.metadata_json, created_at=m.created_at,
     )
+
+
+def _validate_persisted_evidence(m) -> None:
+    """Strict read-boundary for persisted specialist evidence (R8).
+
+    The platform writes ``specialist_evidence`` into assistant message
+    metadata on agent turns. On read, every entry must validate against
+    the STRICT wire schema — a malformed or foreign-vocabulary row is
+    rejected LOUDLY with an actionable message (which role, which
+    fields), never silently passed through to consumers.
+    """
+    metadata = m.metadata_json
+    if not metadata or "specialist_evidence" not in metadata:
+        return
+    evidence_map = metadata["specialist_evidence"]
+    if not isinstance(evidence_map, dict):
+        raise AppError(
+            "persisted specialist_evidence must be a mapping of role_id "
+            f"to evidence objects; message {m.id} holds "
+            f"{type(evidence_map).__name__}",
+            code=ErrorCode.EVIDENCE_SCHEMA_VIOLATION,
+            http_status=500,
+            details={"message_id": m.id},
+        )
+    for role_id, payload in evidence_map.items():
+        try:
+            SpecialistEvidence.model_validate(payload)
+        except ValidationError as exc:
+            raise AppError(
+                f"persisted specialist evidence for role {role_id!r} "
+                f"(message {m.id}) violates the strict evidence schema: "
+                f"{exc.errors(include_url=False)}",
+                code=ErrorCode.EVIDENCE_SCHEMA_VIOLATION,
+                http_status=500,
+                details={"message_id": m.id, "role_id": role_id},
+            ) from exc

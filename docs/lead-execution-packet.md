@@ -5,11 +5,19 @@ four branches remain independent (Mission 08 boundary). This packet
 consolidates everything the lead needs to execute the reconciliation
 on the authorised merged candidate, with evidence from this branch.
 
-**Prepared by:** Lin, `agent/lin-platform@9cb2e85…` · 2027-01-01.
-**Mission 09 status:** peer tips re-frozen and re-verified; the
-assembly sequence now lives in the APPROVAL-GATED proposal
-`docs/integration-branch-proposal.md` (this packet remains the
-migration-safety authority for it).
+**Prepared by:** Lin, `agent/lin-platform` (integration base
+`9cb2e85…`) · 2027-01-01, REVISED for Mission 10 (2027-01-02).
+**Mission 10 status:** the repository was re-frozen from live Git and
+the packet rebuilt into an internally consistent, machine-guarded
+approval packet. New companion artifacts:
+`docs/schemas/freeze-manifest.json` (the freeze, guarded by
+`tests/test_freeze_manifest.py`) · `docs/candidate-capability-matrix.md`
++ `docs/schemas/candidate-matrix.json` (the B1 one-backend matrix) ·
+`docs/schemas/merged-dependency-plan.json` +
+`docs/schemas/merged-constraints-evidence.txt` (the §dependency plan,
+rehearsed in a clean venv). The assembly sequence still lives in the
+APPROVAL-GATED proposal `docs/integration-branch-proposal.md` (this
+packet remains the migration-safety authority for it).
 **Companion documents:** `docs/integration-runbook.md` (step-by-step
 procedure) · `docs/migration-map.md` (graph snapshot) ·
 `docs/schemas/blocker-register.json` (blockers) ·
@@ -148,9 +156,47 @@ now threadpool `def` on her branch too, plus her unique
 `docs/b7-convergence.md` documents the merge resolution: only textual
 conflict is `auth.py`); B8 and R3 are CLOSED BY PEER (MORGÆN 810e616
 canonical keys; strategy_name required — both pinned by executable
-tests). One open FINDING for the lead: F2 — Eurelia's
-`scripts/market_regression.py` REQUIRED_HEAD assertion must become an
-ancestry check to run on the unified candidate (manifest
-`F2-market-runner-head-assertion`). The only remaining blocker is B0
+tests). F2 is RESOLVED BY PEER (Eurelia `b37b6b0`, round 3 re-freeze): her
+`scripts/market_regression.py` now validates the candidate's OWN
+ancestry (graph-walked; exactly one effective head;
+`b2d3e4f5a6c7` ancestral with distance proof; the ACTUAL database
+checked — market tables, the partial unique index, risk_limits
+precision; `alembic check` drift) with 16 regression tests covering
+all five mandatory scenarios. Pinned read-only at her recorded tip by
+`tests/test_peer_compatibility.py::test_f2_fix_is_pinned_at_the_peer_tip`
+(manifest `F2-market-runner-head-assertion`). The only remaining blocker is B0
 itself — the unified candidate, whose assembly requires the owner's
 written approval of `docs/integration-branch-proposal.md`.
+
+Mission 10 additions (all closed on this branch, all machine-guarded):
+
+- **R8 CLOSED** — `SpecialistOut.evidence` is now STRICTLY TYPED at
+  the API boundary (`api.schemas.SpecialistEvidence`, unknown keys
+  rejected; typed `evidence_schema_violation` read error; reserved
+  provenance keys protected against client forgery; Zhimski's native
+  `calculations` translated only by the clearly named
+  `moneypulator.integration.zhimski_evidence` adapter — never a global
+  alias). Machine-verifiable pre-journey via
+  `docs/schemas/openapi-v1.json`.
+- **B1 one-backend capability matrix** —
+  `docs/candidate-capability-matrix.md`: zero tool-registry
+  collisions, zero dependency conflicts, zero settings collisions;
+  every route conflict candidate confined to the lin+eurelia surface
+  the proposal's step 3 already resolves; Eurelia's `agents.py`
+  CONVERGED to lin's exact content (file-level B7 evidence).
+- **B7 source-level reconciliation** —
+  `tests/test_b7_reconciliation.py`: every sync-DB route handler is
+  threadpool `def` on BOTH backend trees; `@committing` retained in
+  the auth path; lin registers NEITHER honesty handler so exactly one
+  OperationalError/PendingRollbackError layer exists at the union; no
+  shared SQLAlchemy Session anywhere (per-request factory only).
+- **Merged dependency plan** —
+  `docs/schemas/merged-dependency-plan.json`: 14-package union of the
+  four branches' declarations (zero conflicts), resolved ONCE from a
+  clean environment (never concatenated constraints), clean-installed
+  against this branch with the full suite green.
+- **Migration rehearsals** —
+  `tests/test_migration_map.py::TestPerBranchStartingSchema`: a REAL
+  database at EACH branch's head converges to the single merge head
+  with every peer table present (plus the existing full-union
+  rehearsal).

@@ -10,6 +10,7 @@ from pydantic import BaseModel, Field
 from ...memory.service import MemoryService
 from ...security.permissions import Permission
 from ..deps import DbDep, PrincipalDep, committing, require
+from ..schemas import SpecialistEvidence
 
 router = APIRouter(prefix="/api/v1/ai", tags=["ai"])
 
@@ -82,10 +83,14 @@ class SpecialistOut(BaseModel):
     error_message: str | None = None
     model_id: str | None = None
     provider: str | None = None
-    #: Typed structured evidence (observed facts, calculations,
-    #: interpretations, hypotheses, missing inputs, tool references and
-    #: a runtime-derived quality label). None when the specialist failed.
-    evidence: dict[str, Any] | None = None
+    #: Typed structured evidence (observed facts, deterministic
+    #: calculations, interpretations, hypotheses, missing inputs, tool
+    #: references and a runtime-derived quality label). STRICT at this
+    #: boundary (extra keys rejected — Mission 10 · R8): a foreign
+    #: vocabulary is never silently accepted; translation happens only
+    #: in the clearly named integration adapter. None when the
+    #: specialist failed.
+    evidence: SpecialistEvidence | None = None
 
 
 class AgentTurnResponse(BaseModel):

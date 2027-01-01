@@ -19,13 +19,13 @@ exact operation sequence in writing**.
 |---|---|---|---|
 | `main` | `667a7a53966e8aae8847cb0856a1cefedeec502e` | remote = the only reference; untouched by any agent | n/a (frozen base, never an input) |
 | `agent/lin-platform` | `9cb2e8543f6e8b62066c8102c5670169fdcb0f12` | **PINNED INTEGRATION BASE** (the Mission 08 verified tip). The branch TIP advances with this proposal/metadata commit itself — a committed document cannot contain its own SHA — so the own-branch guarantee is ANCESTRY, not tip equality: the tip must always descend from this base (asserted by `tests/test_blockers_gates.py`; any rebase/rewrite invalidates the proposal) | YES (verified locally by Lin) |
-| `agent/zhimski-intelligence` | `a1c409e7253b0cb90c8942d2bbc60503553ca736` | remote tip (RE-FROZEN 2027-01-01 — see the re-freeze note below); his M09 report is the tip commit, so the SHA is **resolved from remote** per the directive (same self-reference convention as Lin's row) | **CONFIRMED** — his M09 report (`docs/zhimski-mission-09-report.md`, in-tree at the tip): clean tree (0 dirty files), remote == local at final HEAD, backend gates green twice (**941 passed + 4 skipped**), fresh-venv clean-install gate green |
-| `agent/eurelia-market` | `60830a5c343294d631dfb8e30e2e1747ddd714e4` | remote tip (RE-FROZEN round 2 — see history below). Her tip advanced from the Mission 09 directive anchor `42c011c…` by three commits: full route-layer threadpool convergence + order-idempotency arbiter (`c1db4bf`), PostgreSQL adversarial parity + risk_limits precision fix (`cb5c1ea`), market-layer regression runner (`60830a5`). **Two new migrations** chain linearly: `be943b9f6cd8 → a1f2c4d7e8b9 → b2d3e4f5a6c7` (new head). Verified: still exactly 3 heads, **zero content conflicts, zero DDL conflicts** (`scripts/migration_map.py` re-run); her `docs/b7-convergence.md` is the merge-time B7 briefing | REQUESTED — Eurelia to confirm freeze + clean state (no M09 report at the tip yet) |
-| `agent/morgaen-experience` | `5490df5acd37fab2d3db97ed106c1f07ba9dc284` | remote tip; his reported content commit `cc91301105af24f3e9aa8d0c34b8e64e1dd07d55` verified as an ANCESTOR (two docs-only commits on top) | REQUESTED — MORGÆN to confirm freeze + clean state |
+| `agent/zhimski-intelligence` | `0a5015d455c03936d5fcbb4a6dfc9bce33d52492` | remote tip (RE-FROZEN round 5, 2027-01-02). His Mission 10 delta over `a1c409e` is three tests/docs commits (backend untouched): the **evidence-adapter SPEC `evidence-adapter/1.0`** (`docs/evidence-adapter-spec.md`) + a reference implementation in `tests/` + 269 lines of round-trip tests, a candidate-probe extension, a dependency inventory, and his M10 report (incl. the same ancestor-check self-reference fix Lin made in M09) | **CONFIRMED** — his M09 report §1/§9 (remote == local, clean tree, verified after push) carried into M10; his M10 report at the tip |
+| `agent/eurelia-market` | `b37b6b07464d026a66a175a013d1f7ad8de4cf12` | remote tip (RE-FROZEN round 3, 2027-01-02 — see history below). Delta over the directive anchor `42c011c…`: route-layer threadpool convergence + order-idempotency arbiter (`c1db4bf`), PostgreSQL adversarial parity + risk_limits precision (`cb5c1ea`), market regression runner (`60830a5`), then the **F2 FIX** (`b37b6b0`: `validate_alembic_ancestry` — graph-walked ancestry replacing the exact-head assertion, 16 regression tests, DB index/precision verification; operator contract `docs/integration-readiness.md`). **Two migrations** chain linearly: `be943b9f6cd8 → a1f2c4d7e8b9 → b2d3e4f5a6c7` (head, UNCHANGED by the F2 fix — no migration files touched). Verified: still exactly 3 heads, **zero content conflicts, zero DDL conflicts**; her `docs/b7-convergence.md` is the merge-time B7 briefing | REQUESTED — Eurelia to confirm freeze + clean state (no clean-tree statement at the tip yet) |
+| `agent/morgaen-experience` | `c15da40902b986c4eb8e1d4c45e1eef4d5d308e5` | remote tip (RE-FROZEN round 4, 2027-01-02). His Mission 10 delta over `b4938d1` is seven frontend/e2e/docs commits (backend UNTOUCHED — path-limited diff over `src/ alembic/ pyproject.toml` empty): bounded turn cancellation, provider-state-aware AI journeys (roster-read; recorded skips when no free model is routable — never a fabricated pass), his single-backend acceptance matrix built from the LIVE peer registries (70-tool union, 32-table union, the three divergent heads confirmed — `docs/morgaen-mission-10-acceptance-matrix.md`), E2E harness fixes (**M10 final harness `6da8ce1`**; M09's `1cef7a0` remains an ancestor), his M10 report | **CONFIRMED** — his M10 report: remote == local at handoff, clean tree, verified after push; vitest 220/220, build 116.64 kB gzip; unified preflight fail-closed preserved |
 
-**Freeze requests:** Zhimski's freeze is CONFIRMED (see his row above).
-Eurelia and MORGÆN are asked (via this proposal, relayed by the lead)
-to freeze feature commits and reply with their final SHA +
+**Freeze requests:** Zhimski's and MORGÆN's freezes are CONFIRMED (see
+their rows above). Eurelia is asked (via this proposal, relayed by the
+lead) to freeze feature commits and reply with her final SHA +
 clean-state confirmation. **Invalidation rule:** if ANY of the four
 tips changes after this freeze, this candidate plan is INVALID —
 re-verify with the §7 freeze-check command and regenerate this
@@ -68,24 +68,99 @@ the merge revision exists) — needs an ancestry check on her branch
 before assembly, or an explicitly lead-authorised candidate-side
 adjustment recorded in the execution log.
 
+**Re-freeze round 3 (2027-01-02):** Eurelia advanced `60830a5…` →
+`b37b6b0…` with ONE commit — **the F2 fix itself**:
+`validate_alembic_ancestry` in `scripts/market_regression.py` (the
+graph is WALKED: exactly one effective head required,
+`b2d3e4f5a6c7` must be present AND ancestral with a distance proof,
+the full required chain verified, the ACTUAL database checked —
+single-head `alembic_version`, market tables, the partial unique
+index `uq_orders_user_idempotency`, `risk_limits` precision — plus
+`alembic check` drift). The exact-head assertion is GONE. Her 16
+regression tests cover all five mandatory scenarios and more
+(pre-M09 rejection, merged/linear/exact-head acceptance, unrelated
+branch, divergent branch, multiple heads, broken graph, DB
+validation, drift). **F2 is RESOLVED BY PEER** — the manifest
+finding carries the full evidence, pinned read-only at her recorded
+tip by `tests/test_peer_compatibility.py::test_f2_fix_is_pinned_at_the_peer_tip`.
+No migration files were touched (heads and merge id UNCHANGED); no
+src route/model changes. Her freeze + clean-state confirmation
+remains REQUESTED.
+
+**Re-freeze round 4 (2027-01-02):** MORGÆN advanced `b4938d1…` →
+`c15da40…` (his Mission 10 handoff — frontend/e2e/docs only, backend
+untouched; his acceptance matrix independently confirms the 70-tool
+union, the 32-table database union and the three divergent migration
+heads from the LIVE registries, matching this proposal's B1 matrix and
+the migration map). His E2E harness now reads the platform's own model
+roster (live turns only when a free model is actually routable —
+recorded skips otherwise), which pairs with R8: his preflight can
+machine-verify the strict evidence schema from
+`docs/schemas/openapi-v1.json`. Freeze CONFIRMED per his M10 report.
+
+**Re-freeze round 5 (2027-01-02):** Zhimski advanced `a1c409e…` →
+`0a5015d…` (three tests/docs commits — backend untouched; the
+evidence-adapter spec above, plus his dependency inventory and the
+same ancestor-check self-reference fix Lin made in Mission 09). His
+adapter SPEC is now the producer-side contract of Lin's platform
+adapter — aligned to spec/1.0 exactly this mission (see the step-2
+consolidation decision). Heads, merge id and every migration fact
+UNCHANGED. At this point ALL FOUR peers have advanced during
+Mission 10's closeout window (Eurelia rounds 3, MORGÆN round 4,
+Zhimski round 5) — each caught by the freeze guards, each
+re-verified read-only before being recorded. The freeze timestamp
+above is the operative one; any later movement invalidates per the
+rule and the live guards (they run in CI) will red-flag it.
+
+**Mission 10 re-freeze (2027-01-02):** the whole repository was
+re-frozen from live Git and the packet rebuilt — the machine-readable
+freeze manifest is `docs/schemas/freeze-manifest.json` (guarded by
+`tests/test_freeze_manifest.py`). MORGÆN's tip moved to `b4938d1` and
+his report discrepancy is RESOLVED (see his row); Zhimski `a1c409e`,
+Eurelia `60830a5`, main `667a7a5` unchanged. Mission 10 additionally
+closed, on this branch: **R8** (strict typed
+`SpecialistOut.evidence` at the API boundary — unknown keys rejected,
+`evidence_schema_violation` typed read error, reserved
+provenance-metadata keys protected against forgery, Zhimski's
+vocabulary translated ONLY by the clearly named
+`moneypulator.integration.zhimski_evidence` adapter; machine-verifiable
+pre-journey via `docs/schemas/openapi-v1.json`), **B1** (one-backend
+capability matrix `docs/candidate-capability-matrix.md` +
+`docs/schemas/candidate-matrix.json`: zero tool-registry collisions,
+zero dependency conflicts, zero settings collisions; all route
+conflict candidates confined to the lin+eurelia surface this proposal
+already documents), **B7 source-level reconciliation**
+(`tests/test_b7_reconciliation.py`: all sync-DB routes threadpool
+`def` on BOTH backend branches, `@committing` retained in the auth
+path, exactly one OperationalError/PendingRollbackError honesty layer
+at the union by construction, no shared Session anywhere), and the
+**merged dependency plan**
+(`docs/schemas/merged-dependency-plan.json`: 14-package union resolved
+from a clean environment — never concatenated constraints — clean
+install + full suite green under the resolved versions). F2 was subsequently RESOLVED BY PEER (Eurelia `b37b6b0`, round 3
+re-freeze — see the history above and the manifest finding).
+
 **Blocker status at the frozen tips** (register:
-`docs/schemas/blocker-register.json`): B7 fixed and CONVERGED on BOTH
-backend branches (Lin M04: threadpool routes + `@committing`; Eurelia:
-M08 `f42bff5` + M09 `c1db4bf` — ALL her routes now threadpool `def`,
-plus `OperationalError`/`PendingRollbackError` honesty handlers unique
-to her branch; her convergence doc records the merge resolution: only
-textual conflict is `auth.py`, take `def` handlers + Lin's
-`@committing` hunks, keep exactly one error-handler set) · **B8 CLOSED
-BY PEER** (MORGÆN `810e616`: canonical
+`docs/schemas/blocker-register.json`): B7 fixed, CONVERGED on BOTH
+backend branches and SOURCE-LEVEL RECONCILED (Lin M04: threadpool
+routes + `@committing`; Eurelia: M08 `f42bff5` + M09 `c1db4bf` — ALL
+her routes now threadpool `def`, plus the unique
+`OperationalError`/`PendingRollbackError` honesty handlers;
+`tests/test_b7_reconciliation.py` proves all sync-DB routes threadpool
+on both trees, `@committing` retained in the auth path, exactly one
+honesty layer at the union, no shared Session) · **B8 CLOSED BY PEER**
+(MORGÆN `810e616`: canonical
 `observed_facts`/`deterministic_calculations`, pinned by
 `tests/test_peer_compatibility.py` at his recorded SHA) · **R3 CLOSED
-BY PEER** (`strategy_name` now required in his types) · R2
-proven-not-a-blocker · R1 design-only (no migration exists).
-**Remaining open blocker: B0 — the unified candidate itself, which is
-exactly what this proposal requests approval to build.** One open
-FINDING (not a blocker): F2 — Eurelia's market regression runner
-hard-asserts her own migration head; it needs an ancestry check to run
-on the unified candidate (see the manifest and step 3).
+BY PEER** (`strategy_name` now required in his types) · **R8 CLOSED ON
+LIN BRANCH** (strict typed `SpecialistOut.evidence`; see the register
+entry) · R2 proven-not-a-blocker · R1 design-only (no migration
+exists). **Remaining open blocker: B0 — the unified candidate itself,
+which is exactly what this proposal requests approval to build.** One
+open FINDING (not a blocker): F2 — Eurelia's market regression runner
+hard-asserts her own migration head; it needs the graph-aware ancestry
+validation (with its five required tests — see the manifest finding)
+to run on the unified candidate.
 
 ## 2. Proposed branch and ancestry
 
@@ -94,9 +169,9 @@ main 667a7a5 ──────────────────────�
                                                        
 agent/lin-platform 9cb2e85 ──┐
                              ├──► integration/mission-09   (NEW branch, ONLY after approval)
-agent/zhimski-intel a1c409e ─┤        created FROM 9cb2e85, then peers merged IN ORDER
-agent/eurelia-market 60830a5 ┤        (see §4); final tip = ONE full candidate SHA
-agent/morgaen-exp 5490df5 ───┘
+agent/zhimski-intel 0a5015d ─┤        created FROM 9cb2e85, then peers merged IN ORDER
+agent/eurelia-market b37b6b0 ┤        (see §4); final tip = ONE full candidate SHA
+agent/morgaen-exp c15da40 ───┘
 ```
 
 - **Base:** `agent/lin-platform@9cb2e85` (the platform spine and the
@@ -165,7 +240,7 @@ Gates: `ruff check src tests alembic scripts && mypy && python -m pytest tests/ 
 ### Step 2 — merge Zhimski (research/quant)
 
 ```bash
-git merge --no-ff a1c409e7253b0cb90c8942d2bbc60503553ca736 -m "merge: Zhimski research/quant (re-frozen tip a1c409e)"
+git merge --no-ff 0a5015d455c03936d5fcbb4a6dfc9bce33d52492 -m "merge: Zhimski research/quant (re-frozen tip 0a5015d)"
 ```
 
 Expected conflict surface (from the M06 map, union-resolvable):
@@ -203,11 +278,29 @@ this step, before Eurelia):**
    constraints file from a clean venv over the MERGED dependency set
    and re-run his `scripts/verify_clean_install.sh` (arrives with this
    merge) — see step 6.
+3. **Evidence-adapter consolidation (new in round 5).** Zhimski's
+   Mission 10 shipped the producer-side adapter CONTRACT
+   (`evidence-adapter/1.0`, `docs/evidence-adapter-spec.md`) with a
+   reference implementation in `tests/_evidence_adapter_reference.py`
+   and round-trip tests (`tests/test_evidence_adapter_m10.py`). Lin's
+   platform adapter
+   (`src/moneypulator/integration/zhimski_evidence.py`) already
+   implements that spec exactly (aligned in Mission 10: the one
+   rename, fail-closed validation with the
+   `evidence_adapter_rejected` marker, null/empty-item rejection,
+   lossless copy). AT ASSEMBLY: the platform adapter is THE
+   implementation; his round-trip tests re-point from the tests/
+   reference to the platform adapter (his reference remains in-tree
+   as an executable cross-check of the spec); his spec §6's
+   `extra="ignore"` consumer premise is superseded by R8's strict
+   `extra="forbid"` wire boundary — the adapter's output validates
+   through the strict model by construction. No other change to
+   either side.
 
 ### Step 3 — merge Eurelia (market/paper/SSE)
 
 ```bash
-git merge --no-ff 60830a5c343294d631dfb8e30e2e1747ddd714e4 -m "merge: Eurelia market/paper (re-frozen tip 60830a5)"
+git merge --no-ff b37b6b07464d026a66a175a013d1f7ad8de4cf12 -m "merge: Eurelia market/paper (re-frozen tip b37b6b0)"
 ```
 
 Expected conflict surface: `app.py`, `api/routes/__init__.py`,
@@ -225,12 +318,12 @@ migrations + `tests/` additions, docs.
 route now in-tree) — `python scripts/integration_harness.py` must show
 it passing, not absent; **her market-layer regression runner**
 `python scripts/market_regression.py --root . --db-url <throwaway DB>`
-— **prerequisite: F2 resolved** (her REQUIRED_HEAD assertion must
-first accept the merge head via an ancestry check; as shipped it
-cannot pass on the unified candidate — see the manifest finding. If
-she has not relaxed it on her branch, the lead authorises exactly
-that one-line-class change on the candidate and it is recorded in the
-execution log); her merge-time B7 regression matrix
+— now a HARD GATE (F2 resolved at her tip `b37b6b0`: the runner
+validates the candidate's OWN ancestry — exactly one effective head,
+`b2d3e4f5a6c7` ancestral, DB index/precision checks — instead of
+asserting her exact head; 16 regression tests on her branch, pinned
+read-only by `tests/test_peer_compatibility.py`); her merge-time B7
+regression matrix
 (`tests/test_b7_revocation.py`, incl. the 8-writer storm + admin
 revoke with zero 500s and the loop-responsiveness probe) must pass on
 the union.
@@ -264,7 +357,7 @@ appears on that data-loss list).
 ### Step 5 — merge MORGÆN (workstation, LAST)
 
 ```bash
-git merge --no-ff 5490df5acd37fab2d3db97ed106c1f07ba9dc284 -m "merge: MORGÆN workstation (frozen tip 5490df5)"
+git merge --no-ff c15da40902b986c4eb8e1d4c45e1eef4d5d308e5 -m "merge: MORGÆN workstation (re-frozen tip c15da40)"
 ```
 
 Expected conflict surface: frontend, e2e, docs, CI workflow.
@@ -293,8 +386,16 @@ Per Zhimski's M09 recommendation: regenerate the single
 ## 5. Candidate acceptance gate (post-approval, on the published candidate)
 
 - `python scripts/doctor.py` (exit 0)
+- **Freeze pre-flight:** `git fetch origin && git ls-remote origin` —
+  every tip must still equal `docs/schemas/freeze-manifest.json`
+  (`python -m pytest tests/test_freeze_manifest.py -q`); any movement
+  requires fresh owner approval.
 - `python scripts/integration_gates.py` **twice consecutively** (GREEN,
   identical summaries)
+- **Capability matrix regenerated on the published candidate:**
+  `python scripts/candidate_matrix.py --json <tmp> --markdown <tmp>`
+  must show ZERO tool/dependency/settings conflicts at the candidate's
+  own refs (the B1 invariants, now enforced against the real tree).
 - **Zhimski's quant candidate pack** against THE candidate:
   `CANDIDATE_SHA=<the published candidate SHA> python -m pytest
   tests/test_candidate_pack_m09.py -q` (his six flows, including the
@@ -303,8 +404,15 @@ Per Zhimski's M09 recommendation: regenerate the single
 - **Eurelia's market-layer regression runner** against THE candidate:
   `python scripts/market_regression.py --root . --db-url <throwaway
   DB> [--json report.json]` (pre-flight root check, migration+drift,
-  app smoke, her seven focused suites — requires the F2 ancestry
-  resolution recorded in step 3)
+  app smoke, her seven focused suites — F2 resolved at her tip
+  `b37b6b0`, the runner now validates candidate ancestry and is a hard
+  gate)
+- **Merged dependency rehearsal re-run on the candidate's own
+  pyproject:** regenerate the lock from a clean venv over the
+  candidate's DECLARED dependencies (never concatenate per-branch
+  constraints), then clean-install and run the full suite
+  (`docs/schemas/merged-dependency-plan.json` records the method and
+  the Mission 10 rehearsal).
 - Backend: `ruff check src tests alembic scripts`; `mypy`;
   `python -m pytest tests/ -q` **twice**
 - PostgreSQL suite on real PostgreSQL (when pgserver available; skips

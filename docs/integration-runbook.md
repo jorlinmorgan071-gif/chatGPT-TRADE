@@ -26,6 +26,10 @@ python scripts/migration_map.py             # expect: heads (3), content conflic
 - The map must report **zero content conflicts**: a shared-prefix
   revision whose content differs across branches is a REAL conflict
   that a merge revision cannot paper over. Stop and resolve it first.
+- The freeze manifest must be CURRENT: every tip in
+  `docs/schemas/freeze-manifest.json` equals the live remote
+  (`python -m pytest tests/test_freeze_manifest.py -q`). A moved tip
+  invalidates the plan — re-verify and re-approve first.
 
 ## The procedure
 

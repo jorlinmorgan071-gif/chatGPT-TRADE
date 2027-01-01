@@ -35,8 +35,8 @@ peer contracts verified READ-ONLY from source at the exact SHAs below.
 
 | # | Contract | Method & route / tool | Auth scope | Request → Response | Error semantics | Version |
 |---|---|---|---|---|---|---|
-| 1 | **AI agent turn** | `POST /api/v1/ai/conversations/{id}/agent-turn` | `conversations:write` | `{message(1..20000)}` → 201 `AgentTurnResponse{conversation_id, response, planner_reasoning, roles_used[], specialists[{role_id, status, answer, tool_calls[], error_code?, error_message?, model_id?, provider?, evidence?}], disagreement[], partial_failures[], trace_ids[], assistant_message_id, risk_veto?}` | 404 other user's conversation; 422 invalid message; 429 per-user concurrency; 503 `ai_*` (typed, details carry routing attempts / negotiation) | v1.1 (evidence + risk_veto additive) — **consumed by MORGÆN @ `f0840c3`** |
-| 2 | **Conversation history** | `POST/GET /api/v1/conversations`; `GET/POST /api/v1/conversations/{id}/messages` | `conversations:read` / `conversations:write` | `{title}` → `Conversation`; message `{role, content(1..50000)}` → `Message` (assistant messages persist roles/evidence/veto metadata) | 404 not owned; 422 invalid | v1 |
+| 1 | **AI agent turn** | `POST /api/v1/ai/conversations/{id}/agent-turn` | `conversations:write` | `{message(1..20000)}` → 201 `AgentTurnResponse{conversation_id, response, planner_reasoning, roles_used[], specialists[{role_id, status, answer, tool_calls[], error_code?, error_message?, model_id?, provider?, evidence?}], disagreement[], partial_failures[], trace_ids[], assistant_message_id, risk_veto?}` — **`evidence` is STRICTLY TYPED (v1.2, R8): `SpecialistEvidence{observed_facts[], deterministic_calculations[], interpretations[], hypotheses[], missing_inputs[], tool_references[], quality(tool_backed\|partial\|unstructured), veto?, veto_reason}` — unknown keys REJECTED (`extra=forbid`; Zhimski's native `calculations` never crosses this boundary — it is translated only by `moneypulator.integration.zhimski_evidence`, the clearly named adapter implementing Zhimski's producer-side spec `evidence-adapter/1.0` (`docs/evidence-adapter-spec.md` at his tip), never a global alias). Machine-verifiable pre-journey via `docs/schemas/openapi-v1.json`** | 404 other user's conversation; 422 invalid message; 429 per-user concurrency; 503 `ai_*` (typed, details carry routing attempts / negotiation) | v1.2 (strict evidence schema, Mission 10 R8) — **consumed by MORGÆN @ `f0840c3`** |
+| 2 | **Conversation history** | `POST/GET /api/v1/conversations`; `GET/POST /api/v1/conversations/{id}/messages` | `conversations:read` / `conversations:write` | `{title}` → `Conversation`; message `{role, content(1..50000)}` → `Message` (assistant messages persist roles/evidence/veto metadata). **v1.2 (R8): client POSTed metadata carrying platform provenance keys (`specialist_evidence`, `roles_used`, `planner_reasoning`, `disagreement`, `partial_failures`, `trace_ids`, `risk_veto`) is rejected 422 (forgery protection); on read, a malformed persisted evidence row fails with the typed `evidence_schema_violation` error naming the role and field — never silently passed through** | 404 not owned; 422 invalid (incl. reserved metadata keys); 500 `evidence_schema_violation` (persisted-integrity) | v1.2 |
 | 3 | **Model roster (governance)** | `GET /api/v1/ai/models` | `tools:read` | per model: `model_id, provider, kind, capabilities[], free_tier, context_limit_tokens, source, notes, verified_at, observed_quota, stale, provider_status, circuit_state, last_error_code, last_success_at, routing_eligible` | — (always 200; states are data, not errors) | v1.1 |
 | 4 | **Provider probe** | `POST /api/v1/ai/probe?force=` | `tools:invoke` | → `{providers{kind: {status, error_code?, latency_ms, bounded?}}, note}` — cooldown-bounded (300 s), one minimal real request per provider | 503 propagated only on hard provider failure; cooldown results are cached data | v1.1 |
 | 5 | **AI provenance** | `GET /api/v1/ai/turns?conversation_id=&limit=&offset=` | `tools:read` | caller-scoped turn history (provider, model, routing JSON, real usage tokens, request id, latency, status) | — | v1.1 — **consumed by MORGÆN** |
@@ -80,16 +80,28 @@ lists only verified surfaces.
 
 ## Recorded findings (machine-readable mirror: docs/schemas/integration-manifest.json)
 
-- **F1 — evidence field naming (open request to MORGÆN):** his
-  `frontend/src/api/ai.ts` types specialist evidence as
-  `observed`/`calculations`; BOTH producers emit `observed_facts`
-  (Lin agent turns; Zhimski research.chart), with the second field
-  `deterministic_calculations` (Lin) / `calculations` (Zhimski). The
-  consumer's `observed` key matches neither producer and reads
-  `undefined` at runtime (his index signature hides it from TS).
-  Resolution: MORGÆN renames the key in `ai.ts` — a frontend-only
-  change; no producer change (adding speculative aliases to two
-  consistent producers for one consumer typo would be the wrong fix).
-- **demo.mission.create optionality:** MORGÆN's TypeScript marks
-  `strategy_name` optional; the live tool requires it (honest 422 when
-  omitted). Recorded; his UI paths supply it.
+- **F1 — evidence field naming (RESOLVED BY PEER, MORGÆN `810e616`):**
+  his `frontend/src/api/ai.ts` typed specialist evidence as
+  `observed`/`calculations`; BOTH producers emit `observed_facts` (Lin
+  agent turns; Zhimski research.chart), with the second field
+  `deterministic_calculations` (Lin) / `calculations` (Zhimski). At his
+  Mission 09 tip he renamed the keys to the canonical
+  `observed_facts`/`deterministic_calculations` on the Lin contract
+  and deliberately left Zhimski's `calculations` consumers untouched
+  (correct). Pinned by `tests/test_peer_compatibility.py`.
+- **F2 — market regression runner head assertion (RESOLVED BY PEER,
+  EURELIA `b37b6b0`, Mission 10):** her `scripts/market_regression.py`
+  previously hard-asserted the candidate's migration head equals her
+  branch head `b2d3e4f5a6c7`; at the re-frozen tip it validates the
+  candidate's OWN ancestry instead (graph-walked: exactly one
+  effective head; `b2d3e4f5a6c7` present AND ancestral with distance
+  proof; the actual database checked — market tables, the partial
+  unique index `uq_orders_user_idempotency`, `risk_limits` precision;
+  `alembic check` drift). 16 regression tests cover all five
+  mandatory scenarios. Pinned by
+  `tests/test_peer_compatibility.py::test_f2_fix_is_pinned_at_the_peer_tip`.
+- **R3 — demo.mission.create optionality (RESOLVED BY PEER,
+  MORGÆN `5490df5`):** his TypeScript marked `strategy_name` optional
+  while the live tool requires it; at his Mission 08 tip the type is
+  required, matching the live tool schema. Pinned by
+  `tests/test_peer_compatibility.py`.
