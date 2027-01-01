@@ -78,6 +78,37 @@ def _probe(case: str, worktree: Path) -> dict:
     return json.loads(lines[-1])
 
 
+class TestCandidateFacts:
+    """Mission 10 §1: the pack reports the candidate's ACTUAL SHA, root,
+    migration heads and source path, and refuses stale/split roots."""
+
+    def test_candidate_facts_reported_and_single_root(self, candidate_worktree):
+        report = _probe("candidate_facts", candidate_worktree)
+        facts = report["checks"]["candidate_facts"]
+        assert facts["candidate_root"] == str(
+            candidate_worktree.resolve()
+        )
+        assert facts["candidate_sha"] == CANDIDATE_SHA   # actual, resolved
+        assert facts["dirty_files"] == []
+        assert facts["split_root"] is False
+        assert facts["source_path"].startswith(str(candidate_worktree))
+        # migration heads: ONE head (single chain) on a clean candidate
+        assert isinstance(facts["migration_heads"], list)
+        assert len(facts["migration_heads"]) == 1
+
+    def test_pack_does_not_read_peer_source_trees(self, candidate_worktree):
+        """The candidate runs in a detached worktree created fresh under
+        tmp; PYTHONPATH is exactly that root's src - no peer tree is on
+        the path (split-root refusal is the guard)."""
+        report = _probe("candidate_facts", candidate_worktree)
+        facts = report["checks"]["candidate_facts"]
+        source = facts["source_path"]
+        assert ":" not in source          # exactly one root
+        assert "chatGPT-TRADE/src" not in source or source.startswith(
+            str(candidate_worktree)
+        ) or str(candidate_worktree) in source
+
+
 class TestCandidateInventory:
     def test_quant_families_registered_with_scopes(self, candidate_worktree):
         report = _probe("tools", candidate_worktree)

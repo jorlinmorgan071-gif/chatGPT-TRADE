@@ -25,6 +25,7 @@ from __future__ import annotations
 import base64
 import io
 import json
+import os
 import sys
 import tempfile
 from datetime import datetime, timedelta
@@ -169,7 +170,48 @@ def main() -> int:
     report: dict = {"case": case, "probe": "zhimski-candidate-pack-m09",
                     "checks": {}}
 
-    if case == "tools":
+    if case == "candidate_facts":
+        # Machine report of the candidate's ACTUAL identity: the SHA the
+        # worktree was created from, the root it runs in, its migration
+        # heads and the source path in use. The caller asserts these
+        # against the lead-supplied candidate and refuses stale/split
+        # roots BEFORE any flow runs.
+        import subprocess as _sp
+
+        facts: dict = {
+            "probe_version": "m10",
+            "candidate_root": str(Path.cwd().resolve()),
+            "source_path": os.environ.get("PYTHONPATH", ""),
+        }
+        sha = _sp.run(
+            ["git", "rev-parse", "HEAD"], capture_output=True, text=True,
+        )
+        facts["candidate_sha"] = sha.stdout.strip() if sha.returncode == 0 \
+            else None
+        dirty = _sp.run(
+            ["git", "status", "--porcelain"], capture_output=True, text=True,
+        )
+        facts["dirty_files"] = (
+            dirty.stdout.strip().splitlines()
+            if dirty.returncode == 0 else None
+        )
+        # migration heads: the alembic version table of the probe DB the
+        # app just created (single, authoritative source of truth for the
+        # SCHEMA the flows will run against).
+        from sqlalchemy import text as _sql
+
+        with app.state.session_factory() as db:
+            rows = db.execute(_sql("SELECT version_num FROM alembic_version"))
+            facts["migration_heads"] = [r[0] for r in rows]
+        # split-root check: PYTHONPATH must be EXACTLY one root ending in
+        # the candidate's src; multiple roots or a foreign path -> refuse
+        # (reported, the caller asserts).
+        paths = [p for p in facts["source_path"].split(":") if p]
+        facts["split_root"] = len(paths) != 1 or not paths[0].startswith(
+            str(Path.cwd().resolve())
+        )
+        report["checks"]["candidate_facts"] = facts
+    elif case == "tools":
         with TestClient(app) as client:
             alice = _make_user(app, "cand_alice")
             response = client.get("/api/v1/tools", headers=_auth(alice))

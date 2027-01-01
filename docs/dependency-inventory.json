@@ -1,0 +1,142 @@
+{
+  "inventory_version": "dependency-inventory/1.0",
+  "generated_for": "lead architect's post-merge single-resolver pass (Mission 10 \u00a74)",
+  "branch": "agent/zhimski-intelligence",
+  "verified_at_sha": "a1c409e7253b0cb90c8942d2bbc60503553ca736",
+  "constraints_file_pins": 54,
+  "runtime_direct": [
+    {
+      "name": "fastapi",
+      "constraint": ">=0.115",
+      "pinned_working_version": "0.128.0",
+      "reason": "HTTP API framework (platform spine). WHY THE PIN: unconstrained resolution floats to 0.170.9, under which the merge-base FastAPI surface (Lin's app) fails to import - verified evidence, Mission 08.",
+      "shared": true,
+      "source": "pyproject [project].dependencies"
+    },
+    {
+      "name": "uvicorn",
+      "constraint": ">=0.30",
+      "pinned_working_version": "0.58.0",
+      "reason": "ASGI server for running the API (dev/run; declared in shared pyproject).",
+      "shared": true,
+      "source": "pyproject [project].dependencies"
+    },
+    {
+      "name": "sqlalchemy",
+      "constraint": ">=2.0",
+      "pinned_working_version": "2.1.10",
+      "reason": "ORM + SQLite WAL persistence layer for all platform tables.",
+      "shared": true,
+      "source": "pyproject [project].dependencies"
+    },
+    {
+      "name": "alembic",
+      "constraint": ">=1.13",
+      "pinned_working_version": "1.20.1",
+      "reason": "migrations; chain currently forks per agent (Lin's integration manifest \u00a73.1 documents the reconciliation recipe).",
+      "shared": true,
+      "source": "pyproject [project].dependencies"
+    },
+    {
+      "name": "pydantic",
+      "constraint": ">=2.7",
+      "pinned_working_version": "2.12.5",
+      "reason": "validation for every tool input model + market-data contracts.",
+      "shared": true,
+      "source": "pyproject [project].dependencies"
+    },
+    {
+      "name": "pydantic-settings",
+      "constraint": ">=2.3",
+      "pinned_working_version": "2.13.1",
+      "reason": "Settings (env-driven configuration).",
+      "shared": true,
+      "source": "pyproject [project].dependencies"
+    }
+  ],
+  "dev_direct": [
+    {
+      "name": "pytest",
+      "constraint": ">=8.0",
+      "pinned_working_version": "9.2.0",
+      "reason": "backend test gate.",
+      "shared": true,
+      "source": "pyproject dev extra"
+    },
+    {
+      "name": "httpx",
+      "constraint": ">=0.27",
+      "pinned_working_version": "0.29.0",
+      "reason": "TestClient transport.",
+      "shared": true,
+      "source": "pyproject dev extra"
+    },
+    {
+      "name": "ruff",
+      "constraint": ">=0.4",
+      "pinned_working_version": "0.17.8",
+      "reason": "backend lint gate.",
+      "shared": true,
+      "source": "pyproject dev extra"
+    },
+    {
+      "name": "mypy",
+      "constraint": ">=1.10",
+      "pinned_working_version": "2.5.0",
+      "reason": "backend type-check gate.",
+      "shared": true,
+      "source": "pyproject dev extra"
+    },
+    {
+      "name": "reportlab",
+      "constraint": ">=4.0",
+      "pinned_working_version": "5.2.0",
+      "reason": "TEST-ONLY: real PDF fixtures for document-research tests (declared so clean installs reproduce).",
+      "shared": true,
+      "source": "pyproject dev extra (Mission 07 fix)"
+    }
+  ],
+  "optional_feature_extras": [
+    {
+      "extra": "intake",
+      "packages": [
+        "pytesseract>=0.3",
+        "openpyxl>=3.1"
+      ],
+      "reason": "chart OCR (needs system tesseract binary) and XLSX dataset/document import; tools honestly UNCONFIGURED without them.",
+      "shared": true,
+      "source": "pyproject intake extra (Mission 04)"
+    },
+    {
+      "packages": [
+        "python-docx",
+        "pypdf",
+        "pypdfium2",
+        "matplotlib",
+        "pillow"
+      ],
+      "reason": "document/DOCX extraction, PDF extraction, scanned-PDF OCR rendering, chart-fixture rendering, image handling - installed by scripts/bootstrap.sh for the full test surface.",
+      "shared": false,
+      "source": "scripts/bootstrap.sh (undeclared in shared pyproject; documented here)"
+    }
+  ],
+  "peer_probe_dependency": [
+    {
+      "name": "python-multipart",
+      "pinned_working_version": "0.0.37",
+      "reason": "Lin's files-endpoint runtime dependency: the READ-ONLY peer-worktree contract probes boot HIS app, whose multipart upload route requires it. HIS branch declares it; the shared pyproject predates it. MUST be in the merged dependency set.",
+      "shared": false,
+      "source": "scripts/bootstrap.sh"
+    }
+  ],
+  "duplicates_and_conflicts": [
+    "No version-range conflicts within THIS branch's declarations.",
+    "KNOWN DUPLICATE RISK at merge: Lin's branch declares python-multipart (runtime) and z-ai CLI adapter deps; Eurelia declares websocket/SSE deps. All are additive to the union - one resolver pass over the merged tree (never hand-union) resolves them; see the M09/M10 recommendation.",
+    "OPTIONAL EXTRAS overlap: intake extra (shared pyproject) vs bootstrap.sh's extra intake packages - bootstrap installs the union; the doctor reports missing members honestly."
+  ],
+  "resolver_instructions": [
+    "Do NOT hand-union per-branch constraints files.",
+    "After choosing the integration order (Lin integration-manifest \u00a74), create the merged tree, then run ONE 'pip install -e .[dev,intake]' resolver pass with '-c' pointing at a NEWLY REGENERATED constraints file from that merged tree.",
+    "Verify by running: bash scripts/verify_clean_install.sh (doctor + full suite from a fresh venv) and CANDIDATE_SHA=<merged> python -m pytest tests/test_candidate_pack_m09.py tests/test_platform_catalogue_compat_m07.py tests/test_evidence_adapter_m10.py."
+  ]
+}
