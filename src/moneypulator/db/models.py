@@ -533,8 +533,13 @@ class RiskLimitsRow(IdMixin, TimestampMixin, Base):
     user_id: Mapped[str] = mapped_column(
         ForeignKey("users.id", ondelete="CASCADE"), nullable=False, unique=True
     )
+    # Percent columns are Numeric(8, 4) (max 9999.9999): the tool caps
+    # them at le=100 and PostgreSQL ENFORCES numeric precision — the old
+    # Numeric(6, 4) (max 99.9999) overflowed at exactly 100 (invisible on
+    # SQLite, which does not enforce precision). Found by the Mission 09
+    # PostgreSQL paper-parity suite.
     max_risk_per_trade_pct: Mapped[float] = mapped_column(
-        Numeric(6, 4), default=1.0, nullable=False
+        Numeric(8, 4), default=1.0, nullable=False
     )
     max_position_value: Mapped[float] = mapped_column(
         Numeric(20, 8), default=5000, nullable=False
@@ -544,10 +549,10 @@ class RiskLimitsRow(IdMixin, TimestampMixin, Base):
     )
     max_open_positions: Mapped[int] = mapped_column(Integer, default=5, nullable=False)
     max_daily_loss_pct: Mapped[float] = mapped_column(
-        Numeric(6, 4), default=3.0, nullable=False
+        Numeric(8, 4), default=3.0, nullable=False
     )
     max_equity_drawdown_pct: Mapped[float] = mapped_column(
-        Numeric(6, 4), default=10.0, nullable=False
+        Numeric(8, 4), default=10.0, nullable=False
     )
     min_trade_interval_seconds: Mapped[int] = mapped_column(
         Integer, default=60, nullable=False
