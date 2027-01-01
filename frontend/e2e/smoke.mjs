@@ -244,6 +244,26 @@ function startMirror() {
       if (mirrorFault.mode === "ratelimit" && mirrorFault.hits > 1) {
         return send(429, { code: -1003, msg: "Too many requests (injected by the test mirror)" });
       }
+      // "stale": serve a window anchored SIX HOURS in the past — the last
+      // closed candle never advances. A paper tick on this data must be an
+      // honest duplicate (same closed candle), never a new execution from
+      // stale data.
+      if (mirrorFault.mode === "stale" && url.pathname === "/api/v3/klines") {
+        const interval = url.searchParams.get("interval") ?? "1h";
+        const limit = Math.min(Number(url.searchParams.get("limit") ?? 100), 1000);
+        const step = (INTERVAL_SECONDS[interval] ?? 3600) * 1000;
+        const lastOpen = Date.now() - 6 * 3600_000;
+        const rows = [];
+        for (let i = 0; i < limit; i++) {
+          const openMs = lastOpen - (limit - 1 - i) * step;
+          const close = priceAt(i);
+          rows.push([
+            openMs, String(close - 20), String(close + 30), String(close - 50),
+            String(close), "100", openMs + step - 1, "1", "1", "1", "1", "0",
+          ]);
+        }
+        return send(200, rows);
+      }
     }
     if (url.pathname === "/api/v3/time") {
       return send(200, { serverTime: Date.now() });
@@ -459,6 +479,15 @@ async function main() {
 
   // Provider capability states for the report (the platform's own probes).
   let rosterSummary = null;
+  // Mission 10 §3/§4: the live-turn steps run only when the platform's own
+  // roster reports a routable free model RIGHT NOW. When it does not
+  // (quota exhaustion, unconfigured provider, open circuits), those steps
+  // are recorded skips carrying the platform's exact per-model states — a
+  // skipped live turn is never turned into a pass, and no fixture answers
+  // in its place. The composer's honest blocked path is asserted instead
+  // (cancellation-recovery step below).
+  let aiEligible = false;
+  let aiBlockedDetail = null;
   if (aiLive) {
     try {
       const roster = await fetch(`${BACKEND_URL}/api/v1/ai/models`, {
@@ -473,8 +502,18 @@ async function main() {
         free_configured: models.filter((m) => m.free_tier).length,
         free_reachable: models.filter((m) => m.free_tier && state(m) === "reachable").length,
       };
+      aiEligible = rosterSummary.free_reachable > 0;
+      aiBlockedDetail =
+        models
+          .filter((m) => m.free_tier)
+          .map(
+            (m) =>
+              `${m.model_id}=${state(m)}${m.circuit_state ? ` (circuit ${m.circuit_state})` : ""}`,
+          )
+          .join(", ") || "no free model configured";
     } catch {
       rosterSummary = { configured: null, free_configured: null, free_reachable: null };
+      aiBlockedDetail = "roster fetch failed — availability unknown";
     }
   }
   report.provider_capabilities = {
@@ -793,6 +832,12 @@ async function main() {
         );
       }
     });
+    if (!aiEligible) {
+      recordSkip(
+        "AI: real multi-agent turn answered with recorded provenance",
+        `platform roster reports no routable free model right now (${aiBlockedDetail}); the live turn is not fabricated and no fixture answers in its place — the composer's honest blocked path is asserted in the cancellation-recovery step`,
+      );
+    } else {
     await page.getByRole("button", { name: "✦ Ask AI" }).click();
     await page.getByLabel("Message").fill("Use the math tool to compute 6 * 7 and answer with the result.");
     // exact: the mode toggle is "✦ Ask AI" and name matching is substring-based.
@@ -866,6 +911,65 @@ async function main() {
       }
     });
     await shot(page, "03c-ai-turn");
+    }
+
+    // -- Mission 10 §4: cancellation + queue release (the M09 cascade
+    //    regression). Deterministic across BOTH honest provider states:
+    //    - routable model: if a turn is still pending (throttled
+    //      provider), stop waiting; else send one and cancel it
+    //      immediately. The composer must release and the shared write
+    //      queue must accept the next write.
+    //    - no routable model (quota exhaustion / unconfigured — the §3
+    //      negative case): the composer's gate disables the AI mode with
+    //      the honest blocked notice, no paid fallback is offered, and
+    //      non-AI writes still work — the recoverable composer.
+    await check(
+      "AI cancellation recovery: composer releases, write queue unblocked (M09 cascade regression)",
+      async () => {
+        if (!aiEligible) {
+          // §3 negative: honest provider exhaustion, no fabricated reply.
+          await page
+            .getByText(/AI replies are blocked right now/i)
+            .first()
+            .waitFor({ timeout: 15_000 });
+          await page
+            .getByText(/never falls back to\s+a paid model/i)
+            .first()
+            .waitFor({ timeout: 5_000 });
+          const askToggle = page.getByRole("button", { name: "✦ Ask AI" });
+          if (await askToggle.isEnabled()) {
+            throw new Error(
+              "the Ask AI control is enabled although the roster reports no routable free model",
+            );
+          }
+        } else {
+          const stopBtn = page.getByRole("button", { name: "Stop waiting" });
+          if (await stopBtn.isVisible().catch(() => false)) {
+            await stopBtn.click();
+          } else {
+            await page.getByRole("button", { name: "✦ Ask AI" }).click();
+            await page.getByLabel("Message").fill("Cancel this turn immediately.");
+            await page.getByRole("button", { name: "Ask AI" }).click();
+            await page.getByRole("button", { name: "Stop waiting" }).click();
+          }
+          // Composer released: the AI toggle is interactive again.
+          await page.getByRole("button", { name: "✦ Ask AI" }).waitFor({ timeout: 15_000 });
+          await page.queryByText(/Planner and specialists are working/i)?.waitFor({ state: "detached", timeout: 10_000 }).catch(() => {});
+        }
+        // Shared queue-release probe (both branches): the write queue
+        // accepts the next write — a note (POST) completes. Under the M09
+        // cascade this POST starved behind the stalled turn; under the
+        // blocked-provider state it must still work (recoverable composer).
+        await page.getByRole("button", { name: "Note", exact: true }).click();
+        await page.getByLabel("Message").fill("recovery note after cancellation");
+        await page.getByRole("button", { name: "Save note" }).click();
+        await page
+          .getByText("recovery note after cancellation")
+          .first()
+          .waitFor({ timeout: 15_000 });
+      },
+    );
+    await shot(page, "03d-ai-cancellation-recovery");
   }
 
   // -- market: provider bar, chart, quote ------------------------------ //
@@ -1079,6 +1183,9 @@ async function main() {
   // symbol/timeframe text + candles), so tesseract gets a genuine image.
   // Generated once, reused by the chart workflow and the mobile upload step.
   const shotPath = path.join(dbDir, "chart-screenshot.png");
+  /** The file id of the chart upload (set when the files workflow runs) —
+   *  used by the tenancy step to prove cross-user file isolation. */
+  let uploadedFileId = null;
   {
     const chartPng = await page.evaluate(async () => {
       const canvas = document.createElement("canvas");
@@ -1141,6 +1248,10 @@ async function main() {
     await check("chart: uploaded through the signed file intake (file id + sha256)", async () => {
       await page.getByText(/file fil_[a-z0-9]+/i).waitFor({ timeout: 15_000 });
       await page.getByText(/sha256/i).waitFor();
+      // Capture the file id: the tenancy step proves a second user CANNOT
+      // read it (404 from the platform's ownership scoping).
+      const el = page.getByText(/file fil_[a-z0-9]+/i).first();
+      uploadedFileId = (/fil_[a-z0-9]+/i.exec((await el.textContent()) ?? "") ?? [])[0] ?? null;
     });
     await check(
       "chart: vision consent defaults OFF with the routing disclosure (Mission 07 §4)",
@@ -1268,7 +1379,7 @@ async function main() {
       });
       await shot(page, "06d2-canonical-documents-research");
     }
-    if (aiLive) {
+    if (aiLive && aiEligible) {
       await page
         .getByLabel("Question about the document")
         .fill("In the uploaded PDF, what leverage is stated, and on which page?");
@@ -1286,6 +1397,11 @@ async function main() {
         }
       });
       await shot(page, "06d-pdf-research");
+    } else if (aiLive && !aiEligible) {
+      recordSkip(
+        "documents: PDF page-anchored question answered by the real specialist",
+        `platform roster reports no routable free model right now (${aiBlockedDetail}); the anchored document turn is not fabricated`,
+      );
     }
 
     // Back to the CSV: dataset validation (probe-gated) + the row-anchor
@@ -1438,6 +1554,25 @@ async function main() {
         .waitFor();
     },
       "simulated (paper venue)");
+    // Stale market data (Mission 10 §3 negative): freeze the mirror's
+    // candle window six hours in the past. The FIRST tick on the frozen
+    // window is captured as evidence (candidate-defect check: the platform
+    // has a future-skew guard but no staleness bound — see the report);
+    // the SECOND tick must be an honest duplicate: the same closed candle
+    // is never double-executed, and a frozen window cannot drive further
+    // new executions.
+    await fetch(`http://127.0.0.1:${mirrorPort}/__test/fault?mode=stale`);
+    await page.getByRole("button", { name: "Tick once" }).click();
+    await page.getByLabel("Last tick outcome").waitFor({ timeout: 20_000 });
+    await page.waitForTimeout(1_500);
+    await page.getByRole("button", { name: "Tick once" }).click();
+    await check("stale data: repeated ticks are honest duplicates — a frozen window drives no new execution", async () => {
+      const section = page.getByLabel("Last tick outcome");
+      await section.waitFor({ timeout: 20_000 });
+      await section.getByText("duplicate").waitFor({ timeout: 10_000 });
+    },
+      "fixture: stale mirror window (frozen 6h in the past)");
+    await fetch(`http://127.0.0.1:${mirrorPort}/__test/fault?mode=none`);
   } else {
     await page.getByRole("button", { name: "Tick once" }).click();
     await page.waitForTimeout(600);
@@ -1658,6 +1793,26 @@ async function main() {
     await page2.getByRole("link", { name: "Paper" }).click();
     await page2.getByText("e2e practice").waitFor({ state: "detached", timeout: 10_000 });
     await page2.getByText("E2E trend practice").waitFor({ state: "detached", timeout: 10_000 });
+    // Files (Mission 10 §3 negative): user 2's own list is EMPTY, and a
+    // direct read of user 1's uploaded file is refused by the platform's
+    // ownership scoping (404 — never 200, never a leak).
+    if (uploadedFileId) {
+      const ownList = await fetch(`${BACKEND_URL}/api/v1/files`, {
+        headers: { Authorization: `Bearer ${key2.token}` },
+      }).then((r) => (r.ok ? r.json() : null));
+      const ownIds = (ownList?.items ?? ownList ?? []).map((f) => f.file_id ?? f.id);
+      if (ownIds.some((id) => id === uploadedFileId)) {
+        throw new Error("user 2's file list contains user 1's file — isolation broken");
+      }
+      const crossRead = await fetch(`${BACKEND_URL}/api/v1/files/${uploadedFileId}`, {
+        headers: { Authorization: `Bearer ${key2.token}` },
+      });
+      if (crossRead.status !== 404) {
+        throw new Error(
+          `cross-user file read returned ${crossRead.status} (expected 404) — isolation broken`,
+        );
+      }
+    }
     // Sign user 2 out and clean up the context.
     await page2.getByRole("button", { name: "Sign out" }).click();
     await page2.getByRole("button", { name: "Sign in" }).waitFor();
