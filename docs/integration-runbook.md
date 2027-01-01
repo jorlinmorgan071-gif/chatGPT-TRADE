@@ -1,10 +1,12 @@
 # Lead-Run Procedure — Authorised Integration Reconciliation
 
 **Status: PROCEDURE ONLY. Not executed.** The three-way migration fork
-(`55a0b68f279a` Zhimski · `a7c94e2bd301` Lin · `be943b9f6cd8` Eurelia,
+(`55a0b68f279a` Zhimski · `a7c94e2bd301` Lin · `b2d3e4f5a6c7` Eurelia,
 all parented at `f9897e0e42ab`) is reconciled by the **lead architect
 only**, after the authorised peer-branch merges exist. Nothing on any
-agent branch executes this.
+agent branch executes this. Eurelia's head is re-frozen for Mission 09:
+her chain is now `be943b9f6cd8 → a1f2c4d7e8b9` (order idempotency) `→
+b2d3e4f5a6c7` (risk_limits precision).
 
 Every step is transaction-safe and repeatable: each command either
 succeeds completely or leaves the database at a known checkpoint, and

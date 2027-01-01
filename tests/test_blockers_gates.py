@@ -175,7 +175,7 @@ class TestIntegrationProposal:
 
         text = self.PROPOSAL.read_text()
         expected = _deterministic_merge_id(
-            ["55a0b68f279a", "a7c94e2bd301", "be943b9f6cd8"]
+            ["55a0b68f279a", "a7c94e2bd301", "b2d3e4f5a6c7"]
         )
         assert expected in text, (
             f"proposal must name the deterministic merge id {expected}"

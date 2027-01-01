@@ -2,7 +2,7 @@
   "component": {
     "api_version": "0.1.0",
     "branch": "agent/lin-platform",
-    "commit": "2787b0c7606e75e004c0dde55c8729f7ea06cb2a",
+    "commit": "64b719deb8cb21fa9f43e2eb22fe1a1072a7c8e5",
     "migration_heads": [
       "a7c94e2bd301"
     ],
@@ -32,15 +32,24 @@
       "resolution_evidence": "MORG\u00c6N commit 810e616 (ancestor of remote tip 5490df5, verified 2027-01-01): ai.ts SpecialistTurn.evidence renamed observed -> observed_facts and calculations -> deterministic_calculations on THIS contract, matching the canonical rule; Zhimski's 'calculations' consumers deliberately NOT aliased (correct); no speculative aliases added by any producer.",
       "severity": "contract-mismatch",
       "status": "resolved-by-peer"
+    },
+    {
+      "description": "Eurelia's scripts/market_regression.py (Mission 09, tip 60830a5) hard-asserts the candidate's migration head equals her branch head b2d3e4f5a6c7 (REQUIRED_HEAD check: 'head != required' is a failure). On the unified candidate the single head is the deterministic merge revision (sha256 id over the three heads) and BEFORE that revision exists alembic has three heads - so the runner cannot pass on the unified candidate at any assembly point. Everything else in the runner (pre-flight root check, migration+drift check, app smoke, focused suites) is candidate-compatible.",
+      "expected_compatible_contract": "the runner accepts head == b2d3e4f5a6c7 OR any descendant that is the deterministic merge revision (mrg176412920527heads for the frozen heads), i.e. an ancestry check instead of head equality",
+      "id": "F2-market-runner-head-assertion",
+      "owner": "agent/eurelia-market",
+      "resolution": "Eurelia relaxes REQUIRED_HEAD to an ancestry check (b2d3e4f5a6c7 must be an ancestor of the candidate head; the candidate head must be a single head) on her branch before the candidate assembly, or the lead authorises the captain to make exactly that change on the candidate and records it in the execution log. No other change to the runner.",
+      "severity": "tooling-incompatibility",
+      "status": "open-request-to-peer"
     }
   ],
   "generated_by": "scripts/export_manifest.py",
   "manifest_version": "1.0",
-  "peer_verification_note": "All three peer SHAs re-verified read-only on 2027-01-01 (Mission 09 freeze, RE-FROZEN same day): Zhimski a1c409e (advanced from the first-frozen 94da667 by two ADDITIVE commits - candidate test pack + M09 report; delta touches tests/docs ONLY, src/alembic/pyproject untouched per path-limited diff; research/dataset/consent facts hold, vision_consent default False, migration head still 55a0b68f279a, tests/conftest.py byte-identical to Lin's; his report confirms clean tree, remote == local, backend gates green twice 941 passed + 4 skipped, fresh-venv clean-install gate green), Eurelia 42c011c (SSE machine schema_version 2 + lowercase connected; B7 independently fixed - sync threadpool routes at f42bff5), MORG\u00c6N 5490df5 (AI consumption holds; B8 FIXED at 810e616 with canonical observed_facts/deterministic_calculations; R3 fixed - strategy_name now required).",
+  "peer_verification_note": "All three peer SHAs re-verified read-only on 2027-01-01 (Mission 09 freeze, RE-FROZEN twice same day): Zhimski a1c409e (two additive commits over the first-frozen 94da667: candidate test pack + M09 report; tests/docs only, src/alembic/pyproject untouched per path-limited diff; head still 55a0b68f279a, tests/conftest.py byte-identical to Lin's; his report confirms clean tree, remote == local, gates green twice 941 passed + 4 skipped, fresh-venv clean-install gate green), Eurelia 60830a5 (THREE commits over the Mission 09 directive anchor 42c011c: full route-layer threadpool convergence + idempotency arbiter c1db4bf, PostgreSQL adversarial parity + risk_limits precision fix cb5c1ea, market-layer regression runner 60830a5; TWO NEW MIGRATIONS a1f2c4d7e8b9 (orders idempotency unique) + b2d3e4f5a6c7 (risk_limits pct precision) - head moved be943b9f6cd8 -> b2d3e4f5a6c7, still one linear chain, ZERO content/DDL conflicts across branches (migration_map verified); her b7-convergence.md is the merge-time B7 briefing: only textual conflict is auth.py, resolution documented; F2 finding recorded: her runner's REQUIRED_HEAD assertion cannot pass on the unified candidate), MORGAEN 5490df5 (unchanged; AI consumption holds; B8 FIXED at 810e616 with canonical observed_facts/deterministic_calculations; R3 fixed - strategy_name now required).",
   "peers": {
     "agent/eurelia-market": {
       "role": "market infrastructure: SSE stream, providers, PaperBroker, runner",
-      "sha": "42c011c5eb4856ca16923e80a2e3b7c3c25906c7",
+      "sha": "60830a5c343294d631dfb8e30e2e1747ddd714e4",
       "verified_read_only": true
     },
     "agent/morgaen-experience": {

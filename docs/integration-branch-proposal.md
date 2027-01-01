@@ -20,7 +20,7 @@ exact operation sequence in writing**.
 | `main` | `667a7a53966e8aae8847cb0856a1cefedeec502e` | remote = the only reference; untouched by any agent | n/a (frozen base, never an input) |
 | `agent/lin-platform` | `9cb2e8543f6e8b62066c8102c5670169fdcb0f12` | **PINNED INTEGRATION BASE** (the Mission 08 verified tip). The branch TIP advances with this proposal/metadata commit itself — a committed document cannot contain its own SHA — so the own-branch guarantee is ANCESTRY, not tip equality: the tip must always descend from this base (asserted by `tests/test_blockers_gates.py`; any rebase/rewrite invalidates the proposal) | YES (verified locally by Lin) |
 | `agent/zhimski-intelligence` | `a1c409e7253b0cb90c8942d2bbc60503553ca736` | remote tip (RE-FROZEN 2027-01-01 — see the re-freeze note below); his M09 report is the tip commit, so the SHA is **resolved from remote** per the directive (same self-reference convention as Lin's row) | **CONFIRMED** — his M09 report (`docs/zhimski-mission-09-report.md`, in-tree at the tip): clean tree (0 dirty files), remote == local at final HEAD, backend gates green twice (**941 passed + 4 skipped**), fresh-venv clean-install gate green |
-| `agent/eurelia-market` | `42c011c5eb4856ca16923e80a2e3b7c3c25906c7` | **matches the Mission 09 directive anchor exactly** | REQUESTED — Eurelia to confirm freeze + clean state |
+| `agent/eurelia-market` | `60830a5c343294d631dfb8e30e2e1747ddd714e4` | remote tip (RE-FROZEN round 2 — see history below). Her tip advanced from the Mission 09 directive anchor `42c011c…` by three commits: full route-layer threadpool convergence + order-idempotency arbiter (`c1db4bf`), PostgreSQL adversarial parity + risk_limits precision fix (`cb5c1ea`), market-layer regression runner (`60830a5`). **Two new migrations** chain linearly: `be943b9f6cd8 → a1f2c4d7e8b9 → b2d3e4f5a6c7` (new head). Verified: still exactly 3 heads, **zero content conflicts, zero DDL conflicts** (`scripts/migration_map.py` re-run); her `docs/b7-convergence.md` is the merge-time B7 briefing | REQUESTED — Eurelia to confirm freeze + clean state (no M09 report at the tip yet) |
 | `agent/morgaen-experience` | `5490df5acd37fab2d3db97ed106c1f07ba9dc284` | remote tip; his reported content commit `cc91301105af24f3e9aa8d0c34b8e64e1dd07d55` verified as an ANCESTOR (two docs-only commits on top) | REQUESTED — MORGÆN to confirm freeze + clean state |
 
 **Freeze requests:** Zhimski's freeze is CONFIRMED (see his row above).
@@ -39,24 +39,53 @@ re-verified and re-frozen BEFORE any approval existed to act on. Facts
 re-verified read-only at the new tip: the delta touches **tests/docs
 ONLY** (path-limited diff over `src/ alembic/ pyproject.toml` is
 empty); his migration head is still `55a0b68f279a`, so the merge id
-`mrg9c0b7de2e3b2heads` is UNCHANGED; `tests/conftest.py` is
+`mrg9c0b7de2e3b2heads` is UNCHANGED by his delta (Eurelia's round-2
+re-freeze below later changed it); `tests/conftest.py` is
 **byte-identical** to Lin's (his pack's fixtures resolve in the merged
 tree); all previously recorded producer facts stand. His report
 independently confirms: Lin's catalogue export **byte-equivalent for
 all 51 tools** (zero drift vs `5c5b768`), Eurelia `42c011c` and
 MORGÆN `5490df5` unchanged — matching this freeze table on every
-peer.
+peer (as of HIS verification; Eurelia moved later the same day —
+round 2 below).
+
+**Re-freeze round 2 (2027-01-01, later same day):** Eurelia advanced
+`42c011c…` (the directive anchor) → `60830a5…` (three commits, see
+her row). This round is heavier than Zhimski's: it touches `src/`
+(route-layer convergence), `db/models.py`, and adds **two migrations**
+— her head moved `be943b9f6cd8 → b2d3e4f5a6c7`. Re-verified
+read-only: `scripts/migration_map.py` re-run — still exactly 3 heads,
+content conflicts **0**, DDL conflicts **0**; the isolated
+reconciliation rehearsal re-run green on the new union (fresh-DB
+upgrade through her two new revisions, one head, all peer tables);
+**the deterministic merge id therefore changes** to
+`mrg176412920527heads` (sha256 of sorted heads `55a0b68f279a`,
+`a7c94e2bd301`, `b2d3e4f5a6c7`) — step 4 and every downstream gate
+now use the new id. One new FINDING recorded (F2, manifest): her
+`scripts/market_regression.py` REQUIRED_HEAD assertion cannot pass on
+the unified candidate (its head is the merge id, or 3 heads before
+the merge revision exists) — needs an ancestry check on her branch
+before assembly, or an explicitly lead-authorised candidate-side
+adjustment recorded in the execution log.
 
 **Blocker status at the frozen tips** (register:
-`docs/schemas/blocker-register.json`): B7 fixed on BOTH backend
-branches (Lin M04 fix; Eurelia `f42bff5` sync-route fix, verified from
-source) · **B8 CLOSED BY PEER** (MORGÆN `810e616`: canonical
+`docs/schemas/blocker-register.json`): B7 fixed and CONVERGED on BOTH
+backend branches (Lin M04: threadpool routes + `@committing`; Eurelia:
+M08 `f42bff5` + M09 `c1db4bf` — ALL her routes now threadpool `def`,
+plus `OperationalError`/`PendingRollbackError` honesty handlers unique
+to her branch; her convergence doc records the merge resolution: only
+textual conflict is `auth.py`, take `def` handlers + Lin's
+`@committing` hunks, keep exactly one error-handler set) · **B8 CLOSED
+BY PEER** (MORGÆN `810e616`: canonical
 `observed_facts`/`deterministic_calculations`, pinned by
 `tests/test_peer_compatibility.py` at his recorded SHA) · **R3 CLOSED
 BY PEER** (`strategy_name` now required in his types) · R2
 proven-not-a-blocker · R1 design-only (no migration exists).
 **Remaining open blocker: B0 — the unified candidate itself, which is
-exactly what this proposal requests approval to build.**
+exactly what this proposal requests approval to build.** One open
+FINDING (not a blocker): F2 — Eurelia's market regression runner
+hard-asserts her own migration head; it needs an ancestry check to run
+on the unified candidate (see the manifest and step 3).
 
 ## 2. Proposed branch and ancestry
 
@@ -66,7 +95,7 @@ main 667a7a5 ──────────────────────�
 agent/lin-platform 9cb2e85 ──┐
                              ├──► integration/mission-09   (NEW branch, ONLY after approval)
 agent/zhimski-intel a1c409e ─┤        created FROM 9cb2e85, then peers merged IN ORDER
-agent/eurelia-market 42c011c ┤        (see §4); final tip = ONE full candidate SHA
+agent/eurelia-market 60830a5 ┤        (see §4); final tip = ONE full candidate SHA
 agent/morgaen-exp 5490df5 ───┘
 ```
 
@@ -119,7 +148,7 @@ listed gates. **"Git reports no conflicts" alone is NOT acceptance.**
 git fetch origin
 git ls-remote origin | grep -v refs/pull      # MUST match §1 exactly, else INVALIDATE
 python scripts/doctor.py                       # exit 0 required
-python scripts/migration_map.py                # heads (3): 55a0b68f279a, a7c94e2bd301, be943b9f6cd8;
+python scripts/migration_map.py                # heads (3): 55a0b68f279a, a7c94e2bd301, b2d3e4f5a6c7;
                                                # content conflicts: 0; ddl conflicts: 0
 git ls-remote origin main                      # record: 667a7a53966e8aae8847cb0856a1cefedeec502e (pre-check)
 ```
@@ -178,37 +207,59 @@ this step, before Eurelia):**
 ### Step 3 — merge Eurelia (market/paper/SSE)
 
 ```bash
-git merge --no-ff 42c011c5eb4856ca16923e80a2e3b7c3c25906c7 -m "merge: Eurelia market/paper (frozen tip 42c011c)"
+git merge --no-ff 60830a5c343294d631dfb8e30e2e1747ddd714e4 -m "merge: Eurelia market/paper (re-frozen tip 60830a5)"
 ```
 
 Expected conflict surface: `app.py`, `api/routes/__init__.py`,
-`tools/builtin/__init__.py`, `config.py`, `db/models.py`, docs.
+`tools/builtin/__init__.py`, `config.py`, `db/models.py`,
+`api/errors.py` (her OperationalError/PendingRollbackError honesty
+handlers — unique to her branch, keep exactly one set), the seven
+route files she converged to threadpool `def` (both branches are now
+behaviourally identical here — take either side per file), `auth.py`
+(**the one real textual conflict**; resolution per her
+`docs/b7-convergence.md` §3: `def` handlers both agree on + Lin's
+`@committing` hunks), `tools/builtin/demo_trading.py`, her two
+migrations + `tests/` additions, docs.
 **Post-merge gates:** same battery; the integration harness's
 `stream_surface` check must flip from `absent` to EXERCISED (her SSE
 route now in-tree) — `python scripts/integration_harness.py` must show
-it passing, not absent.
+it passing, not absent; **her market-layer regression runner**
+`python scripts/market_regression.py --root . --db-url <throwaway DB>`
+— **prerequisite: F2 resolved** (her REQUIRED_HEAD assertion must
+first accept the merge head via an ancestry check; as shipped it
+cannot pass on the unified candidate — see the manifest finding. If
+she has not relaxed it on her branch, the lead authorises exactly
+that one-line-class change on the candidate and it is recorded in the
+execution log); her merge-time B7 regression matrix
+(`tests/test_b7_revocation.py`, incl. the 8-writer storm + admin
+revoke with zero 500s and the loop-responsiveness probe) must pass on
+the union.
 
 ### Step 4 — the pure migration merge revision
 
 ```bash
 python scripts/migration_map.py --emit-reconciliation alembic/versions
-# expected file: alembic/versions/mrg9c0b7de2e3b2heads_integration_head_merge.py
-# (deterministic: sha256 of the sorted heads 55a0b68f279a, a7c94e2bd301, be943b9f6cd8)
-git add alembic/versions/mrg9c0b7de2e3b2heads_integration_head_merge.py
-git commit -m "merge: single migration head (pure merge revision mrg9c0b7de2e3b2heads)"
+# expected file: alembic/versions/mrg176412920527heads_integration_head_merge.py
+# (deterministic: sha256 of the sorted heads 55a0b68f279a, a7c94e2bd301,
+#  b2d3e4f5a6c7 — Eurelia's re-frozen head; id re-derived after her
+#  round-2 re-freeze, was mrg9c0b7de2e3b2heads for be943b9f6cd8)
+git add alembic/versions/mrg176412920527heads_integration_head_merge.py
+git commit -m "merge: single migration head (pure merge revision mrg176412920527heads)"
 ```
 
 **Post-merge gates (the migration safety acceptance):**
-`alembic heads` → **exactly one head** (`mrg9c0b7de2e3b2heads`) ·
+`alembic heads` → **exactly one head** (`mrg176412920527heads`) ·
 `alembic upgrade head` on a FRESH throwaway DB · `alembic check`
 (zero drift) · `python -m pytest tests/test_postgres.py -q` (real
 PostgreSQL: clean upgrade + one-intended-head + prior-schema
 round-trip) · the merge body must contain no `op.*`/SQL (the
-generator enforces it; rehearsed 24/24 in
+generator enforces it; the rehearsal re-run green on the re-frozen
+union in
 `tests/test_migration_map.py::TestIsolatedReconciliationRehearsal`).
 **Never downgrade casually** — §7 of the lead packet documents that
 any downgrade below the merge point is data-destroying and requires
-the backup restore.
+the backup restore (her `b2d3e4f5a6c7` precision downgrade now also
+appears on that data-loss list).
 
 ### Step 5 — merge MORGÆN (workstation, LAST)
 
@@ -234,7 +285,7 @@ git ls-remote origin main                      # post-check: STILL 667a7a53966e8
 
 The candidate is published ONLY after all required backend/frontend
 modules coexist in one checkout and one database, identified by one
-full SHA + the exact migration head (`mrg9c0b7de2e3b2heads`).
+full SHA + the exact migration head (`mrg176412920527heads`).
 Per Zhimski's M09 recommendation: regenerate the single
 `constraints.txt` from a clean venv over the MERGED dependency set
 (never hand-union per-branch pins) BEFORE the clean-install gate.
@@ -249,6 +300,11 @@ Per Zhimski's M09 recommendation: regenerate the single
   tests/test_candidate_pack_m09.py -q` (his six flows, including the
   full chart flow that his own branch can only assert as an honest
   503)
+- **Eurelia's market-layer regression runner** against THE candidate:
+  `python scripts/market_regression.py --root . --db-url <throwaway
+  DB> [--json report.json]` (pre-flight root check, migration+drift,
+  app smoke, her seven focused suites — requires the F2 ancestry
+  resolution recorded in step 3)
 - Backend: `ruff check src tests alembic scripts`; `mypy`;
   `python -m pytest tests/ -q` **twice**
 - PostgreSQL suite on real PostgreSQL (when pgserver available; skips

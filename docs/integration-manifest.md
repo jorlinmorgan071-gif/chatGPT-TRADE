@@ -1,5 +1,17 @@
 # Integration Manifest — Mission 05
 
+> **SUPERSEDED (kept as history).** This Mission 05 narrative records
+> the state and method of its time. Its reconciliation recipe
+> (re-parenting peer heads) was superseded in Mission 07 by the
+> **pure merge revision** with a deterministic sha256 id, and its peer
+> SHAs are long stale. The current authorities are:
+> `docs/schemas/integration-manifest.json` (machine-readable, drift-
+> guarded) · `docs/integration-runbook.md` (procedure) ·
+> `docs/migration-map.md` (generated graph snapshot) ·
+> `docs/integration-branch-proposal.md` (the approval-gated candidate
+> plan) · `docs/lead-execution-packet.md` (execution packet). Do not
+> follow this document's recipe.
+
 **Prepared by:** Lin (platform principal / integration contracts)
 **Branch:** `agent/lin-platform`
 **Date:** 2026-12-31 · all peer SHAs verified read-only via

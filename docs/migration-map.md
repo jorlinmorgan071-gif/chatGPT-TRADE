@@ -1,6 +1,6 @@
 # Migration dependency map (integration candidate)
 
-Generated read-only from actual refs on ea324796272c17cd4650c31f100e0135ef43a50b
+Generated read-only from actual refs on 64b719deb8cb21fa9f43e2eb22fe1a1072a7c8e5
 
 
 ## Union graph
@@ -14,12 +14,14 @@ Generated read-only from actual refs on ea324796272c17cd4650c31f100e0135ef43a50b
                 55a0b68f279a
             ├─▶
                 be943b9f6cd8
+                    a1f2c4d7e8b9
+                        b2d3e4f5a6c7
             └─▶
                 ffc887dbbea6
                     a7c94e2bd301
 ```
 
-**Heads (3):** 55a0b68f279a, a7c94e2bd301, be943b9f6cd8
+**Heads (3):** 55a0b68f279a, a7c94e2bd301, b2d3e4f5a6c7
 
 ## Duplicate revision IDs with differing content
 
@@ -29,7 +31,7 @@ None - shared-prefix revisions are byte-identical across branches.
 
 - `HEAD`: a7c94e2bd301, ffc887dbbea6
 - `origin/agent/zhimski-intelligence`: 55a0b68f279a
-- `origin/agent/eurelia-market`: be943b9f6cd8
+- `origin/agent/eurelia-market`: a1f2c4d7e8b9, b2d3e4f5a6c7, be943b9f6cd8
 
 ## DDL conflicts across divergent branches
 
@@ -44,6 +46,7 @@ None detected at the table/column level.
 - `fdd0a4f2b791` drops ['alter:orders', 'alter:risk_limits', 'risk_limits'] - downgrade drops data unconditionally
 - `ffc887dbbea6` drops ['ai_turns', 'alter:ai_turns', 'alter:stored_files', 'stored_files'] - downgrade drops data unconditionally
 - `55a0b68f279a` drops ['alter:forward_decisions', 'alter:forward_evaluations', 'forward_decisions', 'forward_evaluations'] - downgrade drops data unconditionally
+- `b2d3e4f5a6c7` drops ['alter:risk_limits'] - downgrade drops data unconditionally
 - `be943b9f6cd8` drops ['alter:orders', 'alter:paper_fills', 'paper_fills'] - downgrade drops data unconditionally
 
 ## Reconciliation

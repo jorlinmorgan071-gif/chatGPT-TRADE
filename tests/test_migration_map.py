@@ -108,7 +108,9 @@ class TestUnionGraphAcrossBranches:
         assert sorted(map_data["heads"]) == [
             "55a0b68f279a",  # zhimski
             INTENDED_HEAD,   # lin
-            "be943b9f6cd8",  # eurelia
+            "b2d3e4f5a6c7",  # eurelia (re-frozen Mission 09: idempotency
+            #  a1f2c4d7e8b9 + risk_limits precision b2d3e4f5a6c7 chained
+            #  on the Mission 08 head be943b9f6cd8)
         ]
         branch_points = {b["revision"]: b["children"]
                          for b in map_data["branch_points"]}
@@ -135,7 +137,9 @@ class TestUnionGraphAcrossBranches:
         assert divergent["origin/agent/zhimski-intelligence"] == [
             "55a0b68f279a"
         ]
-        assert divergent["origin/agent/eurelia-market"] == ["be943b9f6cd8"]
+        assert divergent["origin/agent/eurelia-market"] == [
+            "a1f2c4d7e8b9", "b2d3e4f5a6c7", "be943b9f6cd8",
+        ]
         # MORGÆN contributes no migrations at all.
         assert "origin/agent/morgaen-experience" not in divergent
 
@@ -469,7 +473,7 @@ class TestIsolatedReconciliationRehearsal:
         cfg.set_main_option("script_location", str(script_dir))
         script = ScriptDirectory.from_config(cfg)
         assert sorted(script.get_heads()) == [
-            "55a0b68f279a", "a7c94e2bd301", "be943b9f6cd8",
+            "55a0b68f279a", "a7c94e2bd301", "b2d3e4f5a6c7",
         ]
 
         # 3. Generate the merge revision IN THE ISOLATED COPY.
@@ -495,7 +499,7 @@ class TestIsolatedReconciliationRehearsal:
         if isinstance(parents, str):
             parents = (parents,)
         assert sorted(parents) == [
-            "55a0b68f279a", "a7c94e2bd301", "be943b9f6cd8",
+            "55a0b68f279a", "a7c94e2bd301", "b2d3e4f5a6c7",
         ], "the merge revision must parent ALL three divergent heads"
 
         from sqlalchemy import create_engine, text
