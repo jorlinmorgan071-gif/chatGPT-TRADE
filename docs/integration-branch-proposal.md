@@ -18,7 +18,7 @@ exact operation sequence in writing**.
 | Branch | Full SHA (frozen tip) | Verified | Clean-tree statement |
 |---|---|---|---|
 | `main` | `667a7a53966e8aae8847cb0856a1cefedeec502e` | remote = the only reference; untouched by any agent | n/a (frozen base, never an input) |
-| `agent/lin-platform` | `9cb2e8543f6e8b62066c8102c5670169fdcb0f12` | local = remote, `git status` clean | YES (verified locally by Lin) |
+| `agent/lin-platform` | `9cb2e8543f6e8b62066c8102c5670169fdcb0f12` | **PINNED INTEGRATION BASE** (the Mission 08 verified tip). The branch TIP advances with this proposal/metadata commit itself — a committed document cannot contain its own SHA — so the own-branch guarantee is ANCESTRY, not tip equality: the tip must always descend from this base (asserted by `tests/test_blockers_gates.py`; any rebase/rewrite invalidates the proposal) | YES (verified locally by Lin) |
 | `agent/zhimski-intelligence` | `94da6675a53eea9fe6307b36bfe9b42b9e2c8262` | remote tip; his report omitted an unambiguous final SHA — **resolved from remote** per the directive; tip commit is his M08 report (docs) | REQUESTED — Zhimski to confirm freeze + clean state |
 | `agent/eurelia-market` | `42c011c5eb4856ca16923e80a2e3b7c3c25906c7` | **matches the Mission 09 directive anchor exactly** | REQUESTED — Eurelia to confirm freeze + clean state |
 | `agent/morgaen-experience` | `5490df5acd37fab2d3db97ed106c1f07ba9dc284` | remote tip; his reported content commit `cc91301105af24f3e9aa8d0c34b8e64e1dd07d55` verified as an ANCESTOR (two docs-only commits on top) | REQUESTED — MORGÆN to confirm freeze + clean state |
@@ -217,7 +217,9 @@ full SHA + the exact migration head (`mrg9c0b7de2e3b2heads`).
 - No branch creation, merge, cherry-pick, rebase, push of new refs,
   main changes or deletions — before written approval, nothing in §3–§5
   has been executed (verifiable: `git ls-remote origin` shows only the
-  five existing refs; my branch tip is unchanged at `9cb2e85`).
+  five existing refs; this branch carries the pinned base `9cb2e85` and
+  its tip advances only with proposal/metadata commits — ancestry from
+  the base is asserted by tests, no rewrite).
 - No downgrade is ever run against integrated data (backup/restore
   only, per the lead packet §7).
 - The R1 watchlist proposal remains design-only — not smuggled into

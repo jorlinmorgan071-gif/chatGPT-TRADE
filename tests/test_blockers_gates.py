@@ -98,27 +98,61 @@ class TestIntegrationProposal:
         # the boundary is explicit in the document itself
         assert "No branch has been created" in text
 
+    #: The proposal pins the Lin BASE (the M08 final) deliberately -
+    #: my branch may advance with proposal/docs commits ON TOP, so the
+    #: exact-tip freeze applies to the four INPUT refs; my own branch is
+    #: instead ancestor-checked (the pinned base must never be rewritten).
+    _LIN_BASE = "9cb2e8543f6e8b62066c8102c5670169fdcb0f12"
+
     def test_proposal_frozen_shas_match_actual_remote_tips(self):
-        """The freeze table must equal the real refs - if a peer moves,
-        this fails and the proposal is invalid (the invalidation rule)."""
+        """The freeze table must equal the real refs for every INPUT
+        branch (main + the three peers) - if one moves, this fails and
+        the proposal is invalid (the invalidation rule). My own branch
+        is checked for history integrity instead: the pinned base must
+        remain an ancestor of the current tip (no rebase/rewrite), when
+        history is available in this checkout."""
         text = self.PROPOSAL.read_text()
+        assert self._LIN_BASE in text, (
+            "the proposal must pin the verified Lin integration base"
+        )
         proc = subprocess.run(  # noqa: S603 - fixed args, read-only
             ["git", "ls-remote", "origin"],
             capture_output=True, text=True, check=True, cwd=str(ROOT),
         )
+        input_refs = (
+            "refs/heads/agent/zhimski-intelligence",
+            "refs/heads/agent/eurelia-market",
+            "refs/heads/agent/morgaen-experience",
+            "refs/heads/main",
+        )
         for line in proc.stdout.splitlines():
-            _sha, ref = line.split()
-            if ref in (
-                "refs/heads/agent/lin-platform",
-                "refs/heads/agent/zhimski-intelligence",
-                "refs/heads/agent/eurelia-market",
-                "refs/heads/agent/morgaen-experience",
-                "refs/heads/main",
-            ):
-                assert _sha in text, (
-                    f"{ref} tip {_sha} missing from the proposal freeze "
+            sha, ref = line.split()
+            if ref in input_refs:
+                assert sha in text, (
+                    f"{ref} tip {sha} missing from the proposal freeze "
                     "table - the proposal is stale/invalid"
                 )
+            if ref == "refs/heads/agent/lin-platform":
+                # History integrity: the pinned base must be an ancestor
+                # of the live tip. In a shallow CI checkout the base
+                # object may be absent - that is an honest skip of THIS
+                # sub-check (the exact-tip checks above still ran).
+                have_base = subprocess.run(  # noqa: S603 - fixed args
+                    ["git", "rev-parse", "--verify", "--quiet",
+                     f"{self._LIN_BASE}^{{commit}}"],
+                    capture_output=True, cwd=str(ROOT),
+                ).returncode == 0
+                if have_base:
+                    ancestor = subprocess.run(  # noqa: S603 - fixed args
+                        ["git", "merge-base", "--is-ancestor",
+                         self._LIN_BASE, sha],
+                        cwd=str(ROOT),
+                    ).returncode == 0
+                    assert ancestor, (
+                        f"agent/lin-platform tip {sha} no longer descends "
+                        f"from the pinned base {self._LIN_BASE} - history "
+                        "was rewritten; the proposal is invalid"
+                    )
 
     def test_no_integration_branch_exists_on_the_remote(self):
         """Hard boundary: until the owner approves, the candidate branch
