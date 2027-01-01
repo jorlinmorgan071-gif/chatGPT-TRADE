@@ -28,6 +28,7 @@ than assumed:
 
 from __future__ import annotations
 
+import pathlib
 import time
 from concurrent.futures import ThreadPoolExecutor
 from datetime import UTC, datetime
@@ -294,3 +295,112 @@ class TestPaperPostgreSQLAdversarialParity:
             assert fill.fill_seq == 1
             assert fill.side == "buy"
             assert float(fill.price) > 0 and float(fill.quantity) == 1.0
+
+
+class TestPostgreSQLBoundaryAndUpgradeSafety:
+    """Mission 10 workstream 3: the 100% risk-limit boundary must persist
+    and reload correctly on PostgreSQL, and upgrading from the supported
+    previous revision (a1f2c4d7e8b9, pre-widening) must preserve data.
+    Downgrade-through-widening is a documented hazard (never in
+    production) - see docs/integration-readiness.md."""
+
+    def test_boundary_100_persists_and_reloads(self, pg_safety_app):
+        """risk.limits.set at max_risk_per_trade_pct=100.0 (the exact
+        value that overflowed NUMERIC(6,4)) persists and reloads
+        identically from a FRESH session on real PostgreSQL."""
+        client, _routes, app = pg_safety_app
+        alice = make_user(app, "pg-boundary-alice")
+        _set_limits(client, alice)
+        set_resp = invoke(client, alice, "risk.limits.set", {
+            "max_risk_per_trade_pct": 100.0,
+            "max_position_value": 100000.0,
+            "max_aggregate_exposure": 100000.0,
+        })
+        assert set_resp.status_code == 200
+        view = set_resp.json()["output"]
+        assert view["max_risk_per_trade_pct"] == 100.0
+        # Reload through a NEW session (not the request's cache).
+        from moneypulator.db.models import RiskLimitsRow
+
+        with app.state.session_factory() as db:
+            row = db.scalar(
+                select(RiskLimitsRow).where(
+                    RiskLimitsRow.user_id == alice["user_id"]
+                )
+            )
+            assert row is not None
+            assert float(row.max_risk_per_trade_pct) == 100.0
+        # And through the tool (read path) once more.
+        reloaded = invoke(client, alice, "risk.limits.set", {})
+        assert reloaded.json()["output"]["max_risk_per_trade_pct"] == 100.0
+
+    def test_upgrade_from_previous_revision_preserves_data(self, tmp_path):
+        """A database at the SUPPORTED previous revision
+        (a1f2c4d7e8b9 - idempotency arbiter, pre-widening) upgrades to
+        head with its risk_limits data preserved exactly, and the 100%
+        boundary becomes storable after the widening."""
+        import pgserver
+        from alembic import command
+        from alembic.config import Config
+
+        pg = pgserver.get_server(str(tmp_path / "pgdata"))
+        uri = pg.get_uri()
+        try:
+            root = pathlib.Path(__file__).resolve().parents[1]
+            cfg = Config(str(root / "alembic.ini"))
+            cfg.set_main_option("script_location", str(root / "alembic"))
+            cfg.attributes["db_url"] = uri
+            command.upgrade(cfg, "a1f2c4d7e8b9")  # previous version
+
+            from sqlalchemy import text
+
+            from moneypulator.db.session import build_engine
+            engine = build_engine(uri)
+            with engine.connect() as conn:
+                # Pre-widening precision on PostgreSQL.
+                prec, _scale = conn.execute(text(
+                    "SELECT numeric_precision, numeric_scale FROM "
+                    "information_schema.columns WHERE table_name = "
+                    "'risk_limits' AND column_name = "
+                    "'max_risk_per_trade_pct'")).one()
+                assert (prec, _scale) == (6, 4)
+
+            from moneypulator.db.models import RiskLimitsRow, User
+            from moneypulator.db.session import build_session_factory
+
+            sf = build_session_factory(engine)
+            with sf() as db:
+                db.add(User(id="usr_pg_upgrade_1", username="pg-upgrade",
+                            role="user"))
+                db.flush()  # real PG enforces the FK: user row first
+                db.add(RiskLimitsRow(id="rsk_pg_upgrade_1",
+                                     user_id="usr_pg_upgrade_1",
+                                     max_risk_per_trade_pct=50.0,
+                                     max_position_value=1234.5,
+                                     max_aggregate_exposure=9876.5))
+                db.commit()
+
+            # Upgrade to head (the widening + nothing else in between).
+            command.upgrade(cfg, "head")
+            with engine.connect() as conn:
+                prec, _scale = conn.execute(text(
+                    "SELECT numeric_precision, numeric_scale FROM "
+                    "information_schema.columns WHERE table_name = "
+                    "'risk_limits' AND column_name = "
+                    "'max_risk_per_trade_pct'")).one()
+                assert (prec, _scale) == (8, 4)
+            with sf() as db:
+                row = db.get(RiskLimitsRow, "rsk_pg_upgrade_1")
+                assert float(row.max_risk_per_trade_pct) == 50.0
+                assert float(row.max_position_value) == 1234.5
+                # The boundary value is now storable (would have raised
+                # NumericValueOutOfRange pre-widening).
+                row.max_risk_per_trade_pct = 100.0
+                db.commit()
+            with sf() as db:
+                assert float(
+                    db.get(RiskLimitsRow, "rsk_pg_upgrade_1")
+                    .max_risk_per_trade_pct) == 100.0
+            engine.dispose()
+        finally:
+            pg.cleanup()

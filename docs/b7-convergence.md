@@ -128,3 +128,77 @@ exhausts busy_timeout surfaces as honest **503** (Eurelia's handlers)
 rather than 201. That is correct behaviour, not a failure of the fix; if
 integration observes it, the assertion should accept `201 | (503 after
 retry)`. It did not trigger in any run on this branch.
+
+## 5. Mission 10 — canonical merge hunks (final, for the assembly step)
+
+The exact resolution for the single textual conflict (`auth.py`), plus
+the canonical winners for every overlapping concern:
+
+1. **`api/routes/auth.py` (the only textual conflict):** take the
+   sync `def` handlers (both branches agree on the conversion); within
+   them take **Lin's `@committing` decorator hunks** (early write-lock
+   release before the response is built — pure improvement; commit
+   markers: `from ..deps import … committing` and one `@committing`
+   line per write route). Eurelia's route bodies (owner/admin policy
+   with audit attribution) are identical in intent on both branches —
+   either body passes the shared regression matrix.
+2. **`api/errors.py`:** Eurelia's `OperationalError` and
+   `PendingRollbackError` handlers are the canonical, UNIQUE honesty
+   layer (Lin's branch has none — `errors.py` unchanged since the
+   merge base, so no duplicate/conflicting handlers can meet). Keep
+   exactly one set.
+3. **Route style everywhere:** all DB-touching routes are threadpool
+   `def` handlers on Eurelia's branch since Mission 09's class
+   elimination (agents, conversations, memories, mission_jobs,
+   missions, telemetry, tools, auth); Lin's whole route layer is `def`
+   + `@committing` on write routes. Where the merge presents both,
+   take `def` + `@committing`. The SSE route stays `async` (streaming
+   generator; its periodic credential re-validation is already
+   `loop.run_in_executor`-offloaded). `health/*` and `whoami` (no DB)
+   stay `async`.
+4. **Idempotency arbiter (keep, both halves):** the unique partial
+   index `uq_orders_user_idempotency (user_id, idempotency_key)
+   WHERE idempotency_key IS NOT NULL` (migration `a1f2c4d7e8b9`) and
+   the IntegrityError recovery in `demo.order.submit` (rollback,
+   re-read the original order, `duplicate: true` response). Proven
+   under concurrency on both SQLite and PostgreSQL: the loser of the
+   race returns the SAME order id; exactly one order + one fill
+   persist (`tests/test_paper_safety.py`,
+   `tests/test_paper_pg.py`).
+5. **Lock-contention honesty:** retryable 503 `unavailable` +
+   `Retry-After: 1` (never a raw 500) for `OperationalError` and
+   `PendingRollbackError` — the handlers above.
+
+## 6. Session lifecycle verification (Mission 10)
+
+"No SQLAlchemy Session is shared concurrently across threads/tasks"
+— verified against the actual dependency-injection and lifecycle
+code, not just route signatures:
+
+- **HTTP requests:** `api/deps.py::get_db` opens ONE session per
+  request from `app.state.session_factory`, binds it as the ambient
+  session (event subscribers join this exact transaction), commits
+  or rolls back, closes. FastAPI/Starlette resolve sync dependencies
+  per request, and threadpool `def` routes run inside the request's
+  dependency context — each concurrent request owns an isolated
+  session. The 8-writer storm test is 8 concurrent requests = 8
+  isolated sessions; the racing-duplicate test is 2 requests = 2
+  sessions (their collision is the SQLite WRITE LOCK, which the
+  unique index arbitrates — never a shared Session).
+- **Mission worker (`worker/runner.py`):** holds the
+  `session_factory` (a sessionmaker, thread-safe by design); every
+  queue/lease/recovery operation opens its own scoped session via
+  `with session_factory() as session:` (`worker/queue.py` ×6 sites).
+  A worker thread never reuses another's session.
+- **SSE re-validation (`routes/market_stream.py::_reauthenticated`):**
+  opens its own SHORT session from the factory inside the function,
+  and the function itself runs via `loop.run_in_executor` — one
+  throwaway session per heartbeat validation, never the streaming
+  request's session.
+- **Tools (`tools/types.py::ToolContext.db`):** the request's own
+  session, used only on the request's thread; the registry's
+  `invoke` executes the tool synchronously in that same context.
+
+No cross-thread Session sharing exists in the platform; the only
+cross-thread coordination point is the SQLite write lock itself,
+arbitrated by the DB (unique index) and surfaced honestly (503).
