@@ -2,7 +2,7 @@
   "component": {
     "api_version": "0.1.0",
     "branch": "agent/lin-platform",
-    "commit": "9cb2e8543f6e8b62066c8102c5670169fdcb0f12",
+    "commit": "2787b0c7606e75e004c0dde55c8729f7ea06cb2a",
     "migration_heads": [
       "a7c94e2bd301"
     ],
@@ -36,7 +36,7 @@
   ],
   "generated_by": "scripts/export_manifest.py",
   "manifest_version": "1.0",
-  "peer_verification_note": "All three peer SHAs re-verified read-only on 2027-01-01 (Mission 09 freeze): Zhimski 94da667 (research/dataset/consent facts hold, vision_consent default False), Eurelia 42c011c (SSE machine schema_version 2 + lowercase connected; B7 independently fixed - sync threadpool routes at f42bff5), MORG\u00c6N 5490df5 (AI consumption holds; B8 FIXED at 810e616 with canonical observed_facts/deterministic_calculations; R3 fixed - strategy_name now required).",
+  "peer_verification_note": "All three peer SHAs re-verified read-only on 2027-01-01 (Mission 09 freeze, RE-FROZEN same day): Zhimski a1c409e (advanced from the first-frozen 94da667 by two ADDITIVE commits - candidate test pack + M09 report; delta touches tests/docs ONLY, src/alembic/pyproject untouched per path-limited diff; research/dataset/consent facts hold, vision_consent default False, migration head still 55a0b68f279a, tests/conftest.py byte-identical to Lin's; his report confirms clean tree, remote == local, backend gates green twice 941 passed + 4 skipped, fresh-venv clean-install gate green), Eurelia 42c011c (SSE machine schema_version 2 + lowercase connected; B7 independently fixed - sync threadpool routes at f42bff5), MORG\u00c6N 5490df5 (AI consumption holds; B8 FIXED at 810e616 with canonical observed_facts/deterministic_calculations; R3 fixed - strategy_name now required).",
   "peers": {
     "agent/eurelia-market": {
       "role": "market infrastructure: SSE stream, providers, PaperBroker, runner",
@@ -50,7 +50,7 @@
     },
     "agent/zhimski-intelligence": {
       "role": "intelligence: chart/documents/dataset/research tools, quant engines",
-      "sha": "94da6675a53eea9fe6307b36bfe9b42b9e2c8262",
+      "sha": "a1c409e7253b0cb90c8942d2bbc60503553ca736",
       "verified_read_only": true
     }
   },

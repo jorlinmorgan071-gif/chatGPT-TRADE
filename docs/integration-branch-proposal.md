@@ -19,16 +19,33 @@ exact operation sequence in writing**.
 |---|---|---|---|
 | `main` | `667a7a53966e8aae8847cb0856a1cefedeec502e` | remote = the only reference; untouched by any agent | n/a (frozen base, never an input) |
 | `agent/lin-platform` | `9cb2e8543f6e8b62066c8102c5670169fdcb0f12` | **PINNED INTEGRATION BASE** (the Mission 08 verified tip). The branch TIP advances with this proposal/metadata commit itself — a committed document cannot contain its own SHA — so the own-branch guarantee is ANCESTRY, not tip equality: the tip must always descend from this base (asserted by `tests/test_blockers_gates.py`; any rebase/rewrite invalidates the proposal) | YES (verified locally by Lin) |
-| `agent/zhimski-intelligence` | `94da6675a53eea9fe6307b36bfe9b42b9e2c8262` | remote tip; his report omitted an unambiguous final SHA — **resolved from remote** per the directive; tip commit is his M08 report (docs) | REQUESTED — Zhimski to confirm freeze + clean state |
+| `agent/zhimski-intelligence` | `a1c409e7253b0cb90c8942d2bbc60503553ca736` | remote tip (RE-FROZEN 2027-01-01 — see the re-freeze note below); his M09 report is the tip commit, so the SHA is **resolved from remote** per the directive (same self-reference convention as Lin's row) | **CONFIRMED** — his M09 report (`docs/zhimski-mission-09-report.md`, in-tree at the tip): clean tree (0 dirty files), remote == local at final HEAD, backend gates green twice (**941 passed + 4 skipped**), fresh-venv clean-install gate green |
 | `agent/eurelia-market` | `42c011c5eb4856ca16923e80a2e3b7c3c25906c7` | **matches the Mission 09 directive anchor exactly** | REQUESTED — Eurelia to confirm freeze + clean state |
 | `agent/morgaen-experience` | `5490df5acd37fab2d3db97ed106c1f07ba9dc284` | remote tip; his reported content commit `cc91301105af24f3e9aa8d0c34b8e64e1dd07d55` verified as an ANCESTOR (two docs-only commits on top) | REQUESTED — MORGÆN to confirm freeze + clean state |
 
-**Freeze requests:** each agent is asked (via this proposal, relayed by
-the lead) to freeze feature commits and reply with their final SHA +
+**Freeze requests:** Zhimski's freeze is CONFIRMED (see his row above).
+Eurelia and MORGÆN are asked (via this proposal, relayed by the lead)
+to freeze feature commits and reply with their final SHA +
 clean-state confirmation. **Invalidation rule:** if ANY of the four
 tips changes after this freeze, this candidate plan is INVALID —
 re-verify with the §7 freeze-check command and regenerate this
 proposal before any approval is acted on.
+
+**Re-freeze history (2027-01-01, same day):** Zhimski advanced
+`94da667…` → `a1c409e…` (two additive commits: the one-candidate quant
+test pack + his M09 report) AFTER this proposal was first published.
+The invalidation rule was applied exactly as written: the plan was
+re-verified and re-frozen BEFORE any approval existed to act on. Facts
+re-verified read-only at the new tip: the delta touches **tests/docs
+ONLY** (path-limited diff over `src/ alembic/ pyproject.toml` is
+empty); his migration head is still `55a0b68f279a`, so the merge id
+`mrg9c0b7de2e3b2heads` is UNCHANGED; `tests/conftest.py` is
+**byte-identical** to Lin's (his pack's fixtures resolve in the merged
+tree); all previously recorded producer facts stand. His report
+independently confirms: Lin's catalogue export **byte-equivalent for
+all 51 tools** (zero drift vs `5c5b768`), Eurelia `42c011c` and
+MORGÆN `5490df5` unchanged — matching this freeze table on every
+peer.
 
 **Blocker status at the frozen tips** (register:
 `docs/schemas/blocker-register.json`): B7 fixed on BOTH backend
@@ -48,7 +65,7 @@ main 667a7a5 ──────────────────────�
                                                        
 agent/lin-platform 9cb2e85 ──┐
                              ├──► integration/mission-09   (NEW branch, ONLY after approval)
-agent/zhimski-intel 94da667 ─┤        created FROM 9cb2e85, then peers merged IN ORDER
+agent/zhimski-intel a1c409e ─┤        created FROM 9cb2e85, then peers merged IN ORDER
 agent/eurelia-market 42c011c ┤        (see §4); final tip = ONE full candidate SHA
 agent/morgaen-exp 5490df5 ───┘
 ```
@@ -119,17 +136,44 @@ Gates: `ruff check src tests alembic scripts && mypy && python -m pytest tests/ 
 ### Step 2 — merge Zhimski (research/quant)
 
 ```bash
-git merge --no-ff 94da6675a53eea9fe6307b36bfe9b42b9e2c8262 -m "merge: Zhimski research/quant (frozen tip 94da667)"
+git merge --no-ff a1c409e7253b0cb90c8942d2bbc60503553ca736 -m "merge: Zhimski research/quant (re-frozen tip a1c409e)"
 ```
 
 Expected conflict surface (from the M06 map, union-resolvable):
-`db/models.py`, `pyproject.toml`, docs. **Post-merge gates:**
-`alembic heads` (still 2 heads — Zhimski's `55a0b68f279a` now in-tree
-alongside mine), `ruff && mypy && pytest tests/ -q`, contract drift
-tests (`pytest tests/test_integration_contracts.py
+`db/models.py`, `pyproject.toml`, docs. His Mission 09 delta on top of
+the first-frozen `94da667` is **additive only** (`tests/candidate_probe.py`,
+`tests/test_candidate_pack_m09.py`, two docs; `tests/conftest.py`
+byte-identical) — it adds no new conflict surface. **Post-merge
+gates:** `alembic heads` (still 2 heads — Zhimski's `55a0b68f279a`
+now in-tree alongside mine), `ruff && mypy && pytest tests/ -q`,
+contract drift tests (`pytest tests/test_integration_contracts.py
 tests/test_peer_compatibility.py -q`), `python
 scripts/export_contracts.py` + commit refreshed artifacts if the tool
-count changed.
+count changed, and **Zhimski's one-candidate quant pack**
+(`CANDIDATE_SHA=$(git rev-parse HEAD) python -m pytest
+tests/test_candidate_pack_m09.py -q`) — it runs the candidate in a
+fresh detached worktree; his flow-2 chart assertion must flip from the
+honest `503 tool_unconfigured` (his branch alone) to the full
+upload→file-API→research.chart flow with evidence keys, because Lin's
+file modules are now in the union.
+
+**Lead decisions surfaced by Zhimski's Mission 09 report (decide at
+this step, before Eurelia):**
+
+1. **Evidence-vocabulary adapter.** Both vocabularies stay
+   distinguished, never aliased (the canonical rule). Zhimski has
+   DOCUMENTED, not implemented, the deliberate integration-adapter
+   mapping `calculations → deterministic_calculations` at the
+   unified-candidate boundary (`docs/research-workstation-contract.md`
+   §7, pinned by his `TestEvidenceVocabulary` in BOTH directions).
+   The lead either adopts that explicit adapter when the candidate
+   unifies the consumer surface, or keeps per-catalogue-row
+   consumption as today. No producer changes in either case.
+2. **Merged dependency lock.** Per-branch `constraints.txt` files
+   must NOT be hand-unioned: after all merges, regenerate ONE
+   constraints file from a clean venv over the MERGED dependency set
+   and re-run his `scripts/verify_clean_install.sh` (arrives with this
+   merge) — see step 6.
 
 ### Step 3 — merge Eurelia (market/paper/SSE)
 
@@ -182,6 +226,7 @@ twice).
 
 ```bash
 python scripts/integration_gates.py && python scripts/integration_gates.py   # twice, GREEN
+bash scripts/verify_clean_install.sh        # Zhimski's fresh-venv clean-install gate over the MERGED tree
 git push -u origin integration/mission-09
 git ls-remote origin integration/mission-09    # record THE one full candidate SHA
 git ls-remote origin main                      # post-check: STILL 667a7a53966e8aae8847cb0856a1cefedeec502e
@@ -190,12 +235,20 @@ git ls-remote origin main                      # post-check: STILL 667a7a53966e8
 The candidate is published ONLY after all required backend/frontend
 modules coexist in one checkout and one database, identified by one
 full SHA + the exact migration head (`mrg9c0b7de2e3b2heads`).
+Per Zhimski's M09 recommendation: regenerate the single
+`constraints.txt` from a clean venv over the MERGED dependency set
+(never hand-union per-branch pins) BEFORE the clean-install gate.
 
 ## 5. Candidate acceptance gate (post-approval, on the published candidate)
 
 - `python scripts/doctor.py` (exit 0)
 - `python scripts/integration_gates.py` **twice consecutively** (GREEN,
   identical summaries)
+- **Zhimski's quant candidate pack** against THE candidate:
+  `CANDIDATE_SHA=<the published candidate SHA> python -m pytest
+  tests/test_candidate_pack_m09.py -q` (his six flows, including the
+  full chart flow that his own branch can only assert as an honest
+  503)
 - Backend: `ruff check src tests alembic scripts`; `mypy`;
   `python -m pytest tests/ -q` **twice**
 - PostgreSQL suite on real PostgreSQL (when pgserver available; skips

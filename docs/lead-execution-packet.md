@@ -25,7 +25,7 @@ procedure) · `docs/migration-map.md` (graph snapshot) ·
 
 | Divergent head | Owner branch | Owner branch SHA at preparation |
 |---|---|---|
-| `55a0b68f279a` (forward_decisions/evaluations) | `agent/zhimski-intelligence` | `94da6675a53eea9fe6307b36bfe9b42b9e2c8262` (frozen tip) |
+| `55a0b68f279a` (forward_decisions/evaluations) | `agent/zhimski-intelligence` | `a1c409e7253b0cb90c8942d2bbc60503553ca736` (re-frozen tip; head UNCHANGED - his post-freeze delta is additive tests/docs only, verified by path-limited diff) |
 | `a7c94e2bd301` (ai_turns/stored_files + mime widen) | `agent/lin-platform` | `9cb2e8543f6e8b62066c8102c5670169fdcb0f12` (frozen tip) |
 | `be943b9f6cd8` (paper_fills) | `agent/eurelia-market` | `42c011c5eb4856ca16923e80a2e3b7c3c25906c7` (frozen tip, matches the Mission 09 directive anchor) |
 
