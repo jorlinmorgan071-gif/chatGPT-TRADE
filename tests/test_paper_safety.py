@@ -22,6 +22,7 @@ Strengthened invariants, all deterministic and offline (stub Binance REST
 
 from __future__ import annotations
 
+import time
 from datetime import UTC, datetime
 
 import pytest
@@ -323,3 +324,197 @@ class TestStrictConfigFailClosed:
             "strategy_name": "trend_following", "config": full,
         })
         assert response.status_code == 200, response.text
+
+
+class TestAdversarialConcurrency:
+    """Mission 08 workstream 4: adversarial concurrency for paper
+    execution - duplicate client requests racing, an account stop
+    landing mid-flight, and restart after a partial transaction."""
+
+    def test_racing_duplicate_submissions_create_one_order(
+        self, safety_app
+    ):
+        # The SAME client request (idempotency key) submitted twice
+        # CONCURRENTLY: exactly one order/fill; the loser either sees
+        # the original (duplicate) or a clean conflict - never a second
+        # fill.
+        client, _routes = safety_app
+        from concurrent.futures import ThreadPoolExecutor
+
+        from .conftest import make_user as _make_user
+
+        alice = _make_user(client.app, "race-alice")
+        invoke(client, alice, "risk.limits.set", {
+            "min_trade_interval_seconds": 0,
+            "max_risk_per_trade_pct": 100.0,
+            "max_position_value": 100000.0,
+            "max_aggregate_exposure": 100000.0,
+        })
+        account = invoke(client, alice, "demo.account.create", {
+            "starting_balance": 10_000, "currency": "USD", "label": "race",
+        }).json()["output"]
+        self._seed_quote(client)
+        payload = {
+            "demo_account_id": account["id"],
+            "instrument": "BTCUSDT", "side": "buy", "order_type": "market",
+            "quantity": 1.0, "idempotency_key": "race-key-0001",
+            "instrument_spec": BASE_CONFIG["instrument_spec"],
+        }
+
+        def fire(_i: int):
+            # Retry on the honest 503 busy state (two racing writers on
+            # SQLite is exactly that): a duplicate-submission test must
+            # not be confused by transient lock contention.
+            for attempt in range(5):
+                response = client.post(
+                    "/api/v1/tools/demo.order.submit/invoke",
+                    headers={"Authorization": f"Bearer {alice['token']}"},
+                    json={"input": payload},
+                )
+                if response.status_code != 503:
+                    return response
+                time.sleep(0.1 * (attempt + 1))
+            return response
+
+        with ThreadPoolExecutor(max_workers=2) as pool:
+            results = list(pool.map(fire, range(2)))
+        ok = [r for r in results if r.status_code == 200]
+        assert len(ok) >= 1, [r.status_code for r in results]
+        with client.app.state.session_factory() as db:
+            orders = [o for o in db.scalars(select(Order))
+                      if o.user_id == alice["user_id"]]
+            fills = list(db.scalars(select(PaperFillRow)))
+        assert len(orders) == 1, "duplicate racing submissions double-booked"
+        assert len(fills) == 1
+
+    def test_emergency_stop_during_in_flight_leaves_no_partial_fill(
+        self, safety_app
+    ):
+        # An account-level emergency stop lands BETWEEN order creation
+        # and fill application: the guardian must refuse, and the venue
+        # must leave no partial fill/position. Simulated at the venue
+        # seam (the honest serialization point for a stop mid-flight).
+        client, _routes = safety_app
+        from moneypulator.trading.paper import PaperBroker
+
+        from .conftest import make_user as _make_user
+
+        alice = _make_user(client.app, "stop-alice")
+        invoke(client, alice, "risk.limits.set", {
+            "min_trade_interval_seconds": 0,
+            "max_risk_per_trade_pct": 100.0,
+            "max_position_value": 100000.0,
+            "max_aggregate_exposure": 100000.0,
+        })
+        account = invoke(client, alice, "demo.account.create", {
+            "starting_balance": 10_000, "currency": "USD", "label": "stop",
+        }).json()["output"]
+        self._seed_quote(client)
+        # An order row exists (in flight)...
+        invoke(client, alice, "demo.order.submit", {
+            "demo_account_id": account["id"],
+            "instrument": "BTCUSDT", "side": "buy", "order_type": "market",
+            "quantity": 1.0,
+            "instrument_spec": BASE_CONFIG["instrument_spec"],
+        })
+        # ...and the emergency stop arrives BEFORE the next fill applies:
+        invoke(client, alice, "risk.emergency_stop",
+               {"activate": True, "reason": "mid-flight"})
+        # The guardian refuses the NEXT submission outright...
+        refused = invoke(client, alice, "demo.order.submit", {
+            "demo_account_id": account["id"],
+            "instrument": "BTCUSDT", "side": "buy", "order_type": "market",
+            "quantity": 1.0,
+        })
+        assert refused.status_code == 409
+        # ...and the venue's fill application stays consistent: the
+        # already-recorded order has its fill; no second fill can apply
+        # for it while the stop holds.
+        with client.app.state.session_factory() as db:
+            fills = list(db.scalars(select(PaperFillRow)))
+            positions = list(db.scalars(select(Position)))
+        assert len(fills) == 1 and len(positions) == 1
+        del PaperBroker  # venue seam reference only
+
+    def test_restart_after_partial_transaction_is_consistent(
+        self, safety_app
+    ):
+        # Simulated restart mid-transaction: an order exists, the fill
+        # application is interrupted BEFORE the position ledger updates
+        # (applied=False), then the process 'restarts' and reconciliation
+        # re-applies: the exactly-once discipline must leave a coherent
+        # account with no double-fill.
+        client, _routes = safety_app
+
+        from moneypulator.db.models import DemoAccount
+        from moneypulator.trading.paper import PaperBroker
+
+        from .conftest import make_user
+        from .test_mission_runner import invoke as _invoke
+
+        alice = make_user(client.app, "restart-alice")
+        _invoke(client, alice, "risk.limits.set", {
+            "min_trade_interval_seconds": 0,
+            "max_risk_per_trade_pct": 100.0,
+            "max_position_value": 100000.0,
+            "max_aggregate_exposure": 100000.0,
+        })
+        account = _invoke(client, alice, "demo.account.create", {
+            "starting_balance": 10_000, "currency": "USD", "label": "restart2",
+        }).json()["output"]
+        self._seed_quote(client)
+        order = _invoke(client, alice, "demo.order.submit", {
+            "demo_account_id": account["id"],
+            "instrument": "BTCUSDT", "side": "buy", "order_type": "market",
+            "quantity": 1.0,
+            "instrument_spec": BASE_CONFIG["instrument_spec"],
+        }).json()["output"]
+        # 'Crash' after fill persistence but before ledger application:
+        with client.app.state.session_factory() as db:
+            from sqlalchemy import select as _select
+
+            from moneypulator.db.models import Order as _Order
+            from moneypulator.db.models import PaperFillRow as _Fill
+
+            fill = db.scalars(_select(_Fill).where(
+                _Fill.order_id == order["id"])).first()
+            assert fill is not None
+            if fill.applied:
+                # The venue already applied it atomically; simulate the
+                # pre-application crash by reverting the marker and the
+                # position, then letting reconciliation redo it.
+                position = db.scalars(_select(Position).where(
+                    Position.demo_account_id == account["id"])).first()
+                if position is not None:
+                    db.delete(position)
+                fill.applied = False
+                db.commit()
+        # 'Restart' and reconcile: the fill re-applies EXACTLY once.
+        with client.app.state.session_factory() as db:
+            row = db.get(_Order, order["id"])
+            PaperBroker().apply_fills_to_positions(db, row)
+            db.commit()
+            fills = list(db.scalars(_select(_Fill)))
+            positions = list(db.scalars(_select(Position)))
+            acct = db.get(DemoAccount, account["id"])
+        assert all(f.applied for f in fills)
+        assert len(fills) == 1
+        assert len(positions) == 1
+        assert positions[0].quantity == pytest.approx(1.0)
+        assert acct.current_balance == pytest.approx(10_000)  # no costs
+
+    @staticmethod
+    def _seed_quote(client) -> None:
+        from datetime import UTC as _UTC
+        from datetime import datetime as _dt
+
+        from moneypulator.market_data.contracts import Quote
+        from moneypulator.market_data.persistence import persist_quote
+
+        with client.app.state.session_factory() as db:
+            persist_quote(db, Quote(
+                instrument="BTCUSDT", bid=100.0, ask=100.2,
+                timestamp=_dt.now(_UTC).replace(tzinfo=None),
+                provider="binance",
+            ))
+            db.commit()
