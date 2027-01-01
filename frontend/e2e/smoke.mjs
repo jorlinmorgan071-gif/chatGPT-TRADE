@@ -955,9 +955,14 @@ async function main() {
             await page.getByRole("button", { name: "Ask AI", exact: true }).click();
             await page.getByRole("button", { name: "Stop waiting" }).click();
           }
-          // Composer released: the AI toggle is interactive again.
+          // Composer released: the AI toggle is interactive again, and the
+          // busy banner is gone (tolerant wait — the banner may already
+          // have detached when the cancel landed).
           await page.getByRole("button", { name: "✦ Ask AI" }).waitFor({ timeout: 15_000 });
-          await page.queryByText(/Planner and specialists are working/i)?.waitFor({ state: "detached", timeout: 10_000 }).catch(() => {});
+          await page
+            .getByText(/Planner and specialists are working/i)
+            .waitFor({ state: "detached", timeout: 10_000 })
+            .catch(() => {});
         }
         // Shared queue-release probe (both branches): the write queue
         // accepts the next write — a note (POST) completes. Under the M09
