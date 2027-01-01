@@ -13,6 +13,7 @@ from decimal import Decimal
 from typing import Any
 
 from pydantic import BaseModel, Field
+from sqlalchemy.exc import IntegrityError
 
 from ...common import utcnow
 from ...config import Settings
@@ -299,17 +300,32 @@ class DemoOrderSubmitTool(Tool[DemoOrderSubmitInput]):
                 decision.limit or "unknown", decision.reason, decision.observed
             )
 
-        order = orders_service.create_requested_order(
-            ctx.db,
-            account_id=account.id,
-            user_id=ctx.user_id or "",
-            instrument=payload.instrument,
-            side=payload.side,
-            order_type=payload.order_type,
-            quantity=payload.quantity,
-            limit_price=payload.limit_price,
-            idempotency_key=payload.idempotency_key,
-        )
+        try:
+            order = orders_service.create_requested_order(
+                ctx.db,
+                account_id=account.id,
+                user_id=ctx.user_id or "",
+                instrument=payload.instrument,
+                side=payload.side,
+                order_type=payload.order_type,
+                quantity=payload.quantity,
+                limit_price=payload.limit_price,
+                idempotency_key=payload.idempotency_key,
+            )
+        except IntegrityError:
+            # Lost the SELECT-then-INSERT race: a concurrent submission
+            # with the SAME (user_id, idempotency_key) inserted first -
+            # the unique partial index is the arbiter (Mission 09; same
+            # recovery pattern as the mission-job enqueue). The original
+            # order is returned as a duplicate, never a second submission.
+            if payload.idempotency_key:
+                ctx.db.rollback()
+                existing = orders_service.find_by_idempotency_key(
+                    ctx.db, ctx.user_id or "", payload.idempotency_key
+                )
+                if existing is not None:
+                    return orders_service.order_view(existing, duplicate=True)
+            raise
         if payload.instrument_spec is not None:
             meta = dict(order.metadata_json or {})
             meta["instrument_spec"] = payload.instrument_spec

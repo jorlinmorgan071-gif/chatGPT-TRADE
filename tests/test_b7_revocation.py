@@ -29,15 +29,21 @@ admin-actor path no longer producing a 500 under lock contention.
 from __future__ import annotations
 
 import sqlite3
+import threading
+import time
 
+import httpx
 import pytest
+import uvicorn
 from fastapi.testclient import TestClient
 from sqlalchemy import select
 
 from moneypulator.app import create_app
 from moneypulator.config import Settings
-from moneypulator.db.models import AuditEvent, User
+from moneypulator.db.models import ApiKey, AuditEvent, User
 from moneypulator.events.ambient import bind_session
+
+from .conftest import make_user
 
 
 @pytest.fixture()
@@ -238,3 +244,215 @@ class TestB7DatabaseBusyHonesty:
         # The user row exists (seeded): no leakage assertion needed here.
         with sf() as db:
             assert db.get(User, victim.id) is not None
+
+
+# --------------------------------------------------------------------------- #
+# Mission 09: the merge-time convergence matrix (Lin's reproduction on THIS
+# build) - see docs/b7-convergence.md for the full analysis.
+# --------------------------------------------------------------------------- #
+
+
+class TestB7ClientRetryHonoursRetryAfter:
+    def test_client_honours_503_retry_after_and_succeeds(self, b7_app):
+        """Matrix row 'retry': the 503 carries Retry-After: 1; a client
+        that honours the hint and re-sends the SAME request succeeds."""
+        client = b7_app
+        sec = client.app.state.security
+        sf = client.app.state.session_factory
+        with sf() as db:
+            with bind_session(db):
+                owner = sec.create_user(db, username="b7retry", role="user")
+                rkey, _t = sec.create_api_key(
+                    db, user_id=owner.id, label="b7-retry-key"
+                )
+            db.commit()
+        db_path = client.app.state.settings.database_url.removeprefix(
+            "sqlite:///"
+        )
+        raw = sqlite3.connect(db_path, timeout=1.0)
+        raw.execute("BEGIN EXCLUSIVE")
+        try:
+            first = client.delete(
+                f"/api/v1/auth/api-keys/{rkey.key_id}",
+                headers={"Authorization": "Bearer b7-admin"},
+            )
+            assert first.status_code == 503
+            assert first.headers.get("retry-after") == "1"
+            time.sleep(1.1)  # honour the Retry-After hint
+        finally:
+            raw.execute("ROLLBACK")
+            raw.close()
+        second = client.delete(
+            f"/api/v1/auth/api-keys/{rkey.key_id}",
+            headers={"Authorization": "Bearer b7-admin"},
+        )
+        assert second.status_code == 204
+
+
+class TestB7MultiWriterStorm:
+    """Lin's B7 reproduction (agent/lin-platform@9cb2e85,
+    TestAdminRevokeUnderStorm: 8 memory writers + the admin DELETE
+    mid-storm) executed against THIS build over real HTTP. Before the
+    Mission 08/09 route conversion this branch reproduced the defect
+    shape (async routes doing sync SQLAlchemy on the event loop: writers
+    500 under the storm). Now every DB-touching route on this branch is
+    a threadpool `def` handler, so the storm must complete with zero
+    500s and a fast 204."""
+
+    def test_admin_revoke_under_write_storm_zero_500_and_fast(self, tmp_path):
+        settings = Settings(
+            environment="test",
+            database_url=f"sqlite:///{tmp_path}/b7storm.db",
+            secret_key="test-secret-key-0123456789abcdef",
+            run_migrations=True,
+            rate_limit_requests=1000,
+            rate_limit_window_seconds=60,
+            log_level="error",
+        )
+        app = create_app(settings)
+        config = uvicorn.Config(app, host="127.0.0.1", port=0, log_level="error")
+        server = uvicorn.Server(config)
+        thread = threading.Thread(target=server.run, daemon=True)
+        thread.start()
+        base = None
+        for _ in range(200):
+            if server.started and getattr(server, "servers", None):
+                base = (
+                    "http://127.0.0.1:"
+                    f"{server.servers[0].sockets[0].getsockname()[1]}"
+                )
+                break
+            time.sleep(0.05)
+        assert base is not None, "live server did not start"
+        try:
+            admin = make_user(app, "storm_admin", role="admin")
+            alice = make_user(app, "storm_alice")
+            writers = [make_user(app, f"storm_writer_{i}") for i in range(8)]
+            with app.state.session_factory() as db:
+                key_id = db.scalar(
+                    select(ApiKey).where(ApiKey.user_id == alice["user_id"])
+                ).key_id
+
+            results: dict = {}
+            barrier = threading.Barrier(9)
+
+            def writer(i: int) -> None:
+                barrier.wait()
+                t0 = time.monotonic()
+                response = httpx.post(
+                    f"{base}/api/v1/memories",
+                    headers={"Authorization": f"Bearer {writers[i]['token']}"},
+                    json={"title": "storm", "content": "x"},
+                    timeout=90,
+                )
+                results.setdefault("writes", []).append(
+                    (response.status_code, time.monotonic() - t0)
+                )
+
+            def admin_revoke() -> None:
+                barrier.wait()
+                time.sleep(0.2)  # fire mid-storm
+                t0 = time.monotonic()
+                response = httpx.delete(
+                    f"{base}/api/v1/auth/api-keys/{key_id}",
+                    headers={"Authorization": f"Bearer {admin['token']}"},
+                    timeout=90,
+                )
+                results["revoke"] = (response.status_code, time.monotonic() - t0)
+
+            threads = [
+                threading.Thread(target=writer, args=(i,)) for i in range(8)
+            ] + [threading.Thread(target=admin_revoke)]
+            for t in threads:
+                t.start()
+            for t in threads:
+                t.join(timeout=120)
+
+            codes = [c for c, _ in results["writes"]]
+            # Zero 500s across the storm (the B7 defect signature).
+            assert all(code == 201 for code in codes), codes
+            # The admin revoke completes fast, 204, no event-loop stall.
+            status, latency = results["revoke"]
+            assert status == 204, (status, latency)
+            assert latency < 5.0, latency
+        finally:
+            server.should_exit = True
+            thread.join(timeout=15)
+            app.state.market_stream.stop()
+
+
+class TestEventLoopFreedomUnderWriteLock:
+    """The systemic B7 defect class in deterministic form: while another
+    connection holds the SQLite write lock, a DB-writing request's
+    busy_timeout wait must happen in a THREADPOOL worker - never on the
+    event loop. Proof: the loop itself (served /health/live probes) stays
+    responsive throughout the whole lock wait. On the pre-Mission-09 tree
+    (async routes doing sync SQLAlchemy) the writing coroutine blocked
+    the loop for the entire busy_timeout window and these probes stalled
+    for seconds."""
+
+    def test_loop_stays_responsive_while_a_route_waits_on_the_write_lock(
+        self, tmp_path
+    ):
+        settings = Settings(
+            environment="test",
+            database_url=f"sqlite:///{tmp_path}/b7loop.db",
+            secret_key="test-secret-key-0123456789abcdef",
+            run_migrations=True,
+            rate_limit_requests=1000,
+            rate_limit_window_seconds=60,
+            log_level="error",
+        )
+        app = create_app(settings)
+        config = uvicorn.Config(app, host="127.0.0.1", port=0, log_level="error")
+        server = uvicorn.Server(config)
+        thread = threading.Thread(target=server.run, daemon=True)
+        thread.start()
+        base = None
+        for _ in range(200):
+            if server.started and getattr(server, "servers", None):
+                base = (
+                    "http://127.0.0.1:"
+                    f"{server.servers[0].sockets[0].getsockname()[1]}"
+                )
+                break
+            time.sleep(0.05)
+        assert base is not None, "live server did not start"
+        try:
+            writer = make_user(app, "loop_writer")
+            db_path = settings.database_url.removeprefix("sqlite:///")
+
+            raw = sqlite3.connect(db_path, timeout=1.0)
+            raw.execute("BEGIN EXCLUSIVE")
+            try:
+                def db_write() -> None:
+                    # This request must WAIT on the write lock (busy_timeout
+                    # 5 s against our held EXCLUSIVE lock).
+                    httpx.post(
+                        f"{base}/api/v1/memories",
+                        headers={"Authorization": f"Bearer {writer['token']}"},
+                        json={"title": "lockwait", "content": "x"},
+                        timeout=90,
+                    )
+
+                waiting = threading.Thread(target=db_write)
+                waiting.start()
+                time.sleep(0.3)  # let the writing request enter its lock wait
+                worst = 0.0
+                for _ in range(20):
+                    t0 = time.monotonic()
+                    probe = httpx.get(f"{base}/health/live", timeout=10)
+                    worst = max(worst, time.monotonic() - t0)
+                    assert probe.status_code == 200
+                    time.sleep(0.05)
+                waiting.join(timeout=30)
+            finally:
+                raw.execute("ROLLBACK")
+                raw.close()
+            # The event loop was free the entire lock wait: probes stayed
+            # fast. (Pre-conversion tree: probes stalled for seconds.)
+            assert worst < 0.5, worst
+        finally:
+            server.should_exit = True
+            thread.join(timeout=15)
+            app.state.market_stream.stop()

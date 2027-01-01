@@ -23,7 +23,7 @@ router = APIRouter(
 
 
 @router.post("", response_model=ConversationOut, status_code=201)
-async def create_conversation(
+def create_conversation(
     body: CreateConversationRequest, db: DbDep, principal: PrincipalDep
 ) -> ConversationOut:
     _require_write(principal)
@@ -34,7 +34,7 @@ async def create_conversation(
 
 
 @router.get("", response_model=ListEnvelope)
-async def list_conversations(
+def list_conversations(
     db: DbDep,
     principal: PrincipalDep,
     limit: int = Query(default=50, ge=1, le=200),
@@ -49,7 +49,7 @@ async def list_conversations(
 
 
 @router.get("/{conversation_id}", response_model=ConversationOut)
-async def get_conversation(
+def get_conversation(
     conversation_id: str, db: DbDep, principal: PrincipalDep
 ) -> ConversationOut:
     conversation = MemoryService().get_conversation(
@@ -59,7 +59,7 @@ async def get_conversation(
 
 
 @router.post("/{conversation_id}/messages", response_model=MessageOut, status_code=201)
-async def add_message(
+def add_message(
     conversation_id: str,
     body: AddMessageRequest,
     db: DbDep,
@@ -78,7 +78,7 @@ async def add_message(
 
 
 @router.get("/{conversation_id}/messages", response_model=ListEnvelope)
-async def list_messages(
+def list_messages(
     conversation_id: str,
     db: DbDep,
     principal: PrincipalDep,

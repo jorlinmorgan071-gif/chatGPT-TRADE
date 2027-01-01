@@ -24,13 +24,13 @@ router = APIRouter(
 
 
 @router.get("/workflows", response_model=list[WorkflowOut])
-async def list_workflows(request: Request) -> list[WorkflowOut]:
+def list_workflows(request: Request) -> list[WorkflowOut]:
     orchestrator = request.app.state.orchestrator
     return [WorkflowOut(**wf) for wf in orchestrator.list_workflows()]
 
 
 @router.post("", response_model=MissionOut, summary="Run a workflow synchronously")
-async def run_mission(
+def run_mission(
     body: RunMissionRequest, request: Request, principal: PrincipalDep
 ) -> MissionOut:
     orchestrator = request.app.state.orchestrator
@@ -39,7 +39,7 @@ async def run_mission(
 
 
 @router.get("", response_model=ListEnvelope)
-async def list_missions(
+def list_missions(
     request: Request,
     principal: PrincipalDep,
     limit: int = Query(default=50, ge=1, le=200),
@@ -52,7 +52,7 @@ async def list_missions(
 
 
 @router.get("/{mission_id}", response_model=MissionOut)
-async def get_mission(
+def get_mission(
     mission_id: str, request: Request, principal: PrincipalDep, db: DbDep
 ) -> MissionOut:
     orchestrator = request.app.state.orchestrator

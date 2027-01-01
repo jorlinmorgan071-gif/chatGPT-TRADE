@@ -21,7 +21,7 @@ router = APIRouter(prefix="/api/v1/tools", tags=["tools"])
     summary="Discovery with honest statuses (unavailable tools are never listed as operational).",
     dependencies=[Depends(require(Permission.TOOLS_READ))],
 )
-async def list_tools(request: Request) -> list[ToolOut]:
+def list_tools(request: Request) -> list[ToolOut]:
     registry = request.app.state.tools
     return [
         ToolOut(
@@ -40,7 +40,7 @@ async def list_tools(request: Request) -> list[ToolOut]:
     response_model=InvokeToolResponse,
     dependencies=[Depends(require(Permission.TOOLS_INVOKE))],
 )
-async def invoke_tool(
+def invoke_tool(
     tool_name: str,
     body: InvokeToolRequest,
     request: Request,

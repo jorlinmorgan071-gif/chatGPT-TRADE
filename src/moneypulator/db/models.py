@@ -25,6 +25,7 @@ from sqlalchemy import (
     String,
     Text,
     UniqueConstraint,
+    text,
 )
 from sqlalchemy.orm import Mapped, mapped_column
 
@@ -383,7 +384,22 @@ class DemoAccount(IdMixin, TimestampMixin, Base):
 
 class Order(IdMixin, Base):
     __tablename__ = "orders"
-    __table_args__ = (Index("ix_orders_user_idempotency", "user_id", "idempotency_key"),)
+    # Idempotency is enforced AT THE DATABASE LEVEL: one order per
+    # (user_id, idempotency_key); NULL keys (no duplicate protection
+    # requested) are excluded from the unique partial index. The tool
+    # path recovers from the IntegrityError race by re-reading the
+    # original order (see demo_trading.py); a SELECT-then-INSERT race
+    # can no longer double-book.
+    __table_args__ = (
+        Index(
+            "uq_orders_user_idempotency",
+            "user_id",
+            "idempotency_key",
+            unique=True,
+            sqlite_where=text("idempotency_key IS NOT NULL"),
+            postgresql_where=text("idempotency_key IS NOT NULL"),
+        ),
+    )
 
     id: Mapped[str] = _id("ord")
     demo_account_id: Mapped[str] = mapped_column(
