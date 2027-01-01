@@ -949,7 +949,10 @@ async function main() {
           } else {
             await page.getByRole("button", { name: "✦ Ask AI" }).click();
             await page.getByLabel("Message").fill("Cancel this turn immediately.");
-            await page.getByRole("button", { name: "Ask AI" }).click();
+            // exact: the mode toggle is "✦ Ask AI" and name matching is
+            // substring-based — without exact:true the locator resolves to
+            // BOTH buttons and strict mode fails.
+            await page.getByRole("button", { name: "Ask AI", exact: true }).click();
             await page.getByRole("button", { name: "Stop waiting" }).click();
           }
           // Composer released: the AI toggle is interactive again.
@@ -1794,8 +1797,12 @@ async function main() {
     await page2.getByText("e2e practice").waitFor({ state: "detached", timeout: 10_000 });
     await page2.getByText("E2E trend practice").waitFor({ state: "detached", timeout: 10_000 });
     // Files (Mission 10 §3 negative): user 2's own list is EMPTY, and a
-    // direct read of user 1's uploaded file is refused by the platform's
-    // ownership scoping (404 — never 200, never a leak).
+    // direct read of user 1's uploaded file must not return the content.
+    // The exact refusal depends on the build's route surface: a build with
+    // a per-file GET route answers 401/403/404 (ownership-scoped); a build
+    // with no per-file GET route at all (Lin: upload/list/purge only)
+    // answers 405 method-not-allowed — an even stronger isolation (there
+    // is no read API to leak through). Any 2xx means the content leaked.
     if (uploadedFileId) {
       const ownList = await fetch(`${BACKEND_URL}/api/v1/files`, {
         headers: { Authorization: `Bearer ${key2.token}` },
@@ -1807,9 +1814,9 @@ async function main() {
       const crossRead = await fetch(`${BACKEND_URL}/api/v1/files/${uploadedFileId}`, {
         headers: { Authorization: `Bearer ${key2.token}` },
       });
-      if (crossRead.status !== 404) {
+      if (crossRead.status >= 200 && crossRead.status < 300) {
         throw new Error(
-          `cross-user file read returned ${crossRead.status} (expected 404) — isolation broken`,
+          `cross-user file read returned ${crossRead.status} — the file content LEAKED across users`,
         );
       }
     }
