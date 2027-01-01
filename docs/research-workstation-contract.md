@@ -164,3 +164,30 @@ probability of success (strength is qualitative evidence grading; any
 future probability requires a pinned calibration methodology); WAIT is
 a first-class result; ranking is descriptive only; model hypotheses
 stay separate from deterministic calculations.
+
+## 7. Evidence vocabulary (Zhimski vs Lin specialist layer — Mission 09 §2)
+
+Two evidence vocabularies exist by design; they are **distinguished, not
+aliased**:
+
+| Concept | Zhimski tools emit | Lin's SpecialistEvidence expects |
+|---|---|---|
+| what tools returned | `observed_facts` | `observed_facts` (same name) |
+| computed results | `calculations` | `deterministic_calculations` |
+| model reasoning | `interpretations` | `interpretations` (same) |
+| unverified statements | `hypotheses` | `hypotheses` (same) |
+| absent inputs | `missing_inputs` | `missing_inputs` (same) |
+
+Verified read-only at Lin `9cb2e85` (`agents/ai_runtime.py`
+`SpecialistEvidence`). **No global alias exists or is introduced**: Zhimski
+tools keep the `calculations` field name (their contract since Mission 02;
+the platform catalogue pins it). The `calculations →
+deterministic_calculations` translation is an explicit integration-adapter
+step for the unified candidate — a deliberate mapping the lead controls,
+never a silent rename in either codebase. Tests
+(`tests/test_candidate_pack_m09.py::TestEvidenceVocabulary`) pin BOTH
+vocabularies so drift in either direction is detected.
+
+`strategy_name` requiredness (verified): required for
+`demo.mission.create` (its input schema) and **never** a field of any
+`research.*` / `strategy.evaluate` / `dataset.*` tool.
