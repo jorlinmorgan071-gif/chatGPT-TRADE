@@ -800,10 +800,15 @@ async function main() {
     // observed_facts contract is asserted on the REAL agent-turn response
     // (canonical keys on every specialist that returned evidence) —
     // deterministic regardless of how verbose the live model is.
-    const turnResponsePromise = page.waitForResponse(
-      (r) => r.url().includes("/agent-turn") && r.status() === 201,
-      { timeout: 240_000 },
-    );
+    // The armed capture is marked handled up-front: a live-provider stall
+    // must fail the STEP (below), never crash the harness with an
+    // unhandled rejection racing the step's own failure.
+    const turnResponsePromise = page
+      .waitForResponse(
+        (r) => r.url().includes("/agent-turn") && r.status() === 201,
+        { timeout: 240_000 },
+      )
+      .catch(() => null);
     await page.getByRole("button", { name: "Ask AI", exact: true }).click();
     await check("AI: real multi-agent turn answered with recorded provenance", async () => {
       // Real planner + specialists on the free z-ai models: this can take
@@ -815,7 +820,13 @@ async function main() {
       const text = (await answer.textContent()) ?? "";
       if (text.trim().length === 0) throw new Error("assistant answer was empty");
       // Mission 08 regression, wire level: the canonical evidence keys.
-      const turnJson = await (await turnResponsePromise).json();
+      const turnResponse = await turnResponsePromise;
+      if (turnResponse === null) {
+        throw new Error(
+          "the agent-turn response never arrived (201) within the budget — live provider stall",
+        );
+      }
+      const turnJson = await turnResponse.json();
       const withEvidence = (turnJson.specialists ?? []).filter(
         (sp) => sp.evidence != null,
       );
@@ -1824,6 +1835,22 @@ async function main() {
   }
   process.exit(process.exitCode ?? 0);
 }
+
+// LAST-RESORT safety nets: an unhandled rejection or uncaught exception
+// TERMINATES node WITHOUT running the main().finally() teardown — the
+// services would be orphaned holding their ports (observed live: the next
+// run then booted against a dead-run backend and failed auth). These
+// handlers guarantee the whole process GROUP dies on any exit path.
+process.on("unhandledRejection", (err) => {
+  console.error("smoke: unhandled rejection (harness bug or provider stall):", err);
+  for (const child of children) killTree(child, "SIGKILL");
+  process.exitCode = 1;
+});
+process.on("uncaughtException", (err) => {
+  console.error("smoke: uncaught exception:", err);
+  for (const child of children) killTree(child, "SIGKILL");
+  process.exitCode = 1;
+});
 
 main()
   .catch((err) => {
